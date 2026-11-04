@@ -19,10 +19,13 @@ struct UsageLimitsResponse: Codable, Equatable {
     let codingPlan: CodingPlanLimits?
     let agentPlan: AgentPlanLimits?
     let devin: DevinLimits?
+    var workbuddy: QoderLimits? = nil
+    var workbuddyAi: QoderLimits? = nil
 
     enum CodingKeys: String, CodingKey {
         case fetchedAt = "fetched_at"
         case claude, codex, cursor, gemini, kimi, kiro, grok, antigravity, copilot, zcode, qoder, qoderCn, codingPlan, agentPlan, devin
+        case workbuddy, workbuddyAi
         case opencodeGo = "opencodeGo"
         case commandCode = "commandCode"
     }
@@ -582,6 +585,8 @@ struct QoderLimits: Codable, Equatable {
     let planLabel: String?
     let primaryWindow: GenericLimitWindow?
     let secondaryWindow: GenericLimitWindow?
+    var extraCredits: GenericLimitWindow? = nil
+    var walletBalance: Double? = nil
     let cachedAt: String?
     let stale: Bool?
 
@@ -590,6 +595,8 @@ struct QoderLimits: Codable, Equatable {
         case planLabel = "plan_label"
         case primaryWindow = "primary_window"
         case secondaryWindow = "secondary_window"
+        case extraCredits = "extra_credits"
+        case walletBalance = "wallet_balance"
         case cachedAt = "cached_at"
     }
 }
@@ -699,6 +706,8 @@ extension UsageLimitsResponse {
             (codingPlan?.configured ?? false, codingPlan?.error),
             (agentPlan?.configured ?? false, agentPlan?.error),
             (devin?.configured ?? false, devin?.error),
+            (workbuddy?.configured ?? false, workbuddy?.error),
+            (workbuddyAi?.configured ?? false, workbuddyAi?.error),
         ]
         return providers.contains { $0.0 && $0.1 == nil }
     }
@@ -717,6 +726,20 @@ extension UsageLimitsResponse {
     /// Devin rows must never outlive the user's provider selection. While the
     /// switch is off, retained/cached payloads are rewritten to the
     /// not-configured shape so views, widgets and reset detection all agree.
+    func applyingHiddenProviders(_ hidden: [String]) -> UsageLimitsResponse {
+        guard !hidden.isEmpty, let encoded = try? JSONEncoder().encode(self),
+              var object = (try? JSONSerialization.jsonObject(with: encoded)) as? [String: Any] else { return self }
+        for id in hidden where LimitsSettingsStore.allProviders.contains(id) { object[id] = ["configured": false] }
+        guard let data = try? JSONSerialization.data(withJSONObject: object),
+              let next = try? JSONDecoder().decode(UsageLimitsResponse.self, from: data) else { return self }
+        return next
+    }
+    func applyingWorkbuddySelections(cn: Bool, ai: Bool) -> UsageLimitsResponse {
+        var next = self
+        if !cn { next.workbuddy = nil }
+        if !ai { next.workbuddyAi = nil }
+        return next
+    }
     func applyingDevinSelection(_ selected: Bool) -> UsageLimitsResponse {
         guard !selected, let devin, devin != .unconfigured else { return self }
         return UsageLimitsResponse(
@@ -737,7 +760,9 @@ extension UsageLimitsResponse {
             qoderCn: qoderCn,
             codingPlan: codingPlan,
             agentPlan: agentPlan,
-            devin: .unconfigured
+            devin: .unconfigured,
+            workbuddy: workbuddy,
+            workbuddyAi: workbuddyAi
         )
     }
 }

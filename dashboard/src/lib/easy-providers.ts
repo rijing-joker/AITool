@@ -205,6 +205,7 @@ const PROVIDER_PATHS = {
 type ProviderPath = keyof typeof PROVIDER_PATHS;
 
 const SHARED_PROVIDER_FIELDS = new Set([
+  "connection-pool",
   "priority",
   "prefix",
   "proxy-url",
@@ -238,7 +239,7 @@ export function flattenV8ProviderGroups(provider: string, payload: unknown): Rec
     if (name && !generatedName) shared.name = name;
     return keys.map((key) => {
       const overrides = Object.fromEntries(Object.entries(key).filter(([, value]) => value !== null));
-      return normalizeProviderModels({ ...shared, ...overrides });
+      return normalizeProviderModels(effectiveProviderKey(shared, overrides));
     });
   });
 }
@@ -1266,6 +1267,7 @@ export const requestErrorMessage = (error: unknown) =>
 
 export type ProviderDraft = {
   groupKeys?: ProviderKeyDraft[];
+  connectionPool?: Record<string, unknown>;
   name: string;
   apiKey: string;
   remark: string;
@@ -1386,7 +1388,9 @@ export function providerGroupIdentity(group: Record<string, unknown>): string {
 // Lists and maps replace the group setting; null and absent fields inherit it.
 export function effectiveProviderKey(group: Record<string, unknown>, key: Record<string, unknown>) {
   const { keys: _keys, ...shared } = group;
-  return { ...shared, ...Object.fromEntries(Object.entries(key).filter(([, value]) => value !== null)) };
+  const effective = { ...shared, ...Object.fromEntries(Object.entries(key).filter(([, value]) => value !== null)) };
+  if (isRecord(key["connection-pool"])) effective["connection-pool"] = { ...(isRecord(shared["connection-pool"]) ? shared["connection-pool"] : {}), ...key["connection-pool"] };
+  return effective;
 }
 
 export const providerKeyIsDisabled = (group: Record<string, unknown>, key: Record<string, unknown>) => {
@@ -1409,6 +1413,7 @@ export function providerKeyOverrides(key: Record<string, unknown>): string[] {
 
 export function validateProviderGroupKeys(keys: ProviderKeyDraft[]): string | null {
   for (const { value } of keys) {
+    if (!validConnectionPool(value["connection-pool"])) return "connection-pool";
     if (!readString(value, "api-key").trim()) return "key";
     if (Array.isArray(value.models) && value.models.some((model) => !isRecord(model) || !readString(model, "name").trim())) return "models";
     for (const field of ["priority", "weight", "request-retry"]) {
@@ -1419,6 +1424,16 @@ export function validateProviderGroupKeys(keys: ProviderKeyDraft[]): string | nu
     }
   }
   return null;
+}
+
+export function validConnectionPool(value: unknown): boolean {
+  if (value == null) return true;
+  if (!isRecord(value)) return false;
+  if (value.enabled != null && typeof value.enabled !== "boolean") return false;
+  const max = value["max-idle-conns-per-host"];
+  if (max != null && (typeof max !== "number" || !Number.isSafeInteger(max))) return false;
+  const timeout = value["idle-conn-timeout"];
+  return timeout == null || (typeof timeout === "string" && (timeout === "0" || /^[+-]?(?:\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h))+$/.test(timeout)));
 }
 
 export function serializeProviderKey(draft: ProviderKeyDraft): Record<string, unknown> {
@@ -1797,6 +1812,7 @@ export const draftFromRow = (row: ProviderRow): ProviderDraft => {
     ...(grouped || groupKeyValues.length
       ? { groupKeys: groupKeyValues.map(providerKeyDraft) }
       : {}),
+    connectionPool: isRecord(row.record["connection-pool"]) ? structuredClone(row.record["connection-pool"]) : undefined,
     name: grouped ? row.name : isDeepSeek ? "DeepSeek" : row.name,
     apiKey: definition.openAi ? row.apiKeys.join("\n") : row.apiKey,
     remark: row.remark || (!grouped && definition.openAi && !isDeepSeek ? row.name : ""),
@@ -2098,6 +2114,8 @@ export const buildProviderGroupRecord = (
   next.name = draft.name.trim();
   if (draft.proxyUrl?.trim()) next["proxy-url"] = draft.proxyUrl.trim();
   else delete next["proxy-url"];
+  if (draft.connectionPool != null) next["connection-pool"] = structuredClone(draft.connectionPool);
+  else delete next["connection-pool"];
   next.keys = (draft.groupKeys ?? []).map(serializeProviderKey);
   // Preserve absent/null/empty fields when the corresponding shared setting was
   // not edited. In v8 these values can have different inheritance semantics.

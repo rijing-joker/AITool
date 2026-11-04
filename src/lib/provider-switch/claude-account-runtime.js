@@ -119,8 +119,12 @@ function createRuntime({ home = os.homedir(), root = path.join(require("./paths"
       const file = path.join(value.dir, ".credentials.json"); await privateFile(file);
       if (platform === "darwin") {
         const input = `add-generic-password -U -a "${user}" -s "${service(value)}" -X "${Buffer.from(JSON.stringify(secret)).toString("hex")}"\n`;
-        if (Buffer.byteLength(input) > 4032) throw new Error("Claude sign-in is too large for a private Keychain write");
-        if ((await keychain(["-i"], input)).status !== 0) throw new Error("Could not write Claude Keychain credentials");
+        if (Buffer.byteLength(input) > 4032) {
+          const raw = JSON.stringify(secret);
+          if (Buffer.byteLength(raw) > 4 * 1024 * 1024) throw new Error("Claude credentials exceed the private Keychain write limit");
+          const result = await runCommand(runner, "/usr/bin/swift", [path.join(__dirname, "keychain-write.swift"), service(value), user], { input: raw, timeout: 60000, maxBuffer: 4096, killProcessGroup: true });
+          if (result.status !== 0) throw new Error("Could not write large Claude credentials to Keychain; install Apple command-line tools and retry");
+        } else if ((await keychain(["-i"], input)).status !== 0) throw new Error("Could not write Claude Keychain credentials");
         await fs.rm(file, { force: true });
       } else await writeFileAtomic(file, JSON.stringify(secret) + "\n", { mode: 0o600 });
     },

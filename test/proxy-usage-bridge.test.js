@@ -262,7 +262,7 @@ test("container liveness succeeds independently of proxy readiness", async (t) =
     end(body) { result = JSON.parse(body); },
   }, new URL("http://localhost/api/health"));
   assert.equal(handled, true);
-  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(result, { ok: true, initialization: { phase: "ready" } });
 });
 
 test("RESP backfill, subscribe and reconnect ignore controls but accept the next request", async (t) => {

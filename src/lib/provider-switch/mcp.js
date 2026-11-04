@@ -139,11 +139,13 @@ function sanitizeSpec(spec) {
 function sanitizeServerInput(input) {
   if (!input || typeof input !== "object") throw new Error("MCP server payload required");
   const id = sanitizeServerId(input.id);
+  if (input.hubMode != null && !["shared", "direct"].includes(input.hubMode)) throw new Error("MCP Hub mode must be shared or direct");
   const name = String(input.name || id).trim().slice(0, 100) || id;
   return {
     id,
     name,
     server: sanitizeSpec(input.server),
+    hubMode: input.hubMode || "shared",
     apps: normalizeApps(input.apps),
     description: String(input.description || "").slice(0, 500),
     homepage: String(input.homepage || "").slice(0, 300),
@@ -389,6 +391,12 @@ function toPiSpec(spec) {
   return JSON.parse(JSON.stringify(spec));
 }
 
+function validatePiName(id, names = []) {
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Pi MCP names must contain only letters, digits, hyphens or underscores");
+  const normalized = id.replaceAll("-", "_");
+  if (names.some(name => name !== id && name.replaceAll("-", "_") === normalized)) throw new Error("Pi MCP names collide after hyphen/underscore normalization");
+}
+
 // Fields the Pi projection may write (cc-switch TRANSPORT_FIELDS). Everything
 // else on a live entry belongs to Pi (timeout, exposure, oauth, …) and is
 // never touched.
@@ -525,14 +533,12 @@ function tomlEntryToSpec(entry, { codexStyle }) {
 // Projections
 // ---------------------------------------------------------------------------
 
-function shouldSyncDir(homeSubdir) {
+function shouldSyncDir(app) {
   try {
-    // Kimi honors KIMI_CODE_HOME for everything it owns (paths.kimiHome),
-    // including the mcp.json written below — the existence guard must look at
-    // the same resolved home, not always ~/.kimi-code.
-    const home = homeSubdir === HOME_SUBDIRS.kimi
-      ? require("./paths").kimiHome()
-      : path.join(require("node:os").homedir(), homeSubdir);
+    // Claude's MCP file lives in the config directory's parent, so test the
+    // selected app root rather than deriving installation from the file path.
+    const home = require("./config-environments").directory(app)
+      || (app === "kimi" ? paths.kimiHome() : path.join(require("node:os").homedir(), HOME_SUBDIRS[app]));
     return fs.existsSync(home);
   } catch {
     return false;
@@ -555,6 +561,9 @@ const HOME_SUBDIRS = {
 };
 
 function mcpLiveFiles() {
+  return Object.fromEntries(Object.entries(defaultMcpLiveFiles()).map(([app, file]) => [app, { ...file, path: paths.remapFile(app, file.path) }]));
+}
+function defaultMcpLiveFiles() {
   const os = require("node:os");
   const home = os.homedir();
   return {
@@ -578,9 +587,9 @@ async function upsertServerInApp(app, id, spec) {
   if (hubState.enabled || hubState.entries[app]) return require("./mcp-hub-config").syncApp(app);
   if (app === "dsh") { await require("./dsh").mcp(id, spec); return; }
   const file = mcpLiveFiles()[app];
-  if (!["mcode", "omp"].includes(app) && !shouldSyncDir(HOME_SUBDIRS[app])) return;
+  if (!["mcode", "omp"].includes(app) && !shouldSyncDir(app)) return;
   const projected = envrefs.projectReferences(app, spec);
-  await withFileLock(file.path, () => upsertServerWithRules(app, file, id, projected));
+  await require("./native-save-lock").withNativeSaveLock(app, file.path, () => upsertServerWithRules(app, file, id, projected));
   await toolRules.projectExternal(app, id, true);
 }
 
@@ -637,6 +646,7 @@ async function upsertServerInFile(app, file, id, spec) {
       const map = jsonMapGet(doc, file.mapKey);
       if (!map) doc[file.mapKey] = { [id]: {} };
       const servers = jsonMapGet(doc, file.mapKey);
+      if (app === "pi") validatePiName(id, Object.keys(servers));
       const merged = servers[id] && typeof servers[id] === "object" && !Array.isArray(servers[id]) ? servers[id] : {};
       for (const field of MCODE_TRANSPORT_FIELDS) delete merged[field];
       Object.assign(merged, JSON.parse(JSON.stringify(spec)));
@@ -654,6 +664,7 @@ async function upsertServerInFile(app, file, id, spec) {
       const map = jsonMapGet(doc, file.mapKey);
       if (!map) doc[file.mapKey] = { [id]: {} };
       const servers = jsonMapGet(doc, file.mapKey);
+      if (app === "pi") validatePiName(id, Object.keys(servers));
       const merged = servers[id] && typeof servers[id] === "object" && !Array.isArray(servers[id]) ? servers[id] : {};
       for (const field of PI_TRANSPORT_FIELDS) delete merged[field];
       for (const field of PI_TRANSPORT_FIELDS) {
@@ -711,8 +722,8 @@ async function removeServerFromApp(app, id, { mode = "off" } = {}) {
   if (hubState.enabled || hubState.entries[app]) return require("./mcp-hub-config").syncApp(app);
   if (app === "dsh") { await require("./dsh").mcp(id, null); return; }
   const file = mcpLiveFiles()[app];
-  if (!["mcode", "omp"].includes(app) && !shouldSyncDir(HOME_SUBDIRS[app])) return;
-  await withFileLock(file.path, () => removeServerFromFile(app, file, id, { mode }));
+  if (!["mcode", "omp"].includes(app) && !shouldSyncDir(app)) return;
+  await require("./native-save-lock").withNativeSaveLock(app, file.path, () => removeServerFromFile(app, file, id, { mode }));
   await toolRules.projectExternal(app, id, false);
   if (["codex", "gemini", "hermes"].includes(app)) await toolRules.commit(app, id, []);
 }
@@ -829,6 +840,7 @@ async function upsertServer(input) {
   const existing = await readMcpStore();
   const prev = existing.servers.find((s) => s.id === clean.id);
   const prevApps = prev ? normalizeApps(prev.apps) : defaultApps();
+  if (clean.apps.pi) { toPiSpec(clean.server); validatePiName(clean.id, existing.servers.filter(row => row.apps?.pi && row.id !== clean.id).map(row => row.id)); }
   await saveServer(clean, {});
   const failures = [];
   for (const app of MCP_APPS) {
@@ -871,6 +883,7 @@ async function toggleServerApp(id, app, enabled) {
   const cleanId = sanitizeServerId(id);
   const before = await readMcpStore();
   if (!before.servers.some((s) => s.id === cleanId)) throw new Error(`MCP server not found: ${cleanId}`);
+  if (app === "pi" && enabled) { const row = before.servers.find(row => row.id === cleanId); toPiSpec(row.server); validatePiName(cleanId, before.servers.filter(row => row.apps?.pi && row.id !== cleanId).map(row => row.id)); }
   let server = null;
   await mutateMcpStore((store) => {
     const index = store.servers.findIndex((s) => s.id === cleanId);
@@ -1024,6 +1037,7 @@ async function importFromApp(app) {
       }
       if (app === "mcode" || (app === "pi" || app === "omp")) delete spec.enabled;
       validateServerSpec(spec);
+      if (app === "pi") { toPiSpec(spec); validatePiName(id, entries.map(row => row.id)); }
     } catch (error) {
       skipped.push(`${app}/${id}: ${error?.message || String(error)}`);
       continue;
@@ -1081,6 +1095,7 @@ async function syncServers(apps) {
 module.exports = {
   MCP_APPS,
   validateServerSpec,
+  validatePiName,
   specTransportType,
   listServers,
   upsertServer,

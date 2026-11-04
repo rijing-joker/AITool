@@ -18,6 +18,8 @@ const STATUS_CACHE_TTL_MS = 5 * 60 * 1000;
 const STATUS_LAST_GOOD_MAX_AGE_MS = 30 * 60 * 1000;
 
 const STATUS_PAGE_SPECS = {
+  deepseek: { apiUrl: "https://status.deepseek.com/", pageUrl: "https://status.deepseek.com", format: "deepseek" },
+  opencode: { apiUrl: "https://status.opencode.ai/api/status", pageUrl: "https://status.opencode.ai", format: "opencode" },
   claude: {
     // status.anthropic.com 302-redirects here; use the canonical host directly.
     apiUrl: "https://status.claude.com/api/v2/status.json",
@@ -70,11 +72,20 @@ async function fetchProviderServiceStatus(providerId, { fetchImpl = fetch, nowMs
     try {
       const res = await fetchImpl(spec.apiUrl, {
         method: "GET",
-        headers: { Accept: "application/json" },
+        headers: { Accept: spec.format === "deepseek" ? "text/html" : "application/json" },
         signal: controller.signal,
       });
       if (res.ok) {
-        data = normalizeStatusPayload(await res.json(), spec, nowMs);
+        let raw;
+        if (res.body?.getReader) {
+          const chunks = [], reader = res.body.getReader(); let size = 0;
+          try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength; if (size > 2 * 1024 * 1024) throw new Error("Status response too large"); chunks.push(Buffer.from(part.value)); } raw = Buffer.concat(chunks).toString("utf8"); }
+          finally { await reader.cancel().catch(() => {}); }
+        }
+        const body = spec.format === "deepseek"
+          ? require("./deepseek-status").parseDeepSeekStatusPage((raw ?? await res.text()))
+          : spec.format === "opencode" ? require("./opencode-status").parseOpenCodeStatusPayload((raw === undefined ? await res.json() : JSON.parse(raw))) : (raw === undefined ? await res.json() : JSON.parse(raw));
+        data = normalizeStatusPayload(body, spec, nowMs);
       }
     } finally {
       clearTimeout(timer);

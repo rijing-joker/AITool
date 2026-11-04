@@ -81,8 +81,9 @@ const USAGE_FIELDS = ["input_tokens", "output_tokens", "cached_input_tokens", "c
 const PRICING_FIELDS = ["long_context_", "priority_", "priority_long_context_", "ultrafast_", "ultrafast_long_context_"].flatMap((prefix) => USAGE_FIELDS.filter((field) => field !== "total_tokens").map((field) => prefix + field));
 
 export function sessionModels(session) {
-  const observed = Array.isArray(session?.model_usage)
-    ? session.model_usage.filter((row) => row && typeof row.model === "string" && row.model)
+  const modelRows = session?.model_usage || session?.model_summary;
+  const observed = Array.isArray(modelRows)
+    ? modelRows.filter((row) => row && typeof row.model === "string" && row.model)
     : [];
   if (observed.length) return observed;
   return [{

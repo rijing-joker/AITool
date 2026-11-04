@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # AiTool — all-in-one AI toolbox. One container runs the CLI server
 # (dashboard + local API + usage tracker) and the AI proxy layer (external
 # CLIProxyAPI core, pinned in core-version.txt).
@@ -14,7 +15,39 @@
 # a mounted volume cannot shadow it); the proxy layer copies it into
 # ~/.aitool/proxy/bin on first start via AITOOL_CORE_BIN.
 
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim AS build
+
+WORKDIR /app
+
+# Keep the toolchain and dependency caches out of the runtime image. An
+# optional tar of npm's _prebuilds cache supports builds without GitHub access:
+# docker build --secret id=npm-prebuilds,src=/tmp/npm-prebuilds.tgz -t aitool:local .
+COPY package.json package-lock.json ./
+COPY dashboard/package.json dashboard/package-lock.json ./dashboard/
+RUN --mount=type=cache,target=/root/.npm \
+    --mount=type=secret,id=npm-prebuilds \
+    if [ -f /run/secrets/npm-prebuilds ]; then \
+      mkdir -p /root/.npm/_prebuilds \
+      && tar -xzf /run/secrets/npm-prebuilds -C /root/.npm/_prebuilds; \
+    fi \
+    && npm ci && npm ci --prefix dashboard
+
+COPY . .
+RUN --mount=type=cache,target=/root/.npm \
+    npm run dashboard:build \
+    && npm prune --omit=dev
+
+# Backend/dashboard edits should not force another core release download.
+FROM node:24-bookworm-slim AS core
+WORKDIR /app
+COPY core-version.txt ./
+COPY scripts/fetch-core.cjs ./scripts/
+COPY src/lib/proxy/paths.js ./src/lib/proxy/
+RUN node scripts/fetch-core.cjs \
+    && mkdir -p /opt/aitool \
+    && cp /root/.aitool/proxy/bin/cli-proxy-api /opt/aitool/cli-proxy-api
+
+FROM node:24-bookworm-slim AS runtime
 
 # Reachability: a container-bound 127.0.0.1 can never be reached through a
 # published port, so the image binds all interfaces by default. Exposure is
@@ -24,18 +57,13 @@ ENV AITOOL_BIND_HOST=0.0.0.0 \
 
 WORKDIR /app
 
-# Dependency layers first for caching. Dev deps are needed to build the
-# dashboard and are pruned afterwards.
-COPY package.json package-lock.json ./
-COPY dashboard/package.json dashboard/package-lock.json ./dashboard/
-RUN npm ci && npm ci --prefix dashboard
-
-COPY . .
-RUN npm run dashboard:build \
-    && npm prune --omit=dev \
-    && node scripts/fetch-core.cjs \
-    && mkdir -p /opt/aitool \
-    && cp /root/.aitool/proxy/bin/cli-proxy-api /opt/aitool/cli-proxy-api
+COPY --from=build /app/package.json /app/package-lock.json /app/core-version.txt /app/LICENSE /app/README.md ./
+COPY --from=build /app/bin ./bin
+COPY --from=build /app/src ./src
+COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dashboard/dist ./dashboard/dist
+COPY --from=core /opt/aitool /opt/aitool
 
 # A shared-config server must not register the host AI-CLIs' interactive usage
 # hooks (it would write its own $HOME path into the host-shared settings.json,

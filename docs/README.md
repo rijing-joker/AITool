@@ -45,6 +45,10 @@
 | --- | --- |
 | [Magpie 调研](magpie-integration-research.md)、[实施计划](magpie-implementation-plan.md) | 固定上游快照、选型、实施与原始验证依据 |
 | [WorkBuddy 代理调研](workbuddy-proxy-research.md) | 协议、身份/usage 语义与适配验证 |
+| [2026-11-03 五上游候选审阅](upstream-review-2026-11-03.md) | 核心 v8.0.53、Pi 子代理/OpenCode 容器兼容、额度缓存与停查、凭据分组和管理增量 |
+| [2026-11-03 实施与验收](upstream-integration-2026-11-03.md) | 已实现入口、同步与真实核心验收、原生配置环境及平台限制 |
+| [2026-10-31 五上游候选审阅](upstream-review-2026-10-31.md) | 核心 v8.0.48、统计/额度兼容、MCP 直连例外和 DSH 双配置增量 |
+| [2026-10-31 五上游实施](upstream-integration-2026-10-31.md)、[实施计划](upstream-implementation-plan-2026-10-31.md) | 全部适用候选、本地工具、外观、实际核心与浏览器验收、平台边界 |
 | [2026-10-29 五上游实施](upstream-integration-2026-10-29.md) | 全部适用候选、账号/Hub/Skill 恢复、原生应用与最终验收 |
 | [2026-10-29 五上游候选审阅](upstream-review-2026-10-29.md) | 核心 v8.0.47、Qoder/MCP/Kimi/WorkBuddy 兼容修复与新增功能建议 |
 | [2026-10-21 上游实施](upstream-integration-2026-10-21.md)、[候选审阅](upstream-review-2026-10-21.md) | agy、多来源正文、配额、恢复和桌面增量 |

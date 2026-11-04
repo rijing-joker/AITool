@@ -16,12 +16,12 @@ function allowed(row, app, tool) {
   return !Array.isArray(spec.enabled_tools) || spec.enabled_tools.includes(tool);
 }
 function createHub({ listServers = () => require("./mcp").listServers(), enabled = async () => (await require("./mcp-hub-config").read()).enabled,
-  connect, idleMs = 600000, timeoutMs = 60000 } = {}) {
+  connect, metadata = require("./mcp-hub-metadata").createMetadataCache(), resolveEnv = require("./mcp-envrefs").resolveEnvironment, idleMs = 600000, timeoutMs = 60000 } = {}) {
   const pool = new Map(); let sequence = 0, active = 0;
   const stop = async entry => { entry.controller.abort(); await entry.ready.catch(() => {}); await entry.client?.close(); };
   const prune = async () => {
     const rows = await listServers(), on = await enabled();
-    for (const [id, entry] of pool) if (!on || !rows.some(row => row.id === id && fingerprint(row) === entry.revision) || (!entry.busy && Date.now() - entry.used > idleMs)) {
+    for (const [id, entry] of pool) if (!on || !rows.some(row => row.id === id && row.hubMode !== "direct" && fingerprint(row) === entry.revision) || (!entry.initializing && !entry.busy && Date.now() - entry.used > idleMs)) {
       pool.delete(id); await stop(entry);
     }
   };
@@ -34,22 +34,24 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
     return reply.result;
   };
   const acquire = async row => {
+    const environment = await resolveEnv(row.server);
     const revision = fingerprint(row); let entry = pool.get(row.id);
     if (entry && entry.revision !== revision) { pool.delete(row.id); await stop(entry); entry = null; }
     if (!entry) {
       if (pool.size >= 20) throw new Error("MCP Hub connection limit reached");
-      entry = { revision, controller: new AbortController(), used: Date.now(), busy: 0 };
+      entry = { revision, controller: new AbortController(), used: Date.now(), busy: 0, initializing: true };
       pool.set(row.id, entry);
       entry.ready = (async () => {
-        const spec = resolveReferences(row.server, process.env), type = require("./mcp").specTransportType(spec);
+        const spec = resolveReferences(row.server, environment), type = require("./mcp").specTransportType(spec);
         const watchdog = setTimeout(() => entry.controller.abort(), timeoutMs); watchdog.unref();
         try {
           entry.client = await (connect ? connect(spec, entry.controller.signal) : (type === "stdio" ? transport.stdioTransport : type === "sse" ? transport.sseTransport : transport.httpTransport)(spec, entry.controller.signal));
           const info = await ask(entry, "initialize", { protocolVersion: transport.VERSION, capabilities: {}, clientInfo: { name: "aitool-mcp-hub", version: "1.0" } });
           entry.hasTools = Boolean(info.capabilities?.tools);
+          entry.info = info.serverInfo;
           if (!info.protocolVersion || !info.capabilities) throw new Error("MCP initialization failed");
           await entry.client.send({ jsonrpc: "2.0", method: "notifications/initialized" });
-        } finally { clearTimeout(watchdog); }
+        } finally { clearTimeout(watchdog); entry.initializing = false; entry.used = Date.now(); }
       })();
       entry.ready.catch(() => { if (pool.get(row.id) === entry) pool.delete(row.id); entry.controller.abort(); void entry.client?.close(); });
     }
@@ -70,7 +72,7 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
   const rowsFor = async app => {
     if (!await enabled()) throw new Error("MCP Hub is disabled");
     const rows = await listServers();
-    return rows.filter(row => row.id !== "aitool-hub" && (app === "all" || row.apps?.[app]));
+    return rows.filter(row => row.id !== "aitool-hub" && row.hubMode !== "direct" && (app === "all" || row.apps?.[app]));
   };
   const enumerate = async (app, signal) => {
     const tools = [], routes = new Map();
@@ -88,7 +90,7 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
           routes.set(name, { row, tool: tool.name }); tools.push({ ...tool, name });
         }
         cursor = result.nextCursor;
-        if (!cursor) return;
+        if (!cursor) { await metadata.remember(row, entry.info, tools.filter(tool => routes.get(tool.name)?.row.id === row.id)); return; }
         if (typeof cursor !== "string" || cursors.has(cursor)) throw new Error("MCP tool pagination is invalid");
         cursors.add(cursor);
       }
@@ -101,7 +103,12 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
     active++;
     try {
       await rowsFor(app);
-      if (message.method === "initialize") return { protocolVersion: transport.VERSION, capabilities: { tools: {} }, serverInfo: { name: "aitool-hub", version: "1.0" } };
+      if (message.method === "initialize") {
+        const rows = await rowsFor(app);
+        return { protocolVersion: transport.VERSION, capabilities: { tools: {} },
+          serverInfo: { name: "aitool-hub", title: `AiTool MCP Hub · ${require("node:os").hostname().slice(0, 128)}`, version: "1.0" },
+          instructions: await metadata.instructions(rows) };
+      }
       if (message.method === "ping") return {};
       if (message.method === "tools/list") return { tools: (await enumerate(app, signal)).tools };
       if (message.method === "tools/call") {
@@ -117,6 +124,11 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
   const close = async () => { clearInterval(timer); const entries = [...pool.values()]; pool.clear(); await Promise.allSettled(entries.map(stop)); };
   return { request, prune, close, activeConnections: () => pool.size };
 }
-let singleton;
-function hub() { return singleton ||= createHub(); }
-module.exports = { createHub, hub, toolName, allowed };
+let singleton, singletonRoot;
+function hub() {
+  const root = require("./paths").providerSwitchRoot();
+  if (singletonRoot !== root) { void singleton?.close(); singleton = null; singletonRoot = root; }
+  return singleton ||= createHub({ metadata: require("./mcp-hub-metadata").createMetadataCache({ file: require("node:path").join(root, "mcp-hub-metadata.json") }) });
+}
+async function closeHub() { const current = singleton; singleton = null; singletonRoot = null; await current?.close(); }
+module.exports = { createHub, hub, closeHub, toolName, allowed };

@@ -417,6 +417,17 @@ async function handleProxyApiRequest(req, res, url, ctx) {
   };
 
   try {
+    if (p.startsWith("/api/proxy/fingerprint")) {
+      if (!requireMutation()) return true;
+      const fingerprint = require("./fingerprint").controller();
+      if (p === "/api/proxy/fingerprint" && method === "GET") json(res, { ok: true, ...await fingerprint.status() });
+      else if (p === "/api/proxy/fingerprint/models" && method === "POST") { const body = await readJsonBody(req); json(res, { ok: true, ...await fingerprint.models(body.keyIndex ?? 0, body) }); }
+      else if (p === "/api/proxy/fingerprint/start" && method === "POST") json(res, { ok: true, ...await fingerprint.start(await readJsonBody(req)) });
+      else if (p === "/api/proxy/fingerprint/cancel" && method === "POST") { const body = await readJsonBody(req); json(res, { ok: true, ...await fingerprint.cancel(body.id) }); }
+      else if (p === "/api/proxy/fingerprint/reference" && method === "POST") json(res, { ok: true, ...await fingerprint.refreshReference() });
+      else json(res, { ok: false, error: "Not Found" }, 404);
+      return true;
+    }
     if (p === "/api/proxy/models/refresh" && method === "POST") {
       if (!requireMutation()) return true;
       const results = await Promise.all(["/v8/management/models/refresh", "/v8/management/routing/model-definitions/refresh"].map(async route => {
@@ -1014,6 +1025,16 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       return true;
     }
 
+    if (p === "/api/proxy/credential-tags" && method === "PUT") {
+      if (!requireMutation()) return true;
+      const body = await readJsonBody(req);
+      const snapshot = await management.request("GET", "/v8/management/credentials");
+      if (!snapshot.ok) { json(res, { ok: false, error: "Credential snapshot unavailable" }, 502); return true; }
+      const rows = Array.isArray(snapshot.data?.files) ? snapshot.data.files : Array.isArray(snapshot.data) ? snapshot.data : [];
+      const result = await require("./credential-tags").createTagStore().set(body.selections, body.tags, rows);
+      json(res, { ok: true, ...result }); return true;
+    }
+
     // --- management pass-through + provider remarks + health probes ---
     // The dashboard's port of EasyCLIProxyAPI's managementApi needs the core's
     // exact semantics: v8-style paths, JSON-or-string responses and the same
@@ -1059,7 +1080,12 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       }
       // Refresh replies may contain access and refresh tokens. Expose only
       // acknowledgements and per-credential results to the browser.
-      const value = refresh ? require("./credential-refresh").sanitize(result.data) : pluginQuota ? require("./credential-refresh").sanitizeQuota(result.data) : result.data === "" ? null : result.data;
+      let value = refresh ? require("./credential-refresh").sanitize(result.data) : pluginQuota ? require("./credential-refresh").sanitizeQuota(result.data) : result.data === "" ? null : result.data;
+      if (verb === "GET" && /^\/?(?:auth-files|credentials)$/.test(route)) {
+        const store = require("./credential-tags").createTagStore();
+        if (Array.isArray(value?.files)) value = { ...value, files: await store.decorate(value.files) };
+        else if (Array.isArray(value)) value = await store.decorate(value);
+      }
       json(res, { ok: true, value, etag: result.etag || null });
       return true;
     }
@@ -1153,6 +1179,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
           return node;
         };
         return {
+          "upstream.claude.header-defaults.native-entrypoints": get("upstream.claude.header-defaults.native-entrypoints"),
           "server.port": get("server.port"),
           "server.host": get("server.host"),
           "proxy-url": get("proxy-url"),
@@ -1187,7 +1214,12 @@ async function handleProxyApiRequest(req, res, url, ctx) {
         if (snapshot.etag !== body.etag) { configResponse(res, { ok: false, status: 412, etag: snapshot.etag }); return true; }
         const doc = YAML.parse(snapshot.data) || {};
         const allowed = readFields(doc);
-        for (const [dotted, value] of Object.entries(fields)) {
+        for (const [dotted, supplied] of Object.entries(fields)) {
+          let value = supplied;
+          if (dotted === "upstream.claude.header-defaults.native-entrypoints" && value !== null) {
+            if (!Array.isArray(value) || value.length > 64 || value.some(item => typeof item !== "string" || item.length > 128 || /[\x00-\x1f]/.test(item))) { json(res, { ok: false, error: "Invalid native entrypoints" }, 400); return true; }
+            value = [...new Set(value.map(item => item.trim().toLowerCase()).filter(Boolean))];
+          }
           if (!Object.hasOwn(allowed, dotted)) {
             json(res, { ok: false, error: `Invalid config field: ${dotted}` }, 400);
             return true;

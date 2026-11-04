@@ -35,6 +35,7 @@ const APP_SPECS = {
   dsh: { format: "yaml", slotContainer: ["providers"], modelPointer: null, modelIdFrom: "modelListFirst" },
   omp: { format: "yaml", slotContainer: ["providers"], modelPointer: null, modelIdFrom: "modelListFirst" },
   opencode: {
+    nativeContainer: ["providers"],
     format: "json",
     slotContainer: ["provider"],
     modelPointer: ["model"],
@@ -121,6 +122,12 @@ function canonicalize(value) {
 
 function stableEqual(a, b) {
   return JSON.stringify(canonicalize(a)) === JSON.stringify(canonicalize(b));
+}
+
+function sameSlot(app, current, stored) {
+  if (app === "dsh") return require("./dsh").sameProvider(current, stored);
+  if (app === "opencode") return stableEqual(require("./opencode-provider").toNative(current), require("./opencode-provider").toNative(stored));
+  return stableEqual(current, stored);
 }
 
 function wrapperOf(row) {
@@ -309,7 +316,9 @@ function ensureContainer(doc, spec) {
 }
 
 function slotEntriesOf(doc, spec) {
-  const container = valueAt(doc, spec.slotContainer);
+  const container = spec.nativeContainer
+    ? { ...valueAt(doc, spec.slotContainer), ...valueAt(doc, spec.nativeContainer) }
+    : valueAt(doc, spec.slotContainer);
   if (isListContainer(spec)) {
     const list = Array.isArray(container) ? container : [];
     const field = spec.slotKeyField;
@@ -329,7 +338,10 @@ function readSlot(doc, spec, key) {
 }
 
 function writeSlot(doc, spec, key, entry) {
-  const container = ensureContainer(doc, spec);
+  const native = spec.nativeContainer && (isPlainObject(valueAt(doc, spec.nativeContainer)) &&
+    (valueAt(doc, spec.nativeContainer)[key] !== undefined || !isPlainObject(valueAt(doc, spec.slotContainer))));
+  const container = ensureContainer(doc, native ? { ...spec, slotContainer: spec.nativeContainer } : spec);
+  if (native) entry = require("./opencode-provider").toNative(entry);
   if (isListContainer(spec)) {
     const field = spec.slotKeyField;
     const next = { ...entry, [field]: key };
@@ -344,7 +356,8 @@ function writeSlot(doc, spec, key, entry) {
 }
 
 function removeSlot(doc, spec, key) {
-  const container = valueAt(doc, spec.slotContainer);
+  const native = spec.nativeContainer && valueAt(doc, spec.nativeContainer)?.[key] !== undefined;
+  const container = valueAt(doc, native ? spec.nativeContainer : spec.slotContainer);
   if (isListContainer(spec)) {
     if (!Array.isArray(container)) return;
     const field = spec.slotKeyField;
@@ -433,12 +446,18 @@ function projectAdditive(app, { prev, target, live }) {
   // Residue: the previous provider's slot entry, still at the value it wrote
   // and not re-defined by the target.
   if (prevWrapper.slotKey && prevWrapper.slotKey !== targetSlot) {
-    const prevEntry = readSlot(doc, spec, prevWrapper.slotKey);
-    if (prevEntry !== undefined && (app === "dsh" ? require("./dsh").sameProvider(prevEntry, prevWrapper.provider) : stableEqual(prevEntry, prevWrapper.provider))) {
-      removeSlot(doc, spec, prevWrapper.slotKey);
+    for (const container of [spec.slotContainer, ...(spec.nativeContainer ? [spec.nativeContainer] : [])]) {
+      const entrySpec = { ...spec, slotContainer: container, nativeContainer: null };
+      const prevEntry = readSlot(doc, entrySpec, prevWrapper.slotKey);
+      if (prevEntry !== undefined && sameSlot(app, prevEntry, prevWrapper.provider)) removeSlot(doc, entrySpec, prevWrapper.slotKey);
     }
   }
-  writeSlot(doc, spec, targetSlot, JSON.parse(JSON.stringify(targetWrapper.provider)));
+  const projected = JSON.parse(JSON.stringify(targetWrapper.provider));
+  if (app === "opencode") {
+    const current = readSlot(doc, spec, targetSlot);
+    for (const [id, model] of Object.entries(projected.models || {})) if (model && typeof model === "object" && model.variants === undefined && current?.models?.[id]?.variants !== undefined) model.variants = structuredClone(current.models[id].variants);
+  }
+  writeSlot(doc, spec, targetSlot, projected);
 
   // Hermes also carries a provider pointer (`model.provider`) that is
   // rewritten on every switch, independently of the model id.
@@ -465,8 +484,13 @@ function disconnectAdditive(app, { prev, live }) {
   const wrapper = wrapperOf(prev);
   if (!wrapper.slotKey) return doc;
   const slot = readSlot(doc, spec, wrapper.slotKey);
-  if (slot !== undefined && !(app === "dsh" ? require("./dsh").sameProvider(slot, wrapper.provider) : stableEqual(slot, wrapper.provider))) return doc;
-  removeSlot(doc, spec, wrapper.slotKey);
+  if (slot !== undefined && !sameSlot(app, slot, wrapper.provider)) return doc;
+  if (spec.nativeContainer) {
+    for (const container of [spec.slotContainer, spec.nativeContainer]) {
+      const current = valueAt(doc, container)?.[wrapper.slotKey];
+      if (current && sameSlot(app, current, wrapper.provider)) removeSlot(doc, { ...spec, slotContainer: container, nativeContainer: null }, wrapper.slotKey);
+    }
+  } else removeSlot(doc, spec, wrapper.slotKey);
   if (spec.pointerProviderKey && valueAt(doc, spec.pointerProviderKey) === wrapper.slotKey) deleteValueAt(doc, spec.pointerProviderKey);
   if (spec.modelPointer && stableEqual(valueAt(doc, spec.modelPointer), pointerValueOf(app, wrapper))) deleteValueAt(doc, spec.modelPointer);
   return doc;
@@ -566,7 +590,7 @@ function planSaveAdditive(app, storedRow, edited, base, slotKey) {
       }
       return;
     }
-    if (path.length === containerDepth && isUnderPath(path, spec.slotContainer)) {
+    if (path.length === containerDepth && (isUnderPath(path, spec.slotContainer) || (spec.nativeContainer && isUnderPath(path, spec.nativeContainer)))) {
       if (isListContainer(spec)) {
         const field = spec.slotKeyField;
         const toMap = (value) => {
@@ -624,9 +648,9 @@ function planSaveAdditive(app, storedRow, edited, base, slotKey) {
   diffValue(base, edited, []);
 
   const baseFragment = readSlot(base, spec, key);
-  const fragment = isListContainer(spec)
-    ? readSlot(edited, spec, key)
-    : valueAt(edited, [...spec.slotContainer, key]);
+  const nativeMap = spec.nativeContainer && valueAt(edited, spec.nativeContainer);
+  const fragment = isListContainer(spec) ? readSlot(edited, spec, key) :
+    nativeMap && Object.prototype.hasOwnProperty.call(nativeMap, key) ? nativeMap[key] : valueAt(edited, [...spec.slotContainer, key]);
 
   // The slot key must keep pointing at the same entry: renaming or removing
   // the key in the editor would orphan the row.
@@ -685,6 +709,7 @@ function changeValueAt(app, live, path) {
     const name = path[path.length - 1];
     return readSlot(live, spec, String(name));
   }
+  if (spec.nativeContainer && path.length === spec.slotContainer.length + 1 && (isUnderPath(path, spec.slotContainer) || isUnderPath(path, spec.nativeContainer))) return readSlot(live, spec, String(path.at(-1)));
   return valueAt(live, path);
 }
 
@@ -718,7 +743,9 @@ function applyAdditiveChanges(app, lives, changes) {
   const live = file && file.exists ? parseLive(app, file.content) : {};
   const spec = specOf(app);
   for (const change of changes) {
-    if (isListContainer(spec) && isUnderPath(change.path, spec.slotContainer)) {
+    const nativeEntry = spec.nativeContainer && change.path.length === spec.slotContainer.length + 1 &&
+      (isUnderPath(change.path, spec.slotContainer) || isUnderPath(change.path, spec.nativeContainer));
+    if (nativeEntry || (isListContainer(spec) && isUnderPath(change.path, spec.slotContainer))) {
       const name = String(change.path[change.path.length - 1]);
       if (change.after === undefined) removeSlot(live, spec, name);
       else {

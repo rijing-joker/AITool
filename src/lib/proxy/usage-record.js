@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { normalizeDetails, oneHourTokens } = require("./usage-details");
 
 // The RESP usage channel also carries capability/control notifications on
 // subscribe, reconnect and config saves (support_refresh / refresh).
@@ -124,6 +125,11 @@ function normalizeRecord(record) {
     auth_index: pickString(record, "auth_index", "authIndex"),
   };
   row.canceled = deriveCanceled({ ...row, canceled: originalCanceled });
+  const oneHour = oneHourTokens(record, row.tokens.cacheCreationTokens);
+  if (oneHour !== null) row.tokens.cacheCreation1hTokens = oneHour;
+  const details = normalizeDetails(record);
+  for (const key of ["cache_details", "tool_usage_details", "media_counts", "image_details", "requested_image_details", "cost_details", "iterations", "usageDetails"]) delete row[key];
+  if (details) row.usageDetails = details;
   // Never persist or forward the raw credential; keep only hash + mask.
   delete row.api_key;
   delete row.apiKey;

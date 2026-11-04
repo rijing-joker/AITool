@@ -1,0 +1,20 @@
+// Isolated, body-free queue acceptance: Pi main + official no-session child.
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), cp = require('node:child_process'), assert = require('node:assert/strict'), crypto = require('node:crypto');
+const root = path.resolve(__dirname, '../..'), home = fs.mkdtempSync(path.join(os.tmpdir(), 'aitool-1103-sync-'));
+const tracker = path.join(home, '.tokentracker/tracker'), project = path.join(home, 'project'), sessions = path.join(home, '.pi/agent/sessions/fixture');
+for (const dir of [tracker, project, sessions]) fs.mkdirSync(dir, { recursive: true });
+const at = new Date().toISOString(), child = { role: 'assistant', model: 'fixture-child', provider: 'anthropic', timestamp: Date.now(), usage: { input: 10, output: 2, cacheRead: 30, cacheWrite: 4 } };
+const rows = [{ type: 'session', id: 'fixture', cwd: project }, { id: 'main', type: 'message', timestamp: at, message: { ...child, model: 'fixture-main', usage: { input: 7 } } }, { id: 'child', type: 'message', timestamp: at, message: { role: 'toolResult', toolName: 'subagent', details: { mode: 'single', results: [{ messages: [child], usage: { input: 999 } }] } } }];
+fs.writeFileSync(path.join(sessions, 'fixture.jsonl'), rows.map(JSON.stringify).join('\n') + '\n');
+fs.writeFileSync(path.join(tracker, 'cursors.json'), JSON.stringify({ acceptanceSentinel: { keep: true } }));
+const queue = path.join(tracker, 'queue.jsonl'), original = JSON.stringify({ source: 'fixture-other', model: 'fixture', hour_start: at, total_tokens: 1 }) + '\n'; fs.writeFileSync(queue, original);
+const env = { HOME: home, PATH: process.env.PATH, LANG: 'en_US.UTF-8', TZ: 'UTC', TOKENTRACKER_PI_AGENT_DIR: path.join(home, '.pi/agent') };
+const run = () => { const result = cp.spawnSync(process.execPath, ['bin/tracker.js', 'sync', '--source', 'pi', '--auto', '--from-notify'], { cwd: root, env, encoding: 'utf8', timeout: 60000 }); assert.equal(result.status, 0, result.stderr || result.stdout); return result.stdout + result.stderr; };
+const firstLog = run(), first = fs.readFileSync(queue), cursorFirst = JSON.parse(fs.readFileSync(path.join(tracker, 'cursors.json')));
+assert.ok(first.toString().startsWith(original), 'Shared queue prefix must stay intact');
+const latest = new Map(first.toString().trim().split('\n').map(JSON.parse).filter(row => String(row.source).startsWith('pi')).map(row => [[row.model, row.hour_start].join(':'), row]));
+assert.equal([...latest.values()].reduce((sum, row) => sum + row.total_tokens, 0), 53, JSON.stringify({home, firstLog}));
+const secondLog = run(), second = fs.readFileSync(queue), cursorSecond = JSON.parse(fs.readFileSync(path.join(tracker, 'cursors.json')));
+assert.deepEqual(second, first, 'Second sync must not append duplicate snapshots'); assert.deepEqual(cursorSecond.acceptanceSentinel, { keep: true }); assert.deepEqual(cursorSecond.pi.fileOffsets, cursorFirst.pi.fileOffsets);
+const evidence = { synthetic: true, home, totalTokens: 53, secondRunAppendedBytes: second.length - first.length, queueBytes: first.length, queueSha256: crypto.createHash('sha256').update(first).digest('hex'), originalPrefixKept: true, cursorNamespaceKept: true, automaticUpload: false, firstLog, secondLog };
+const output = process.env.AITOOL_ACCEPTANCE_SYNC_OUT || path.join(root, '.impeccable/review/20261103/sync.json'); fs.mkdirSync(path.dirname(output), { recursive: true }); fs.writeFileSync(output, JSON.stringify(evidence, null, 2) + '\n'); console.log(JSON.stringify({ totalTokens: 53, queueBytes: first.length, secondRunAppendedBytes: 0, output }));

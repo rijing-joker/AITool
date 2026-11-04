@@ -359,18 +359,16 @@ export function SessionsPage() {
   const { resolvedLocale } = useLocale();
   const { currency, rate } = useCurrency();
 
-  // Fetch the whole list once. The payload contains only session metadata
-  // over loopback, and the server builds every session regardless of the date
-  // range anyway, so a server-side window would cost a round trip without
-  // saving any work — and it would make the source/project/search filters mean
-  // "within the fetched page" instead of "within your sessions".
+  // Scope aggregate data on the server using the browser timezone.
   const load = useCallback(async (refresh = false) => {
     const requestId = ++requestIdRef.current;
     if (refresh) setRefreshing(true);
     else setIsLoading(true);
     setError(null);
     try {
-      const result = await getSessions({ refresh });
+      const start = rangeStartMs(rangeFilter);
+      const day = value => { const date = new Date(value); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
+      const result = await getSessions({ refresh, from: rangeFilter === "custom" ? customFrom : start ? day(start) : "", to: rangeFilter === "custom" ? customTo : "", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       // A cold scan can take several seconds; never let an older response
       // overwrite a newer one.
       if (requestId === requestIdRef.current) setData(result);
@@ -382,7 +380,7 @@ export function SessionsPage() {
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [rangeFilter, customFrom, customTo]);
 
   useEffect(() => {
     if (IS_LOCAL_HOST || isMockEnabled()) void load(false);
@@ -491,7 +489,17 @@ export function SessionsPage() {
     ? scopedSessions.filter((session) => session.session_hash !== detailSession.session_hash
       && (session.root_session_hash === detailSession.session_hash || session.parent_session_hash === detailSession.session_hash))
     : NO_SESSIONS, [scopedSessions, detailSession]);
-  const closeDetail = useCallback(() => setDetailSession(null), []);
+  const detailRequest = useRef(0);
+  const openDetail = useCallback(async row => {
+    const request = ++detailRequest.current; setDetailSession(row);
+    if (Array.isArray(row.model_usage)) return;
+    try {
+      const result = await getSessions({ from: data?.from, to: data?.to, sessionHash: row.session_hash, includeModelDetail: true, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      const detail = result.sessions.find(session => session.session_hash === row.session_hash);
+      if (request === detailRequest.current && detail) setDetailSession(detail);
+    } catch (reason) { if (request === detailRequest.current) showToast(reason.message); }
+  }, [data?.from, data?.to]);
+  const closeDetail = useCallback(() => { detailRequest.current++; setDetailSession(null); }, []);
   const setDateRange = useCallback((range) => {
     setRangeFilter(range);
     if (range !== "custom") {
@@ -749,7 +757,7 @@ export function SessionsPage() {
                         childCount={children.length}
                         expanded={expanded}
                         onToggle={toggleThread}
-                        onDetail={setDetailSession}
+                        onDetail={openDetail}
                       />
                       {expanded && children.length ? (
                         <ThreadModelUsage
@@ -766,7 +774,7 @@ export function SessionsPage() {
                               locale={resolvedLocale}
                               nested
                               timeOnly={groupMode === "time"}
-                              onDetail={setDetailSession}
+                              onDetail={openDetail}
                             />
                           ))
                         : null}

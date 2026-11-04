@@ -190,9 +190,7 @@ function computeSwitchPlan(app, prev, target, lives, stash) {
     if (app === "dsh") live = require("./dsh").hydrate(live, lives.credentials?.content || "");
     const next = additive.projectAdditive(app, { prev, target, live });
     if (app === "dsh") {
-      const staged = require("./dsh").stage(lives.config.content || "", lives.credentials?.content || "", next, prev);
-      writes.push({ file: configFile, content: staged.profileText, skipBackupIfMissing: true });
-      writes.push({ file: files.find(file => file.id === "credentials"), content: staged.credentialsText, skipBackupIfMissing: true });
+      writes.push(...require("./dsh").stageProfiles(files, lives, prev, target));
     } else writes.push({ file: configFile, content: additive.serializeLive(app, next, lives.config.content || ""), skipBackupIfMissing: true });
   } else if (app === "kimi") {
     // Kimi Code: linked providers+models tables. Switching a regular provider
@@ -235,6 +233,7 @@ function kimiWrapperOf(row) {
 // Backup each existing live file, persist the auth stash, then publish all
 // file writes atomically (tmp+rename) and handle the catalog sidecar.
 async function persistSwitchPlan(app, plan) {
+  if (app === "dsh") return require("./native-transaction").apply("dsh", plan.writes);
   if (app === "codex") await codexClient.noteCodexState();
   const backups = [];
   for (const write of plan.writes) {
@@ -383,9 +382,7 @@ async function disconnectProvider(app) {
     const lives = await readLives(app), writes = [];
     if (app === "dsh") {
       const dsh = require("./dsh");
-      const live = dsh.hydrate(dsh.parse(lives.config.content || ""), lives.credentials.content || "");
-      const staged = dsh.stage(lives.config.content || "", lives.credentials.content || "", additive.disconnectAdditive(app, { prev, live }), prev);
-      for (const file of paths.targetFiles(app)) writes.push({ file, content: file.id === "config" ? staged.profileText : staged.credentialsText });
+      writes.push(...dsh.stageProfiles(paths.targetFiles(app), lives, prev, null, true));
       const applied = await persistSwitchPlan(app, { writes, catalogAction: { action: "keep" }, stashNext: null });
       await store.setCurrentProvider(app, null); return applied;
     }
@@ -478,11 +475,38 @@ async function saveProviderUnlocked({ app, id, body }) {
     kimi.validateProviderRow(wrapper.slotKey, { provider: wrapper.provider, models: wrapper.models });
     body = { ...body, settingsConfig: { ...config, slotKey, models } };
     const before = await kimi.readDocument();
-    const after = kimi.stageProvider(before, wrapper.slotKey, {
+    if (!id && Object.hasOwn(before.providers || {}, wrapper.slotKey)) throw new Error(`Kimi Code provider '${wrapper.slotKey}' already exists`);
+    const editorInput = body.editor?.base && body.editor?.edited ? body.editor : null;
+    let nativeBase = before;
+    if (editorInput) {
+      const result = require("./three-way-document").mergeDocument(editorInput.base, editorInput.edited, before, editorInput.onConflict);
+      if (result.conflicts.length && !CONFLICT_POLICIES.includes(editorInput.onConflict)) return { ok: false, conflict: true, conflicts: result.conflicts };
+      nativeBase = result.document;
+      // Official nodes remain exclusively owned by the account manager.
+      const equal = require("./three-way-document").equalDocument;
+      for (const slot of new Set([...Object.keys(before.providers || {}), ...Object.keys(nativeBase.providers || {})])) {
+        if ((kimi.isOfficialProvider(before.providers?.[slot]) || kimi.isOfficialProvider(nativeBase.providers?.[slot])) && !equal(before.providers?.[slot], nativeBase.providers?.[slot])) throw new Error("Official Kimi accounts must be edited in the account center");
+      }
+      const officialSlots = new Set(Object.keys(before.providers || {}).filter(slot => kimi.isOfficialProvider(before.providers[slot])));
+      for (const alias of new Set([...Object.keys(before.models || {}), ...Object.keys(nativeBase.models || {})])) {
+        if ((officialSlots.has(before.models?.[alias]?.provider) || officialSlots.has(nativeBase.models?.[alias]?.provider)) && !equal(before.models?.[alias], nativeBase.models?.[alias])) throw new Error("Official Kimi model aliases belong to the account center");
+      }
+      for (const alias of [nativeBase.default_model, nativeBase.secondary_model?.default_model]) if (alias && !nativeBase.models?.[alias]) throw new Error("Kimi default model alias is missing");
+      for (const [slot, provider] of Object.entries(nativeBase.providers || {})) if (!kimi.isOfficialProvider(provider)) kimi.validateProviderRow(slot, { provider, models: Object.fromEntries(Object.entries(nativeBase.models || {}).filter(([, model]) => model?.provider === slot)) });
+      // The accepted merge is the save source for every conflict policy, so
+      // staging and SSOT persistence cannot replay the stale editor fragment.
+      wrapper.provider = nativeBase.providers?.[wrapper.slotKey];
+      wrapper.models = Object.fromEntries(Object.entries(nativeBase.models || {}).filter(([, model]) => model?.provider === wrapper.slotKey));
+      body.settingsConfig = { ...body.settingsConfig, provider: wrapper.provider, models: wrapper.models };
+    }
+    const after = kimi.stageProvider(nativeBase, wrapper.slotKey, {
       provider: wrapper.provider,
       models: wrapper.models,
-      create: !id,
+      // A merged creation already contains the new slot; its live collision
+      // check happened above against the original document.
+      create: !id && !editorInput,
     });
+    for (const alias of [after.default_model, after.secondary_model?.default_model]) if (alias && !after.models?.[alias]) throw new Error("Kimi default model alias is missing");
     const applied = await kimi.writeDocument(before, after);
     let provider;
     try {
@@ -616,6 +640,10 @@ async function persistEditorChanges(app, patchedLives, originalLives, accepted) 
 // ---------------------------------------------------------------------------
 
 async function handleProviderSwitchApiRequest(req, res, url, ctx) {
+  if (!url.pathname.startsWith("/api/provider-switch")) return false;
+  return require("./config-environments").withSelected(() => handleScopedProviderSwitchApiRequest(req, res, url, ctx));
+}
+async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
   const p = url.pathname;
   const prefix = "/api/provider-switch";
   if (!p.startsWith(`${prefix}/`) && p !== prefix) return false;
@@ -629,6 +657,38 @@ async function handleProviderSwitchApiRequest(req, res, url, ctx) {
   };
 
   try {
+    if (p === `${prefix}/zcode/native`) {
+      if (!requireMutation()) return true;
+      const native = require("./zcode-native");
+      if (method === "GET") json(res, { ok: true, ...await native.snapshot() });
+      else if (method === "PUT") json(res, { ok: true, ...await native.save(await readJsonBody(req)) });
+      else if (method === "POST") json(res, { ok: true, ...await native.restore(await readJsonBody(req)) });
+      else json(res, { ok: false, error: "Method not allowed" }, 405);
+      return true;
+    }
+    if (p === `${prefix}/environments`) {
+      if (!requireMutation()) return true;
+      const environments = require("./config-environments");
+      if (method === "GET") json(res, { ok: true, ...await environments.status() });
+      else if (method === "PUT") json(res, { ok: true, ...await environments.select(await readJsonBody(req)) });
+      else json(res, { ok: false, error: "Method not allowed" }, 405);
+      return true;
+    }
+    if (require("./config-environments").directory("claude") && p.startsWith(`${prefix}/claude/accounts`)) {
+      json(res, { ok: false, error: "Official Claude login management is unavailable in an alternate configuration directory" }, 422); return true;
+    }
+    if (p.startsWith(`${prefix}/dsh/accounts`)) {
+      if (!requireMutation()) return true;
+      const accounts = require("./dsh-accounts").manager();
+      if (p === `${prefix}/dsh/accounts` && method === "GET") json(res, { ok: true, ...await accounts.status() });
+      else if (p === `${prefix}/dsh/accounts/quota` && method === "GET") json(res, { ok: true, ...await accounts.quota() });
+      else if (p === `${prefix}/dsh/accounts/login` && method === "POST") json(res, { ok: true, ...await accounts.startLogin() });
+      else if (p === `${prefix}/dsh/accounts/login` && method === "GET") json(res, { ok: true, ...accounts.pollLogin(url.searchParams.get("flowId")) });
+      else if (p === `${prefix}/dsh/accounts/login` && method === "DELETE") { const body = await readJsonBody(req); await accounts.cancel(body.flowId); json(res, { ok: true }); }
+      else if (p === `${prefix}/dsh/accounts` && method === "DELETE") json(res, { ok: true, ...await accounts.signOut() });
+      else json(res, { ok: false, error: "Not Found" }, 404);
+      return true;
+    }
     if (p.startsWith(`${prefix}/claude/accounts`)) {
       if (!requireMutation()) return true;
       const accounts = require("./claude-accounts").manager();
@@ -1414,7 +1474,12 @@ async function handleProviderSwitchApiRequest(req, res, url, ctx) {
     json(res, { ok: false, error: "Not Found" }, 404);
     return true;
   } catch (error) {
-    json(res, { ok: false, error: error?.message || String(error) }, error?.status === 409 ? 409 : 400);
+    const nativeRoute = p === `${prefix}/zcode/native` || p === `${prefix}/environments`;
+    const code = error?.status === 409 ? "NATIVE_CONFIG_CONFLICT"
+      : String(error?.code || "").startsWith("NATIVE_") ? error.code
+      : p === `${prefix}/environments` ? error?.code === "ENOENT" ? "NATIVE_DIRECTORY_EXISTING" : "NATIVE_DIRECTORY_INVALID"
+      : method === "POST" ? "NATIVE_RECOVERY_INVALID" : "NATIVE_CONFIG_INVALID";
+    json(res, { ok: false, error: error?.message || String(error), ...(nativeRoute ? { code } : {}) }, error?.status === 409 ? 409 : 400);
     return true;
   }
 }

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DataReadScope } from "../components/DataReadScope.jsx";
 import { useAccountView } from "../contexts/AccountViewContext.jsx";
 import { useActivityHeatmap } from "../hooks/use-activity-heatmap.js";
 import { useDashboardCardOrder } from "../hooks/use-dashboard-card-order.js";
@@ -1381,6 +1382,7 @@ export function DashboardPage({
 
   return (
     <>
+    {!publicMode && !screenshotMode ? <div className="mx-auto w-full max-w-[1800px] px-4 pt-4 sm:px-6"><DataReadScope /></div> : null}
     <DashboardView
       copy={copy}
       onOpenShare={openShareModal}

@@ -483,7 +483,7 @@
   "nav.ip_check": "Claude IP 检查",
   "nav.service_status": "服务状态",
   "status.page.subtitle": "来自各 AI 提供商官方状态页的实时事故状态。",
-  "status.page.source_note": "由浏览器直接读取各提供商的公开状态页，每分钟自动刷新。",
+  "status.page.source_note": "公开的供应商状态源。DeepSeek 和 OpenCode 通过本地服务读取；每分钟自动刷新。",
   "status.state.checking": "检查中…",
   "status.state.none": "运行正常",
   "status.state.minor": "轻微事故",

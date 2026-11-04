@@ -1,3 +1,4 @@
+import { resolveOpenCodeProvider } from "../lib/opencode-provider.js";
 import { ClaudeAccountSelect } from "./provider-claude-accounts";
 import { AgyAccountSelect } from "./provider-agy-accounts";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -708,7 +709,9 @@ export function ProviderEditDialog({
   const [initialSnapshot, setInitialSnapshot] = useState(null);
   const [discardOpen, setDiscardOpen] = useState(false);
   const snapshot = JSON.stringify({ name, category, notes, websiteUrl, icon, iconColor, meta, draft });
-  const dirty = open && initialSnapshot !== null && (snapshot !== initialSnapshot || !!rawError || !!codexAuthError || !!codexTomlError || !!envError || (app === "kimi" && kimiModelsError));
+  let nativeDirty = false;
+  if (app === "kimi" && editorBase) { try { nativeDirty = JSON.stringify(tomlParse(rawText || "")) !== JSON.stringify(editorBase); } catch { nativeDirty = true; } }
+  const dirty = open && initialSnapshot !== null && (nativeDirty || snapshot !== initialSnapshot || !!rawError || !!codexAuthError || !!codexTomlError || !!envError || (app === "kimi" && kimiModelsError));
   useEffect(() => { onDirtyChange?.(dirty, saving); }, [dirty, saving, onDirtyChange]);
   const requestClose = () => {
     if (busy || savingRef.current) return;
@@ -746,24 +749,29 @@ export function ProviderEditDialog({
     (path) => {
       if (!isAdditiveApp(app) || typeof path !== "string") return path;
       const spec = ADDITIVE_SPEC[app];
-      return path.replace(/\$slot/g, additiveSlot).replace("ADDITIVE_MODEL_POINTER", spec ? spec.pointer || "" : "");
+      const resolved = path.replace(/\$slot/g, additiveSlot).replace("ADDITIVE_MODEL_POINTER", spec ? spec.pointer || "" : "");
+      const container = draft?.providers?.[additiveSlot] != null || (draft?.providers && !draft?.provider) ? "providers" : "provider";
+      const entry = draft?.[container]?.[additiveSlot];
+      return app === "opencode"
+        ? resolved.replace(`provider.${additiveSlot}.options.`, `provider.${additiveSlot}.${resolveOpenCodeProvider(entry, meta).section}.`).replace(`provider.${additiveSlot}.npm`, `provider.${additiveSlot}.${resolveOpenCodeProvider(entry, meta).format === "v2" ? "package" : "npm"}`).replace(`provider.${additiveSlot}.`, `${container}.${additiveSlot}.`) : resolved;
     },
-    [app, additiveSlot],
+    [app, additiveSlot, draft, meta],
   );
 
-  const currentEndpoint = String(getPath(draft, resolveAdditivePath(ENDPOINT_PATH[app])) ?? "");
+  const opencodeFields = app === "opencode" ? resolveOpenCodeProvider(draft?.providers?.[additiveSlot] || draft?.provider?.[additiveSlot], meta) : null;
+  const currentEndpoint = opencodeFields ? opencodeFields.baseURL : String(getPath(draft, resolveAdditivePath(ENDPOINT_PATH[app])) ?? "");
   const currentApiKey =
     app === "claude"
       ? String(getPath(draft, `env.${claudeApiKeyName}`) ?? "")
       : app === "codex"
         ? codexApiKeyOf(draft)
-        : String(getPath(draft, resolveAdditivePath(API_KEY_PATH[app])) ?? "");
+        : opencodeFields ? opencodeFields.apiKey : String(getPath(draft, resolveAdditivePath(API_KEY_PATH[app])) ?? "");
 
   const endpointCandidates = useMemo(() => {
     const list = [...(selectedPreset?.endpointCandidates || []), ...(meta.customEndpoints || [])];
     if (editing) {
       const fromConfig = String(
-        getPath(editing.settingsConfig, isAdditiveApp(app) ? ADDITIVE_WRAPPER_ENDPOINT_PATH[app] : ENDPOINT_PATH[app]) ?? "",
+        (app === "opencode" ? resolveOpenCodeProvider(editing.settingsConfig?.provider, editing.meta).baseURL : getPath(editing.settingsConfig, isAdditiveApp(app) ? ADDITIVE_WRAPPER_ENDPOINT_PATH[app] : ENDPOINT_PATH[app])) ?? "",
       ).replace(/\/+$/, "");
       if (fromConfig && !list.includes(fromConfig)) list.unshift(fromConfig);
     }
@@ -797,7 +805,8 @@ export function ProviderEditDialog({
           if (app === "claude") {
             setClaudeApiKeyName(resolveClaudeApiKeyName(full.env));
           }
-          setEditorBase(JSON.parse(JSON.stringify(full)));
+          setEditorBase(app === "kimi" ? tomlParse(view.configText || "") : JSON.parse(JSON.stringify(full)));
+          if (app === "kimi") { rawTextRef.current = view.configText || ""; setRawText(view.configText || ""); }
           setEditorSlotKey(typeof view.slotKey === "string" ? view.slotKey : "");
           setInactive(Array.isArray(view.inactive) ? view.inactive : []);
           setCodexOfficialModelsReason(typeof view.codexOfficialModelsReason === "string" ? view.codexOfficialModelsReason : null);
@@ -1195,12 +1204,24 @@ export function ProviderEditDialog({
     if (app !== "claude" && app !== "kimi" && !isAdditiveApp(app)) return;
     let parsed = null;
     try {
-      parsed = isAdditiveApp(app) ? parseAdditiveText(app, rawText) : JSON.parse(rawText);
+      parsed = app === "kimi" ? kimiWrapperOfDoc(tomlParse(rawText || ""), draft?.slotKey || editorSlotKey) : isAdditiveApp(app) ? parseAdditiveText(app, rawText) : JSON.parse(rawText);
     } catch {
       parsed = null;
     }
     if (JSON.stringify(parsed) !== JSON.stringify(draft ?? {})) {
-      const next = isAdditiveApp(app) ? stringifyAdditive(app, draft ?? {}) : JSON.stringify(draft ?? {}, null, 2);
+      let next;
+      if (app === "kimi") {
+        let doc; try { doc = tomlParse(rawText || ""); } catch { return; }
+        const slot = draft?.slotKey || editorSlotKey || name;
+        doc.providers ||= {}; doc.models ||= {};
+        doc.providers[slot] = draft?.provider || {};
+        for (const [alias, model] of Object.entries(doc.models)) if (model?.provider === slot) delete doc.models[alias];
+        for (const [alias, model] of Object.entries(draft?.models || {})) {
+          if (doc.models[alias] && doc.models[alias].provider !== slot) { setRawError(copy("pswitch.kimi.models.invalid")); return; }
+          doc.models[alias] = model;
+        }
+        next = tomlStringify(doc);
+      } else next = isAdditiveApp(app) ? stringifyAdditive(app, draft ?? {}) : JSON.stringify(draft ?? {}, null, 2);
       rawTextRef.current = next;
       setRawText(next);
       setRawError(null);
@@ -1213,24 +1234,24 @@ export function ProviderEditDialog({
     rawTextRef.current = text;
     setRawText(text);
     try {
-      const parsed = isAdditiveApp(app) ? parseAdditiveText(app, text) : JSON.parse(text);
+      const parsed = app === "kimi" ? kimiWrapperOfDoc(tomlParse(text), draft?.slotKey || editorSlotKey) : isAdditiveApp(app) ? parseAdditiveText(app, text) : JSON.parse(text);
       if (!parsed || typeof parsed !== "object") throw new Error("config must be a JSON object");
       setDraft(parsed);
       setRawError(null);
     } catch (err) {
-      setRawError(isAdditiveApp(app) ? additiveInvalid(err) : configInvalid(err));
+      setRawError(app === "kimi" ? copy("pswitch.provider.invalid_toml", { error: err.message }) : isAdditiveApp(app) ? additiveInvalid(err) : configInvalid(err));
     }
   };
   const formatConfigText = () => {
     try {
-      const next = isAdditiveApp(app)
+      const next = app === "kimi" ? tomlStringify(tomlParse(rawTextRef.current)) : isAdditiveApp(app)
         ? stringifyAdditive(app, parseAdditiveText(app, rawTextRef.current))
         : JSON.stringify(JSON.parse(rawTextRef.current), null, 2);
       rawTextRef.current = next;
       setRawText(next);
       setRawError(null);
     } catch (err) {
-      setRawError(isAdditiveApp(app) ? additiveInvalid(err) : configInvalid(err));
+      setRawError(app === "kimi" ? copy("pswitch.provider.invalid_toml", { error: err.message }) : isAdditiveApp(app) ? additiveInvalid(err) : configInvalid(err));
     }
   };
 
@@ -1419,6 +1440,9 @@ export function ProviderEditDialog({
         return;
       }
       payloadConfig = { env: parsed };
+    } else if (app === "kimi") {
+      try { payloadConfig = kimiWrapperOfDoc(tomlParse(rawTextRef.current), draft?.slotKey || editorSlotKey); }
+      catch (err) { setRawError(copy("pswitch.provider.invalid_toml", { error: err.message })); return; }
     } else if (isAdditiveApp(app)) {
       // The whole native config file (JSON, or YAML for mcode) is the save
       // source; the backend splits the row's slot entry + model pointer out
@@ -1477,6 +1501,7 @@ export function ProviderEditDialog({
       if (editorBase) {
         payload.editor = {
           base: editorBase,
+          ...(app === "kimi" ? { edited: tomlParse(rawTextRef.current) } : {}),
           // The row fragment the view was opened with — lets the backend keep
           // draft-carried exclusive keys (gateway defaults, presets) in the
           // new row instead of treating them as live-owned. Add mode only:
@@ -1725,7 +1750,7 @@ export function ProviderEditDialog({
                         ) : null}
                       </FieldLabel>
                       <SecretInput
-                        value={app === "codex" ? codexApiKeyOf(draft) : String(getPath(draft, resolveAdditivePath(field.path)) ?? "")}
+                        value={app === "codex" ? codexApiKeyOf(draft) : app === "opencode" ? currentApiKey : String(getPath(draft, resolveAdditivePath(field.path)) ?? "")}
                         onChange={(value) => setFieldValue(field, value)}
                         placeholder={field.placeholderKey ? copy(field.placeholderKey) : field.placeholder}
                         ariaLabel={copy(field.labelKey)}
@@ -1741,7 +1766,7 @@ export function ProviderEditDialog({
                     <EndpointField
                       key={field.id}
                       label={copy("pswitch.field.endpoint")}
-                      value={String(getPath(draft, resolveAdditivePath(field.path)) ?? "")}
+                      value={app === "opencode" ? currentEndpoint : String(getPath(draft, resolveAdditivePath(field.path)) ?? "")}
                       onChange={(value) => setDraft((current) => setPath(current, resolveAdditivePath(field.path), value))}
                       isFullUrl={!!meta.isFullUrl}
                       onFullUrlChange={(on) => setMetaValue("isFullUrl", on || undefined)}
@@ -2255,7 +2280,7 @@ export function ProviderEditDialog({
 
           {showEnvEditor ? (
             <div>
-              <FieldLabel label={copy("pswitch.provider.config")} />
+              <FieldLabel label={copy(app === "kimi" ? "pswitch.editor.native_toml" : "pswitch.provider.config")} />
               <p className="mt-1 text-xs text-oai-gray-400 dark:text-oai-gray-500">
                 {copy("pswitch.provider.config_editor_hint")}
               </p>
@@ -2280,7 +2305,7 @@ export function ProviderEditDialog({
 
           {showJsonEditor ? (
             <div>
-              <FieldLabel label={copy("pswitch.provider.config")} />
+              <FieldLabel label={copy(app === "kimi" ? "pswitch.editor.native_toml" : "pswitch.provider.config")} />
               <p className="mt-1 text-xs text-oai-gray-400 dark:text-oai-gray-500">
                 {copy("pswitch.provider.config_editor_hint")}
               </p>

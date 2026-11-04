@@ -718,6 +718,9 @@ async function fetchGrokLimits({ home, env, fetchImpl = fetch, timeoutMs, nowMs 
     return { configured: false };
   }
 
+  const loaded = loadGrokAuthEntry({ home, env });
+  const scope = loaded ? [loaded.scopeKey, loaded.entry] : null;
+  return require("./scoped-limits-cache").withScopedLimitsCache({ provider: "grok", home, scope, nowMs }, async () => {
   let resolved;
   try {
     resolved = await resolveGrokAccessToken({ home, env, fetchImpl, nowMs });
@@ -787,6 +790,7 @@ async function fetchGrokLimits({ home, env, fetchImpl = fetch, timeoutMs, nowMs 
       error: error?.message || "Unknown error",
     };
   }
+  });
 }
 
 module.exports = {

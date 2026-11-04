@@ -40,6 +40,7 @@ const {
   createCompactionResponseIds,
   createUsageRecordState,
   extractTokenUsageRecord,
+  isCodexTotalOnlyResetSentinel,
   isCodexTurnEndEvent,
   isRecordOnly,
   noteLineAfterUsageRecord,
@@ -4095,6 +4096,8 @@ function initTotals() {
 // input + output + cache_creation + cache_read + reasoning_output. They are
 // omitted entirely when zero so no other provider's queue rows change.
 const PRIORITY_SUBSET_FIELDS = [
+  ["priority_total_tokens", "total_tokens"],
+  ["priority_conversation_count", "conversation_count"],
   ["priority_input_tokens", "input_tokens"],
   ["priority_cached_input_tokens", "cached_input_tokens"],
   ["priority_cache_creation_input_tokens", "cache_creation_input_tokens"],
@@ -4103,6 +4106,8 @@ const PRIORITY_SUBSET_FIELDS = [
 ];
 
 const ULTRAFAST_SUBSET_FIELDS = [
+  ["ultrafast_total_tokens", "total_tokens"],
+  ["ultrafast_conversation_count", "conversation_count"],
   ["ultrafast_input_tokens", "input_tokens"],
   ["ultrafast_cached_input_tokens", "cached_input_tokens"],
   ["ultrafast_cache_creation_input_tokens", "cache_creation_input_tokens"],
@@ -4900,19 +4905,6 @@ function normalizeUsage(u) {
   return normalizeCodexUsage(u, { preserveTotal: true });
 }
 
-function isCodexTotalOnlyResetSentinel(lastUsage, totalUsage) {
-  const componentTotal = (usage) => [
-    usage?.input_tokens,
-    usage?.cached_input_tokens,
-    usage?.cache_creation_input_tokens ?? usage?.cache_write_input_tokens,
-    usage?.output_tokens,
-    usage?.reasoning_output_tokens,
-  ].reduce((sum, value) => sum + Math.max(0, Number(value) || 0), 0);
-  return Number(lastUsage?.total_tokens || 0) > 0
-    && Number(totalUsage?.total_tokens || 0) === 0
-    && componentTotal(lastUsage) === 0
-    && componentTotal(totalUsage) === 0;
-}
 
 // Stable dedup key for one Claude jsonl entry. Anthropic's official protocol
 // guarantees `message.id` is globally unique per response, so msgId alone is a
@@ -16701,11 +16693,13 @@ async function parsePiLikeIncremental({
     const prevSize = Number(prevEntry.size) || 0;
     const prevIno = prevEntry.ino;
     const inodeChanged = typeof prevIno === "number" && prevIno !== stat.ino;
-    const startOffset = stat.size < prevSize || inodeChanged ? 0 : prevSize;
+    const backfillSubagents = stateKey === "pi" && prevEntry.subagentVersion !== 1 && prevSize > 0 && !inodeChanged && stat.size >= prevSize;
+    const startOffset = backfillSubagents || stat.size < prevSize || inodeChanged ? 0 : prevSize;
     if (stat.size <= startOffset) continue;
 
     let stream;
     let streamedBytes = 0;
+    const newlineOffsets = [];
     let lastCompleteOffset = startOffset;
     try {
       stream = fssync.createReadStream(filePath, {
@@ -16724,19 +16718,24 @@ async function parsePiLikeIncremental({
         lastCompleteOffset = startOffset
           + streamedBytes
           + Buffer.byteLength(chunk.slice(0, newlineIndex + 1), "utf8");
+        newlineOffsets.push(lastCompleteOffset);
         searchFrom = newlineIndex + 1;
       }
       streamedBytes += Buffer.byteLength(chunk, "utf8");
     });
     const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
 
+    let lineOffset = startOffset;
     for await (const line of rl) {
+      lineOffset = newlineOffsets.shift() ?? (lineOffset + Buffer.byteLength(line, "utf8"));
       if (!line || !line.trim()) continue;
       let entry;
       try { entry = JSON.parse(line); } catch { continue; }
 
-      const record = readEntry(entry);
-      if (!record) continue;
+      const readRecord = readEntry(entry);
+      const records = stateKey === "pi" ? require("./pi-subagent-usage").piUsageRecords(readRecord) : [readRecord];
+      for (const record of records) {
+      if (!record || (backfillSubagents && lineOffset <= prevSize && !record.subagent)) continue;
 
       const msg = record.message;
       if (!msg || msg.role !== "assistant") continue;
@@ -16818,12 +16817,15 @@ async function parsePiLikeIncremental({
       }
     }
 
+    }
+
     let postStat = stat;
     try { postStat = fssync.statSync(filePath); } catch {}
     fileOffsets[filePath] = {
       size: Math.min(lastCompleteOffset, postStat.size),
       mtimeMs: postStat.mtimeMs,
       ino: postStat.ino,
+      ...(stateKey === "pi" ? { subagentVersion: 1 } : {}),
     };
   }
 
@@ -16841,7 +16843,8 @@ async function parsePiLikeIncremental({
       const prevSize = Number(prevEntry.size) || 0;
       const prevIno = prevEntry.ino;
       const inodeChanged = typeof prevIno === "number" && prevIno !== stat.ino;
-      const startOffset = stat.size < prevSize || inodeChanged ? 0 : prevSize;
+      const backfillSubagents = stateKey === "pi" && prevEntry.subagentVersion !== 1 && prevSize > 0 && !inodeChanged && stat.size >= prevSize;
+    const startOffset = backfillSubagents || stat.size < prevSize || inodeChanged ? 0 : prevSize;
       if (stat.size <= startOffset) continue;
 
       const cwd = await resolveOmpFileCwd(filePath);
@@ -16869,20 +16872,27 @@ async function parsePiLikeIncremental({
           continue;
         }
         let streamedBytes = 0;
+        const newlineOffsets = [];
         stream.on("data", (chunk) => {
-          const newlineIndex = chunk.lastIndexOf("\n");
-          if (newlineIndex !== -1) {
-            lastCompleteOffset = startOffset + streamedBytes
-              + Buffer.byteLength(chunk.slice(0, newlineIndex + 1), "utf8");
+          let searchFrom = 0, newlineIndex;
+          while ((newlineIndex = chunk.indexOf("\n", searchFrom)) !== -1) {
+            lastCompleteOffset = startOffset + streamedBytes + Buffer.byteLength(chunk.slice(0, newlineIndex + 1), "utf8");
+            newlineOffsets.push(lastCompleteOffset);
+            searchFrom = newlineIndex + 1;
           }
           streamedBytes += Buffer.byteLength(chunk, "utf8");
         });
         const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+        let lineOffset = startOffset;
         for await (const line of rl) {
+          lineOffset = newlineOffsets.shift() ?? (lineOffset + Buffer.byteLength(line, "utf8"));
           if (!line || !line.trim()) continue;
           let entry;
           try { entry = JSON.parse(line); } catch { continue; }
-          const record = readEntry(entry);
+          const readRecord = readEntry(entry);
+          const records = stateKey === "pi" ? require("./pi-subagent-usage").piUsageRecords(readRecord) : [readRecord];
+          for (const record of records) {
+          if (backfillSubagents && lineOffset <= prevSize && !record?.subagent) continue;
           const msg = record ? record.message : null;
           const usage = msg?.role === "assistant" ? msg.usage : null;
           if (!usage || typeof usage !== "object") continue;
@@ -16944,6 +16954,7 @@ async function parsePiLikeIncremental({
           addTotals(projectBucket.totals, delta);
           projectTouchedBuckets.add(projectBucketKey(projectKey, sourceForProvider(msg.provider), bucketStart));
           projectSeenIds.add(entryId);
+          }
         }
       }
 
@@ -16953,6 +16964,7 @@ async function parsePiLikeIncremental({
         size: Math.min(lastCompleteOffset, postStat.size),
         mtimeMs: postStat.mtimeMs,
         ino: postStat.ino,
+      ...(stateKey === "pi" ? { subagentVersion: 1 } : {}),
       };
     }
   }

@@ -159,14 +159,22 @@ interface FetchOptions {
   to?: string;
   limit?: number;
   refresh?: boolean;
+  timeZone?: string;
+  includeBuckets?: boolean;
+  includeModelDetail?: boolean;
+  sessionHash?: string;
 }
 
 export async function getSessions(options: FetchOptions = {}): Promise<SessionsResponse> {
   const url = new URL(`/functions/${SLUG}`, window.location.origin);
+  if (options.sessionHash) url.searchParams.set("session_hash", options.sessionHash);
+  if (options.timeZone) url.searchParams.set("tz", options.timeZone);
   if (options.from) url.searchParams.set("from", options.from);
   if (options.to) url.searchParams.set("to", options.to);
   if (options.limit) url.searchParams.set("limit", String(options.limit));
   if (options.refresh) url.searchParams.set("refresh", "1");
+  url.searchParams.set("include_buckets", options.includeBuckets ? "1" : "0");
+  url.searchParams.set("include_model_detail", options.includeModelDetail ? "1" : "0");
   const response = await fetch(url.toString(), {
     headers: { Accept: "application/json" },
     cache: "no-store",

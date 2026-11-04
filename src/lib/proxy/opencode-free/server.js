@@ -88,7 +88,7 @@ async function write(res, value, signal) {
   }
 }
 
-function createAdapter({ token, selectedModels = () => [], catalog = createCatalog(), fetchImpl = fetch, timeoutMs = 120_000 } = {}) {
+function createAdapter({ token, selectedModels = () => [], catalog = createCatalog(), fetchImpl = fetch, timeoutMs = 120_000, directory = process.cwd() } = {}) {
   if (typeof token !== "string" || token.length < 32) throw new Error("Internal adapter token required");
   let lastInference = null;
   const controllers = new Set();
@@ -140,12 +140,14 @@ function createAdapter({ token, selectedModels = () => [], catalog = createCatal
       if (!model) throw failure(catalog.snapshot().lastError || "model_unavailable", 503);
       const prepared = buildRequest(body, model);
       const session = protocol.getPersistentSessionId(req, body);
+      const traceId = crypto.randomBytes(16).toString("hex"), spanId = crypto.randomBytes(8).toString("hex");
       upstream = await fetchImpl(`https://opencode.ai/inference/openai/v1/${model.protocol === "responses" ? "responses" : "chat/completions"}`, {
         method: "POST", redirect: "error", signal: controller.signal,
         headers: {
           authorization: "Bearer public", "content-type": "application/json", accept: "text/event-stream",
-          "user-agent": process.env.AITOOL_OPENCODE_FREE_USER_AGENT || "opencode/latest/2.0.29/cli",
-          "x-opencode-client": "cli", "x-opencode-project": "global",
+          "user-agent": process.env.AITOOL_OPENCODE_FREE_USER_AGENT || "opencode/latest/2.2.5/cli",
+          "x-opencode-client": "cli", "x-opencode-project": crypto.createHash("sha1").update(`directory:${directory}`).digest("hex"),
+          b3: `${traceId}-${spanId}-1`, traceparent: `00-${traceId}-${spanId}-01`,
           "x-opencode-session": session, "x-opencode-session-id": session, "x-session-affinity": session,
         },
         body: JSON.stringify(prepared.payload),

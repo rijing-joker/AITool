@@ -97,6 +97,20 @@ docker build -t aitool:local .
 docker run -d --name aitool -p 127.0.0.1:7680:7680 -p 127.0.0.1:8318:8318 aitool:local
 ```
 
+The image uses Node 24 and a separate build stage. Frontend dependencies and
+npm caches stay in the build stage; the runtime contains the built dashboard,
+production CLI dependencies and the external proxy binary.
+
+If GitHub's native-addon downloads are unreachable, an existing npm prebuild
+cache containing the matching platform/version can be supplied without copying
+it into the runtime image (Linux default cache location shown):
+
+```bash
+tar -czf /tmp/aitool-npm-prebuilds.tgz -C "$HOME/.npm/_prebuilds" .
+docker build --secret id=npm-prebuilds,src=/tmp/aitool-npm-prebuilds.tgz -t aitool:local .
+docker compose up -d --no-build
+```
+
 - One container = dashboard + local API + AI proxy core. The pinned CLIProxyAPI binary is pre-fetched for the image platform at build time and staged at `/opt/aitool/cli-proxy-api` (outside the data dirs, so a mounted volume cannot shadow it); the proxy layer copies it into `~/.aitool/proxy/bin` on first start.
 - Data: named volumes `aitool-tracker` → `/root/.tokentracker` (analytics) and `aitool-proxy` → `/root/.aitool` (proxy config/usage + provider-switch presets/backups).
 - Named volumes start empty and know nothing about AI-CLI data on the host, so on a machine with native usage history the dashboard reads zeros, and provider switch cannot reach the host CLIs' live config files it is supposed to rewrite. To run the container as a full native equivalent, copy `docker-compose.override.yml.example` to `docker-compose.override.yml` (binds `~/.tokentracker`, `~/.zcode`, `~/.claude`, `~/.codex`, `~/.gemini`, `~/.aitool` and runs the service as uid 1000 so files it writes stay owned by the host account) and `docker compose up -d` again; the override file is machine-local and gitignored, the example is what travels with the repo. This exposes the mounted sources for analytics, the read-only CLI Sessions page and Claude/Codex/Gemini configuration projection. The other supported tools require their own config/session-root mounts. Check the example’s uid and bind paths against your machine; it is not a complete mount inventory for all ten tools.
@@ -118,3 +132,11 @@ For optional OpenCode free models, desktop client connections, Magpie/WorkBuddy 
 | Desktop app can't find Node | It probes common Homebrew/Volta/bun paths then `$PATH`; set `AITOOL_NODE`. |
 | Long CLI-session fields show previews | Expand to load the full field. If logs change during reading, reload the session; search and Markdown export load the full current revision. |
 | Auth/OAuth issues in the dashboard | Use `node bin/tracker.js doctor`; the OAuth callback page (`NativeAuthCallbackPage`) must stay eagerly imported — see CLAUDE.md. |
+
+## November 3 management additions
+
+- **Provider Switch → Configuration directory**: select an existing native configuration folder (including a WSL/UNC path reachable on this host). Presets/current pointers/backups are isolated by the directory map; MCP, prompts and skills follow that configuration. This does not change CLI launch arguments or analytics roots. Official Claude login management remains available only in its default directory.
+- **Local Tools → ZCode**: edit the installed schemaVersion 1 catalog, subagent defaults and agent model/thoughtLevel; save with revision checks, or restore the previous verified backup. Unsupported catalog versions are left read-only.
+- **Proxy → Providers**: filter and apply credential tags in batches. **Proxy → Upstreams** exposes connection pools and a routing priority ladder with per-Key settings and bounded recent request statistics. Unmatched requests remain in the overall sample.
+- **Dashboard**: switch local/account reading without enabling uploads. Opening public status pages performs only status reads.
+- Startup listens before worker initialization; `/api/health` reports `initializing`, `ready` or `failed`. Writes return 503 until ready. See [implementation evidence and platform limits](upstream-integration-2026-11-03.md).

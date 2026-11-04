@@ -10,6 +10,7 @@ import { getBackendBaseUrl, getLeaderboardBaseUrl } from "./lib/config";
 import { isMockEnabled } from "./lib/mock-mode";
 import { isScreenshotModeEnabled } from "./lib/screenshot-mode";
 import { useCloudUsageSync } from "./hooks/use-cloud-usage-sync";
+import { StartupNotice } from "./components/StartupNotice.jsx";
 import { AppLayout } from "./ui/components/Sidebar.jsx";
 import { ToastProvider } from "./ui/components/Toast.jsx";
 import {
@@ -64,6 +65,7 @@ const DashboardPage = lazy(() =>
 const IpCheckPage = lazy(() => import("./pages/IpCheckPage.jsx"));
 const ServiceStatusPage = lazy(() => import("./pages/ServiceStatusPage.jsx"));
 const AchievementsPage = lazy(() => import("./pages/AchievementsPage.jsx"));
+const LocalToolsPage = lazy(() => import("./pages/LocalToolsPage.jsx"));
 const ProxyPage = lazy(() => import("./pages/ProxyPage.jsx"));
 const ProviderSwitchPage = lazy(() => import("./pages/ProviderSwitchPage.jsx"));
 const CliSessionsPage = lazy(() =>
@@ -230,8 +232,9 @@ export default function App() {
   const isAchievementsPath = normalizedPath === "/achievements";
   const isProxyPath = normalizedPath === "/proxy";
   const isProviderSwitchPath = normalizedPath === "/provider-switch";
+  const isLocalToolsPath = normalizedPath === "/local-tools";
   const isCliSessionsPath = normalizedPath === "/cli-sessions";
-  if (isLimitsPath || isSettingsPath || isSkillsPath || isSessionsPath || isWidgetsPath || isPetPath || isIpCheckPath || isServiceStatusPath || isAchievementsPath || isProxyPath || isProviderSwitchPath || isCliSessionsPath) gate = "dashboard";
+  if (isLimitsPath || isSettingsPath || isSkillsPath || isSessionsPath || isWidgetsPath || isPetPath || isIpCheckPath || isServiceStatusPath || isAchievementsPath || isProxyPath || isProviderSwitchPath || isCliSessionsPath || isLocalToolsPath) gate = "dashboard";
 
   let PageComponent = DashboardPage;
   if (profileUserId) {
@@ -260,6 +263,8 @@ export default function App() {
     PageComponent = ProxyPage;
   } else if (isProviderSwitchPath) {
     PageComponent = ProviderSwitchPage;
+  } else if (isLocalToolsPath) {
+    PageComponent = LocalToolsPage;
   } else if (isCliSessionsPath) {
     PageComponent = CliSessionsPage;
   }
@@ -281,7 +286,7 @@ export default function App() {
       isAchievementsPath ||
       isProxyPath ||
       isProviderSwitchPath ||
-      isCliSessionsPath);
+      isCliSessionsPath || isLocalToolsPath);
 
   // Public-host gating: on www.tokentracker.cc et al. there is no local
   // CLI :7680 to fall back to, so dashboard / settings / etc. require a
@@ -344,7 +349,7 @@ export default function App() {
       />
     );
     if (showSidebar) {
-      content = <AppLayout>{pageNode}</AppLayout>;
+      content = <AppLayout><StartupNotice />{pageNode}</AppLayout>;
     } else {
       content = pageNode;
     }

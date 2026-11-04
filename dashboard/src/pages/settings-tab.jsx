@@ -80,6 +80,7 @@ function normalizedDrafts(next) {
     },
     routing: {
       strategy: String(read("routing.strategy", "round-robin")),
+      nativeEntrypoints: (read("upstream.claude.header-defaults.native-entrypoints", []) || []).join(", "),
       sessionAffinity: Boolean(read("routing.session-affinity", false)),
       sessionTtl: String(read("routing.session-affinity-ttl", "")),
       sessionRebind: String(read("routing.session-affinity-rebind-on", "any")),
@@ -143,6 +144,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
   const [host, setHost] = useState("");
   const [port, setPort] = useState("");
   const [proxyUrl, setProxyUrl] = useState("");
+  const [nativeEntrypoints, setNativeEntrypoints] = useState("");
   const [strategy, setStrategy] = useState("round-robin");
   const [sessionAffinity, setSessionAffinity] = useState(false);
   const [sessionTtl, setSessionTtl] = useState("");
@@ -163,7 +165,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
 
   const drafts = {
     network: { host, port, proxyUrl },
-    routing: { strategy, sessionAffinity, sessionTtl, sessionRebind, disableCooling, requestRetry, maxRetryCredentials, maxRetryInterval, streamingBootstrapRetries },
+    routing: { nativeEntrypoints, strategy, sessionAffinity, sessionTtl, sessionRebind, disableCooling, requestRetry, maxRetryCredentials, maxRetryInterval, streamingBootstrapRetries },
     diagnostics: { debug, loggingToFile, usageStatistics, redisRetention },
     codex: { codexApplyPatch, codexOptimizeMultiAgent },
   };
@@ -172,7 +174,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
   const structuredDirty = dirtySections.length > 0;
   const revertSection = (section) => {
     const setters = { host: setHost, port: setPort, proxyUrl: setProxyUrl, strategy: setStrategy, sessionAffinity: setSessionAffinity, sessionTtl: setSessionTtl, disableCooling: setDisableCooling, requestRetry: setRequestRetry, maxRetryCredentials: setMaxRetryCredentials, maxRetryInterval: setMaxRetryInterval, streamingBootstrapRetries: setStreamingBootstrapRetries, debug: setDebug, loggingToFile: setLoggingToFile, usageStatistics: setUsageStatistics, redisRetention: setRedisRetention, codexApplyPatch: setCodexApplyPatch, codexOptimizeMultiAgent: setCodexOptimizeMultiAgent };
-    setters.sessionRebind = setSessionRebind;
+    setters.sessionRebind = setSessionRebind; setters.nativeEntrypoints = setNativeEntrypoints;
     for (const [key, value] of Object.entries(savedDrafts[section])) setters[key](value);
   };
   const applyFields = useCallback((next) => {
@@ -181,6 +183,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
     setPort(normalized.network.port);
     setProxyUrl(normalized.network.proxyUrl);
     setStrategy(normalized.routing.strategy);
+    setNativeEntrypoints(normalized.routing.nativeEntrypoints);
     setSessionAffinity(normalized.routing.sessionAffinity);
     setSessionTtl(normalized.routing.sessionTtl);
     setSessionRebind(normalized.routing.sessionRebind);
@@ -470,6 +473,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
             disabled={retryErrors.some(Boolean) || busyField !== "" || fields === null || !dirtySections.includes("routing")}
             onClick={() => void patchFields("routing", {
               ...(strategy === "round-robin" ? { "routing.strategy": null } : { "routing.strategy": strategy }),
+              "upstream.claude.header-defaults.native-entrypoints": [...new Set(nativeEntrypoints.split(",").map(value => value.trim().toLowerCase()).filter(Boolean))],
               "routing.session-affinity": sessionAffinity,
               ...(sessionTtl.trim() ? { "routing.session-affinity-ttl": sessionTtl.trim() } : { "routing.session-affinity-ttl": null }),
               "routing.session-affinity-rebind-on": sessionRebind,
@@ -485,6 +489,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
           </div>
         </div>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="block space-y-1"><span className="text-xs font-medium text-oai-gray-500 dark:text-oai-gray-400">{copy("proxy.settings.native_entrypoints")}</span><input value={nativeEntrypoints} onChange={event => setNativeEntrypoints(event.target.value)} className={inputClass} /><span className="block text-xs text-oai-gray-500 dark:text-oai-gray-400">{copy("proxy.settings.native_entrypoints_hint")}</span></label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-oai-gray-500 dark:text-oai-gray-400">{copy("proxy.settings.routing.strategy")}</span>
             <select value={strategy} onChange={(event) => setStrategy(event.currentTarget.value)} className={inputClass}>

@@ -228,6 +228,7 @@ function SkillRow({ skill, targets, selected, onSelect, selectable, checked, onT
   const inventoryBadges = [
     skill.remote ? copy("skills.inventory.remote") : null,
     skill.shared ? copy("skills.shared.scope") : null,
+    skill.runtimeDependencies?.length ? copy("skills.dependencies.preserved", { count: skill.runtimeDependencies.length }) : null,
     skill.scope === "plugin" ? copy("skills.inventory.plugin") : null,
   ].filter(Boolean);
 

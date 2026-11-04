@@ -6,7 +6,9 @@ const { test } = require("node:test");
 const servePath = path.join(__dirname, "..", "src", "commands", "serve.js");
 
 test("DMG server startup repairs all supported runtime integrations", () => {
-  const source = fs.readFileSync(servePath, "utf8");
+  const serve = fs.readFileSync(servePath, "utf8");
+  assert.match(serve, /serve-initialize/);
+  const source = fs.readFileSync(path.join(path.dirname(servePath), "serve-initialize.js"), "utf8");
   assert.match(source, /repairRuntimeIntegrations/);
   assert.doesNotMatch(source, /repairCodexNotifyIntegration/);
 });

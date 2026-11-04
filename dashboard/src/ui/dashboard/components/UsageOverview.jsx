@@ -1,3 +1,4 @@
+import { ModelUsageDetails } from "./ModelUsageDetails";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Info, Loader2, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
@@ -749,6 +750,7 @@ function ModelRowHeader({ model, tokensLabel, costLabel, expandable, isExpanded 
         title={model.name}
       >
         {model.name}
+        <span className="ml-2 text-xs text-oai-gray-500">{copy("usage.requests", { count: model.requests || 0 })}</span>
       </span>
       <span
         title={formatTokensTooltip(model.usage)}
@@ -757,7 +759,7 @@ function ModelRowHeader({ model, tokensLabel, costLabel, expandable, isExpanded 
         {tokensLabel}
       </span>
       <span className="col-start-3 row-start-1 text-right whitespace-nowrap text-sm text-oai-gray-500 dark:text-oai-gray-400 tabular-nums">
-        {costLabel}
+        {model.unpriced ? copy("dashboard.cost_breakdown.unpriced_label") : costLabel}
       </span>
       <span className="col-start-4 row-start-1 text-right whitespace-nowrap text-sm text-oai-black dark:text-oai-white tabular-nums">
         {model.share}%
@@ -812,7 +814,7 @@ function ModelUsageRows({ models, color }) {
                 <ModelRowHeader {...headerProps} />
               </div>
             )}
-            {isExpanded && <ModelTokenSplits tokens={model.tokens} />}
+            {isExpanded && <><ModelTokenSplits tokens={model.tokens} /><ModelUsageDetails model={model} /></>}
             <div
               className="h-[3px] bg-oai-gray-100 dark:bg-oai-gray-800 rounded-full overflow-hidden"
               role="progressbar"

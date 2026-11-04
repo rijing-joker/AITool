@@ -72,6 +72,8 @@ struct UsageLimitsView: View {
         "codingPlan": "VolcanoArkLogo",
         "agentPlan": "VolcanoArkLogo",
         "devin": "DevinLogo",
+        "workbuddy": "WorkbuddyLogo",
+        "workbuddyAi": "WorkbuddyLogo",
     ]
 
     var body: some View {
@@ -213,6 +215,14 @@ struct UsageLimitsView: View {
         case "agentPlan":
             if let agentPlan = limits.agentPlan, agentPlan.configured, agentPlan.error == nil {
                 return toolSection(id: id, title: planTitle("Ark Agent Plan", agentPlan.planLabel), assetName: "VolcanoArkLogo", toolName: "Ark Agent Plan", specs: agentPlanSpecs(agentPlan), updatedAtISO: agentPlan.cachedAt, isStale: agentPlan.stale ?? false)
+            }
+        case "workbuddy", "workbuddyAi":
+            let item = id == "workbuddy" ? limits.workbuddy : limits.workbuddyAi
+            if let item, item.configured, item.error == nil {
+                let name = id == "workbuddy" ? "WorkBuddy" : "WorkBuddy AI"
+                var specs = item.primaryWindow.map { [makeSpec("Plan", $0.usedPercent, iso: $0.resetAt)] } ?? []
+                if let grants = item.extraCredits { specs.append(makeSpec(Strings.workbuddyGrantsLabel, grants.usedPercent, iso: grants.resetAt)) }
+                return toolSection(id: id, title: planTitle(name, item.planLabel), assetName: "WorkbuddyLogo", toolName: name, specs: specs, resetStatus: item.walletBalance.flatMap { $0 > 0 ? Strings.workbuddyWallet($0) : nil }, updatedAtISO: item.cachedAt, isStale: item.stale ?? false)
             }
         case "devin":
             if let devin = limits.devin, devin.configured, devin.error == nil {
@@ -866,7 +876,7 @@ struct UsageLimitsView: View {
     @ViewBuilder
     private func brandIcon(_ name: String) -> some View {
         switch name {
-        case "CursorLogo", "KimiLogo", "KiroLogo", "GrokLogo", "CopilotLogo", "ZcodeLogo", "OpenCodeLogo", "CommandCodeLogo", "QoderLogo", "QoderCnLogo", "VolcanoArkLogo", "DevinLogo":
+        case "CursorLogo", "KimiLogo", "KiroLogo", "GrokLogo", "CopilotLogo", "ZcodeLogo", "OpenCodeLogo", "CommandCodeLogo", "QoderLogo", "QoderCnLogo", "VolcanoArkLogo", "DevinLogo", "WorkbuddyLogo":
             let filename: String = {
                 switch name {
                 case "CursorLogo": return "cursor.svg"
@@ -879,6 +889,7 @@ struct UsageLimitsView: View {
                 case "QoderLogo": return "qoder.svg"
                 case "QoderCnLogo": return "qoder-cn.svg"
                 case "VolcanoArkLogo": return "volcano-ark.svg"
+                case "WorkbuddyLogo": return "codebuddy.svg"
                 case "DevinLogo": return "devin.svg"
                 default: return "copilot.svg"
                 }

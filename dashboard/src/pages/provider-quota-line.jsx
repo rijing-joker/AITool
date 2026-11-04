@@ -222,6 +222,7 @@ export function ProviderQuotaLine({ app, provider }) {
               title={line.invalidMessage || undefined}
             >
               {copy("pswitch.quota.balance", { label: line.label, value: line.remaining, unit: line.unit })}
+              {line.granted != null && line.toppedUp != null ? <span className="text-xs">{copy("pswitch.quota.balance_parts", { granted: line.granted, toppedUp: line.toppedUp, unit: line.unit })}</span> : null}
             </span>
           ))
           : null}

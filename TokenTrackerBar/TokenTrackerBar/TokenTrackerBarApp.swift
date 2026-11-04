@@ -1,4 +1,5 @@
 import SwiftUI
+import ServiceManagement
 
 @main
 struct TokenTrackerBarApp: App {
@@ -148,8 +149,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // A normal Finder/Dock launch should behave like opening an app, while
         // an SMAppService login launch should remain a quiet menu bar startup.
-        if NSAppleEventManager.shared().currentAppleEvent?
-            .attributeDescriptor(forKeyword: keyAELaunchedAsLogInItem) == nil {
+        let launchEvent = NSAppleEventManager.shared().currentAppleEvent
+        let launchedAsLoginItem = launchEvent?.attributeDescriptor(forKeyword: keyAELaunchedAsLogInItem) != nil
+        let loginItemRegistered: Bool
+        if #available(macOS 13, *) {
+            loginItemRegistered = SMAppService.mainApp.status == .enabled
+        } else {
+            loginItemRegistered = false
+        }
+        if !launchedAsLoginItem && (launchEvent != nil || !loginItemRegistered) {
             DashboardPresentationCoordinator.shared.showDashboard()
         }
 

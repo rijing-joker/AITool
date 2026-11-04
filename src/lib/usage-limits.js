@@ -55,21 +55,25 @@ const execFileAsync = promisify(cp.execFile);
 // served (or joined onto) a response fetched while it was on, and an aggregate
 // fetched while Antigravity was enabled is never served after the opt-out is
 // set. Key = `${devin}-${workbuddy}-${antigravity}`.
-const USAGE_LIMITS_SELECTION_KEYS = [];
-for (const devin of ["off", "on"]) {
-  for (const workbuddy of ["off", "on"]) {
-    for (const antigravity of ["off", "on"]) {
-      USAGE_LIMITS_SELECTION_KEYS.push(`${devin}-${workbuddy}-${antigravity}`);
-    }
-  }
-}
-const cacheBySelection = {};
-for (const key of USAGE_LIMITS_SELECTION_KEYS) cacheBySelection[key] = { data: null, expiresAtMs: 0 };
+const { PROVIDERS: LIMIT_PROVIDERS, normalizeHiddenProviders } = require("./limits-selection");
+const cacheBySelection = Object.create(null);
+const MAX_SELECTIONS = 32;
 function usageLimitsSelectionKey(options) {
-  const devin = options?.devinEnabled === true ? "on" : "off";
-  const workbuddy = options?.workbuddyEnabled === true ? "on" : "off";
-  const antigravity = isAntigravityQuotaDisabled() ? "off" : "on";
-  return `${devin}-${workbuddy}-${antigravity}`;
+  return JSON.stringify([options?.home || os.homedir(), options?.devinEnabled === true,
+    options?.workbuddyEnabled === true, (options?.workbuddyAiEnabled ?? options?.workbuddyEnabled) === true,
+    isAntigravityQuotaDisabled(), normalizeHiddenProviders(options?.hiddenProviders),
+    require("./scoped-limits-cache").digest(options?.env || process.env)]);
+}
+function selectionCache(key) {
+  if (!cacheBySelection[key]) {
+    if (Object.keys(cacheBySelection).length >= MAX_SELECTIONS) {
+      const victim = Object.keys(cacheBySelection).find(candidate => !inFlightBySelection[candidate]);
+      if (!victim) throw new Error("Too many concurrent quota selections");
+      delete cacheBySelection[victim];
+    }
+    cacheBySelection[key] = { data: null, expiresAtMs: 0 };
+  }
+  return cacheBySelection[key];
 }
 const CACHE_TTL_MS = 2 * 60 * 1000;
 // Must stay below the macOS app's post-reset re-fetch grace (10s in
@@ -801,6 +805,8 @@ async function fetchCursorLimits({ home, fetchImpl = fetch } = {}) {
   if (!auth?.cookie || !auth?.accessToken) {
     return { configured: false };
   }
+  const scope = ["cursor", auth.cookie, auth.accessToken];
+  return require("./scoped-limits-cache").withScopedLimitsCache({ provider: "cursor", home, scope }, async () => {
   try {
     // The web summary and Grok Bot (internally "Sand") RPCs are independent.
     // Fetch them concurrently so the fourth window does not add two network
@@ -827,6 +833,7 @@ async function fetchCursorLimits({ home, fetchImpl = fetch } = {}) {
       error: error?.message || "Unknown error",
     };
   }
+  });
 }
 
 function loadKimiCredentials({ home, env, profile = resolveKimiProfile({ home, env }) } = {}) {
@@ -972,6 +979,8 @@ async function fetchKimiLimits({ home, env, fetchImpl = fetch } = {}) {
   if (!accessToken) {
     return { configured: false };
   }
+  const scope = [profile.credsPath, creds.refresh_token || creds.access_token];
+  return require("./scoped-limits-cache").withScopedLimitsCache({ provider: "kimi", home, scope }, async () => {
   try {
     if (kimiCredentialsExpired(creds) && creds?.refresh_token) {
       accessToken = await refreshKimiAccessToken({
@@ -1006,6 +1015,7 @@ async function fetchKimiLimits({ home, env, fetchImpl = fetch } = {}) {
       error: error?.message || "Unknown error",
     };
   }
+  });
 }
 
 function resolveGeminiHome({ home, env } = {}) {
@@ -3977,7 +3987,7 @@ function withPlanLabel(obj, raw, brand) {
 // in-flight fetch and returns its result.
 let credentialGeneration = 0;
 const inFlightBySelection = {};
-for (const key of USAGE_LIMITS_SELECTION_KEYS) inFlightBySelection[key] = null;
+
 
 // Codex stamps reset_at as unix seconds; every other provider (and Claude's
 // resets_at) uses ISO strings. Numbers that look like epoch milliseconds are
@@ -4017,7 +4027,7 @@ function cacheExpiresAtMs(data, fetchedAtMs) {
 /** Return cached quota or share one in-flight fetch for the requested provider selection. */
 async function getUsageLimits(options = {}) {
   const selection = usageLimitsSelectionKey(options);
-  const cache = cacheBySelection[selection];
+  const cache = selectionCache(selection);
   const nowMs = Date.now();
   if (cache.data && nowMs < cache.expiresAtMs) {
     return cache.data;
@@ -4026,7 +4036,7 @@ async function getUsageLimits(options = {}) {
     return inFlightBySelection[selection];
   }
   const promise = fetchUsageLimitsUncached({ ...options, selectionKey: selection }).finally(() => {
-    if (inFlightBySelection[selection] === promise) inFlightBySelection[selection] = null;
+    if (inFlightBySelection[selection] === promise) delete inFlightBySelection[selection];
   });
   inFlightBySelection[selection] = promise;
   return promise;
@@ -4050,18 +4060,22 @@ async function fetchUsageLimitsUncached({
   forceRefresh = false,
   devinEnabled = false,
   workbuddyEnabled = false,
+  workbuddyAiEnabled = workbuddyEnabled,
   // Selection key fixed by getUsageLimits before the fetch began. Re-deriving it
   // here would let an opt-out flipped mid-fetch store a pre-opt-out result in the
   // post-opt-out slot.
   selectionKey,
   keyGeneration = credentialGeneration,
+  hiddenProviders = [],
 } = {}) {
   const nowMs = Date.now();
+  const hidden = new Set(normalizeHiddenProviders(hiddenProviders));
+  const selected = (id, run) => hidden.has(id) ? Promise.resolve({ configured: false }) : Promise.resolve().then(run);
 
   const [claudeOauth, claudeSubscription, codexAuth] = await Promise.all([
-    Promise.resolve().then(() => readClaudeCodeOauthToken({ platform, securityRunner, home, nowMs })),
-    Promise.resolve().then(() => detectClaudeCodeSubscriptionDetails({ platform, securityRunner, home })),
-    readCodexAuthBundle({ home, env }),
+    hidden.has("claude") ? null : Promise.resolve().then(() => readClaudeCodeOauthToken({ platform, securityRunner, home, nowMs })),
+    hidden.has("claude") ? null : Promise.resolve().then(() => detectClaudeCodeSubscriptionDetails({ platform, securityRunner, home })),
+    hidden.has("codex") ? null : readCodexAuthBundle({ home, env }),
   ]);
   const claudeToken = claudeOauth?.accessToken || null;
   const claudeTokenExpiresAtMs = claudeOauth?.expiresAtMs ?? null;
@@ -4118,13 +4132,13 @@ async function fetchUsageLimitsUncached({
 
   const providerFetch = withFetchTimeout(fetchImpl, providerTimeoutMs);
   const [claudeResult, codexResult, cursor, kimi, gemini, kiro, antigravity, copilot, grok, zcode, opencodeGoRaw, qoder, qoderCn, codingPlan, agentPlan, commandCodeRaw, devinRaw, workbuddy, workbuddyAi, claudeServiceStatus] = await Promise.all([
-    claudeToken && !freshClaudeCache && !claudeRetryAtMs
+    selected("claude", () => claudeToken && !freshClaudeCache && !claudeRetryAtMs
       ? withProviderTimeout(fetchClaudeUsageLimits(claudeToken, { fetchImpl: providerFetch, maxAttempts: 1 }), "Claude", providerTimeoutMs).then(
           (value) => ({ status: "fulfilled", value }),
           (reason) => ({ status: "rejected", reason }),
         )
-      : Promise.resolve(null),
-    codexToken
+      : Promise.resolve(null)),
+    selected("codex", () => codexToken
       ? fetchCodexUsageLimits(codexToken, {
           fetchImpl: providerFetch,
           accountId: codexAccountId,
@@ -4133,18 +4147,18 @@ async function fetchUsageLimitsUncached({
           (value) => ({ status: "fulfilled", value }),
           (reason) => ({ status: "rejected", reason }),
         )
-      : Promise.resolve(null),
-    withProviderTimeout(fetchCursorLimits({ home, fetchImpl: providerFetch }), "Cursor", providerTimeoutMs)
-      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
-    withProviderTimeout(fetchKimiLimits({ home, env, fetchImpl: providerFetch }), "Kimi", providerTimeoutMs)
-      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
-    withProviderTimeout(fetchGeminiLimits({ home, env, fetchImpl: providerFetch, commandRunner }), "Gemini", providerTimeoutMs)
-      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
-    fetchKiroLimits({ commandRunner, now, platform, home }),
+      : Promise.resolve(null)),
+    selected("cursor", () => withProviderTimeout(fetchCursorLimits({ home, fetchImpl: providerFetch }), "Cursor", providerTimeoutMs)
+      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("kimi", () => withProviderTimeout(fetchKimiLimits({ home, env, fetchImpl: providerFetch }), "Kimi", providerTimeoutMs)
+      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("gemini", () => withProviderTimeout(fetchGeminiLimits({ home, env, fetchImpl: providerFetch, commandRunner }), "Gemini", providerTimeoutMs)
+      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("kiro", () => fetchKiroLimits({ commandRunner, now, platform, home })),
     // Antigravity's own budget keeps the serial chain inside providerTimeoutMs; this
     // outer race is the enforcing backstop every other provider already has, and the
     // signal makes a fired race actually kill the spawned scans and open sockets.
-    withAbortableProviderTimeout(
+    selected("antigravity", () => withAbortableProviderTimeout(
       (signal) => fetchAntigravityLimits({
         home,
         commandRunner,
@@ -4159,19 +4173,19 @@ async function fetchUsageLimitsUncached({
       }),
       "Antigravity",
       providerTimeoutMs,
-    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
-    withProviderTimeout(fetchCopilotLimits({ home, env, fetchImpl: providerFetch, platform, securityRunner }), "GitHub Copilot", providerTimeoutMs)
-      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
-    withProviderTimeout(fetchGrokLimits({ home, env, fetchImpl: providerFetch, timeoutMs: providerTimeoutMs }), "Grok Build", providerTimeoutMs)
-      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
-    withProviderTimeout(fetchZcodeLimits({ home, env, fetchImpl: providerFetch, providerTimeoutMs }), "ZCode", providerTimeoutMs)
-      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
+    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("copilot", () => withProviderTimeout(fetchCopilotLimits({ home, env, fetchImpl: providerFetch, platform, securityRunner }), "GitHub Copilot", providerTimeoutMs)
+      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("grok", () => withProviderTimeout(fetchGrokLimits({ home, env, fetchImpl: providerFetch, timeoutMs: providerTimeoutMs }), "Grok Build", providerTimeoutMs)
+      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("zcode", () => withProviderTimeout(fetchZcodeLimits({ home, env, fetchImpl: providerFetch, providerTimeoutMs }), "ZCode", providerTimeoutMs)
+      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
     // OpenCode Go: authoritative subscription windows come from the dashboard
     // scrape; local opencode.db cost is available only as an explicit estimate.
     // See src/lib/opencode-go-limits.js.
-    withProviderTimeout(fetchOpencodeGoLimits({ home, env, fetchImpl: providerFetch }), "OpenCode Go", providerTimeoutMs)
-      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
-    withProviderTimeout(
+    selected("opencodeGo", () => withProviderTimeout(fetchOpencodeGoLimits({ home, env, fetchImpl: providerFetch }), "OpenCode Go", providerTimeoutMs)
+      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("qoder", () => withProviderTimeout(
       fetchQoderLimits({
         home,
         env,
@@ -4180,8 +4194,8 @@ async function fetchUsageLimitsUncached({
       }),
       "Qoder",
       providerTimeoutMs,
-    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
-    withProviderTimeout(
+    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("qoderCn", () => withProviderTimeout(
       fetchQoderCnLimits({
         home,
         env,
@@ -4190,12 +4204,12 @@ async function fetchUsageLimitsUncached({
       }),
       "Qoder CN",
       providerTimeoutMs,
-    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
+    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
     // Ark Coding Plan / Agent Plan (火山方舟): two parallel subscription
     // products sharing the same arkcli binary. No token-consumption source —
     // consumption for the compatible CLIs is already counted from their
     // local files; these only surface the 5h/week/month quota percentages.
-    withAbortableProviderTimeout(
+    selected("codingPlan", () => withAbortableProviderTimeout(
       (signal) => fetchArkCodingPlanLimits({
         commandRunner,
         home,
@@ -4206,8 +4220,8 @@ async function fetchUsageLimitsUncached({
       }),
       "Ark Coding Plan",
       providerTimeoutMs,
-    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
-    withAbortableProviderTimeout(
+    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("agentPlan", () => withAbortableProviderTimeout(
       (signal) => fetchArkAgentPlanLimits({
         commandRunner,
         home,
@@ -4218,7 +4232,7 @@ async function fetchUsageLimitsUncached({
       }),
       "Ark Agent Plan",
       providerTimeoutMs,
-    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" })),
+    ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
     // CommandCode (commandcode.ai): official subscription windows (5h + weekly)
     // from the CLI's own alpha endpoints, keyed by the apiKey the CLI stores in
     // ~/.commandcode/auth.json (or COMMAND_CODE_API_KEY). No local fallback —
@@ -4227,43 +4241,45 @@ async function fetchUsageLimitsUncached({
     // outer race bounds the whole slot: without it three sequential per-request
     // timeouts (whoami, then credits+subscriptions) could hold the aggregate
     // ~2x longer than any sibling provider.
-    withProviderTimeout(fetchCommandcodeLimits({ home, env, fetchImpl: providerFetch }), "CommandCode", providerTimeoutMs)
+    selected("commandCode", () => withProviderTimeout(fetchCommandcodeLimits({ home, env, fetchImpl: providerFetch }), "CommandCode", providerTimeoutMs)
       .then(
         (value) => ({ status: "fulfilled", value }),
         (reason) => ({ status: "rejected", reason }),
-      ),
+      )),
     // Devin (devin.ai): daily/weekly subscription quota from the official
     // GetPlanStatus RPC, keyed by the session token the Devin CLI stores in
     // ~/.local/share/devin/credentials.toml. No local fallback — window state
     // lives server-side. fetchDevinLimits throws on auth expiry so the
     // assemble step below can flag auth_action_required.
-    withProviderTimeout(fetchDevinLimits({ home, env, enabled: devinEnabled === true, fetchImpl: providerFetch }), "Devin", providerTimeoutMs)
+    selected("devin", () => withProviderTimeout(fetchDevinLimits({ home, env, enabled: devinEnabled === true, fetchImpl: providerFetch }), "Devin", providerTimeoutMs)
       .then(
         (value) => ({ status: "fulfilled", value }),
         (reason) => ({ status: "rejected", reason }),
-      ),
+      )),
     // WorkBuddy CN and WorkBuddy AI are separate editions. Each one calls only
     // its own local authenticated billing proxy, and only after the user turns
     // the provider on. Abort closes the IPC socket when the provider budget
     // expires. Reward credits are not a plan window.
-    workbuddyEnabled
-      ? withAbortableProviderTimeout((signal) => fetchWorkbuddyLimits({ home, env, fetchImpl: providerFetch, signal }), "WorkBuddy", providerTimeoutMs)
+    selected("workbuddy", () => workbuddyEnabled
+      ? fetchWorkbuddyLimits({ home, env, fetchImpl: providerFetch, timeoutMs: providerTimeoutMs })
         .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))
-      : Promise.resolve({ configured: false }),
-    workbuddyEnabled
-      ? withAbortableProviderTimeout((signal) => fetchWorkbuddyAiLimits({ home, env, fetchImpl: providerFetch, signal }), "WorkBuddy AI", providerTimeoutMs)
+      : Promise.resolve({ configured: false })),
+    selected("workbuddyAi", () => workbuddyAiEnabled
+      ? fetchWorkbuddyAiLimits({ home, env, fetchImpl: providerFetch, timeoutMs: providerTimeoutMs })
         .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))
-      : Promise.resolve({ configured: false }),
+      : Promise.resolve({ configured: false })),
     // Public status-page probe (fail-soft, own 5-min cache in provider-status.js).
     // Only probed for configured accounts — without a token the Claude section
     // never renders, so the reading would have nowhere to go.
-    claudeToken
+    selected("claude", () => claudeToken
       ? fetchProviderServiceStatus("claude", { fetchImpl, nowMs })
-      : Promise.resolve(null),
+      : Promise.resolve(null)),
   ]);
 
   let claude;
-  if (!claudeToken) {
+  if (hidden.has("claude")) {
+    claude = { configured: false };
+  } else if (!claudeToken) {
     // Claude Code blanks `accessToken`/`refreshToken` in place when its login expires
     // (macOS Keychain item and .credentials.json alike) instead of removing the entry,
     // so "no token" is ambiguous: never signed in, or signed in and expired. An entry
@@ -4518,7 +4534,8 @@ async function fetchUsageLimitsUncached({
     // WorkBuddy preserves provider English names and official edition labels
     // verbatim (including Free, STANDARD and Pro-Trial). Disabled keeps the
     // same empty sentinel as Devin so the dashboard hides the row.
-    workbuddy: workbuddyEnabled ? selectWorkbuddyLimits(workbuddy, workbuddyAi) : { configured: false },
+    workbuddy: workbuddyEnabled ? workbuddy : { configured: false },
+    workbuddyAi: workbuddyAiEnabled ? workbuddyAi : { configured: false },
   };
 
   for (const [providerName, provider] of Object.entries(data)) {
@@ -4542,7 +4559,9 @@ async function fetchUsageLimitsUncached({
     };
   }
 
-  if (keyGeneration === credentialGeneration) cacheBySelection[selectionKey || usageLimitsSelectionKey({ devinEnabled, workbuddyEnabled })] = {
+  for (const id of hidden) data[id] = { configured: false };
+
+  if (keyGeneration === credentialGeneration) cacheBySelection[selectionKey || usageLimitsSelectionKey({ home, devinEnabled, workbuddyEnabled, workbuddyAiEnabled, hiddenProviders })] = {
     data,
     expiresAtMs: cacheExpiresAtMs(data, nowMs),
   };
@@ -4550,8 +4569,11 @@ async function fetchUsageLimitsUncached({
 }
 
 function resetUsageLimitsCache({ invalidateInFlight = false } = {}) {
-  if (invalidateInFlight) { credentialGeneration++; for (const key of USAGE_LIMITS_SELECTION_KEYS) inFlightBySelection[key] = null; }
-  for (const key of USAGE_LIMITS_SELECTION_KEYS) {
+  if (invalidateInFlight) {
+    credentialGeneration++;
+    for (const key of Object.keys(inFlightBySelection)) delete inFlightBySelection[key];
+  }
+  for (const key of Object.keys(cacheBySelection)) {
     cacheBySelection[key] = { data: null, expiresAtMs: 0 };
   }
 }

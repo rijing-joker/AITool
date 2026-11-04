@@ -31,7 +31,7 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());
-    calls.push({ path: request.url, body });
+    calls.push({ path: request.url, body, remotePort: request.socket.remotePort });
     const toolResult = body.messages?.find(message => message.role === 'tool');
     const tool = !toolResult && JSON.stringify(body).includes('call_tool');
     const reply = toolResult ? 'Shanghai fixture result' : 'fixture response';
@@ -71,7 +71,7 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
       access: { 'api-keys': [clientKey] }, oauth: { 'auth-dir': path.join(root, 'auths') },
       observability: { logs: { 'request-log': false, 'error-logs-max-files': 0 }, usage: { 'usage-statistics-enabled': true, 'redis-usage-queue-retention-seconds': 3600 } },
       routing: { retry: { 'request-retry': 0 } },
-      'api-keys': { 'openai-compatibility': [{ name: 'fixture', 'base-url': `http://127.0.0.1:${upstream.address().port}/v1`, keys: [{ 'api-key': 'fixture-upstream-key', 'proxy-url': 'direct' }], models: [{ name: 'fixture-model', alias: 'smoke' }, { name: 'fixture-model', alias: 'smoke-tool' }, ...['gzip-json', 'gzip-stream', 'cancel'].map(kind => ({ name: `fixture-${kind}`, alias: `smoke-${kind}` })), ...['chat', 'claude', 'responses', 'gemini'].map(format => ({ name: `fixture-truncated-${format}`, alias: `smoke-truncated-${format}` }))] }] },
+      'api-keys': { 'openai-compatibility': [{ name: 'fixture', 'connection-pool': { enabled: true, 'idle-conn-timeout': '5s', 'max-idle-conns-per-host': 2 }, 'base-url': `http://127.0.0.1:${upstream.address().port}/v1`, keys: [{ 'api-key': 'fixture-upstream-key', 'proxy-url': 'direct', 'connection-pool': { 'max-idle-conns-per-host': 1 } }], models: [{ name: 'fixture-model', alias: 'smoke' }, { name: 'fixture-model', alias: 'smoke-tool' }, ...['gzip-json', 'gzip-stream', 'cancel'].map(kind => ({ name: `fixture-${kind}`, alias: `smoke-${kind}` })), ...['chat', 'claude', 'responses', 'gemini'].map(format => ({ name: `fixture-truncated-${format}`, alias: `smoke-truncated-${format}` }))] }] },
     };
     await fsp.mkdir(config.oauth['auth-dir']);
     await fsp.writeFile(path.join(root, 'config.yaml'), YAML.stringify(config), { mode: 0o600 });
@@ -104,7 +104,7 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     const formats = [
       ['chat', '/v1/chat/completions', (stream, tool) => ({ model: tool ? 'smoke-tool' : 'smoke', messages: [{ role: 'user', content: tool ? 'call_tool' : 'hello fixture' }], stream, ...(tool ? { tools } : {}), ...(stream ? { stream_options: { include_usage: true } } : {}) })],
       ['claude', '/v1/messages', (stream, tool) => ({ model: tool ? 'smoke-tool' : 'smoke', max_tokens: 100, messages: [{ role: 'user', content: tool ? 'call_tool' : 'hello fixture' }], stream, ...(tool ? { tools: [{ name: 'get_weather', description: 'fixture', input_schema: tools[0].function.parameters }] } : {}) })],
-      ['responses', '/v1/responses', (stream, tool) => ({ model: tool ? 'smoke-tool' : 'smoke', input: [{ role: 'user', content: tool ? 'call_tool' : 'hello fixture' }], stream, ...(tool ? { tools: [{ type: 'function', ...tools[0].function }] } : {}) })],
+      ['responses', '/v1/responses', (stream, tool) => ({ max_output_tokens: 128, model: tool ? 'smoke-tool' : 'smoke', input: [{ role: 'user', content: tool ? 'call_tool' : 'hello fixture' }], stream, ...(tool ? { tools: [{ type: 'function', ...tools[0].function }] } : {}) })],
       ['gemini', null, (stream, tool) => ({ contents: [{ role: 'user', parts: [{ text: tool ? 'call_tool' : 'hello fixture' }] }], ...(tool ? { tools: [{ functionDeclarations: [{ name: 'get_weather', description: 'fixture', parameters: tools[0].function.parameters }] }] } : {}) })],
     ];
     const checks = [];
@@ -117,8 +117,11 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
       assert.ok(body.includes(tool ? 'get_weather' : 'fixture response'), `${format} response lost its content`);
       if (tool) assert.ok(body.includes('Shanghai'), `${format} response lost tool arguments`);
       expected++;
+      if (format === 'responses') assert.ok(calls.at(-1).body.max_tokens === 128 || calls.at(-1).body.max_completion_tokens === 128, 'Responses output ceiling was lost');
       checks.push(`${format}:${stream ? 'stream' : 'json'}:${tool ? 'tool' : 'text'}`);
     }
+    assert.ok(new Set(calls.map(call => call.remotePort)).size < calls.length, 'Enabled connection pool did not reuse any socket');
+    checks.push('connection pool: socket reuse with field inheritance', 'Responses output ceiling: upstream observed');
     // Submit a synthetic tool result; the validation never executes a tool.
     for (const stream of [false, true]) {
       const response = await fetchAt('/v1/chat/completions', { method: 'POST', headers: { authorization: `Bearer ${clientKey}`, 'content-type': 'application/json' }, body: JSON.stringify({
@@ -163,6 +166,9 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     assert.equal(sum(buckets, 'reasoning_output_tokens'), 0, 'reasoning is already part of output');
     checks.push('RESP bridge:normalized usage:restart continuity');
     const managementHeaders = { authorization: `Bearer ${managementKey}` };
+    const credentials = await fetchAt('/v8/management/credentials', { headers: managementHeaders });
+    assert.equal(credentials.status, 200);
+    checks.push('v8 canonical credential snapshot');
     const snapshot = await fetchAt('/v8/management/config.yaml', { headers: managementHeaders });
     assert.equal(snapshot.status, 200);
     const revision = snapshot.headers.get('etag');

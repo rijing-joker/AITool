@@ -262,11 +262,15 @@ export const PROVIDER_LIMIT_SPECS = {
       ];
     },
   },
+  workbuddyAi: {
+    windows(data) { return [{ key: "plan", labelKey: "limits.label.workbuddy_plan", window: data.primary_window, creditPrecision: 2, showCreditDetail: true }, { key: "extra", labelKey: "limits.label.workbuddy_extra", window: data.extra_credits, creditPrecision: 2, showCreditDetail: true, timeKind: "expiry" }]; },
+  },
   workbuddy: {
     // Subscription plan credits only. Reward grants are not a window.
     windows(data) {
       return [
         { key: "plan", labelKey: "limits.label.workbuddy_plan", window: data.primary_window, creditPrecision: 2, showCreditDetail: true },
+        { key: "extra", labelKey: "limits.label.workbuddy_extra", window: data.extra_credits, creditPrecision: 2, showCreditDetail: true, timeKind: "expiry" },
       ];
     },
   },
@@ -274,6 +278,7 @@ export const PROVIDER_LIMIT_SPECS = {
 
 /** Static copy() anchors for validate:copy — labels resolve at runtime via spec.labelKey. */
 export function usageLimitsLabelCopyAnchor() {
+  copy("limits.label.workbuddy_extra");
   return [
     copy("limits.label.claude_5h"),
     copy("limits.label.claude_7d"),

@@ -63,7 +63,7 @@ function defaultOrder() {
 // after the user turns them on in Settings > Usage & Limits > Providers. The
 // stored selection doubles as the opt-in flag the local API requires before
 // reading credentials, so they default OFF — display-only providers stay on.
-const OPT_IN_PROVIDERS = new Set(["devin", "workbuddy"]);
+const OPT_IN_PROVIDERS = new Set(["devin", "workbuddy", "workbuddyAi"]);
 
 function defaultVisibility() {
   return Object.fromEntries(
@@ -91,6 +91,7 @@ function normalizeVisibility(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return merged;
   }
+  if (typeof value.workbuddyAi !== "boolean" && typeof value.workbuddy === "boolean") merged.workbuddyAi = value.workbuddy;
   for (const id of ALL_LIMIT_PROVIDERS) {
     if (typeof value[id] === "boolean") merged[id] = value[id];
   }
@@ -173,6 +174,10 @@ export function isWorkbuddyProviderSelected() {
   return readVisibility().workbuddy === true;
 }
 
+export function isWorkbuddyAiProviderSelected() {
+  return readVisibility().workbuddyAi === true;
+}
+
 function readDisplayMode() {
   if (typeof window === "undefined") return LIMIT_DISPLAY_MODES.USED;
   try {
@@ -252,40 +257,15 @@ function writeLocalSnapshot(snapshot) {
   }
 }
 
-// The macOS menu bar keeps its own provider list. Until it learns an id, that
-// id must not round-trip through the native mirror: Swift filters unknown ids
-// out, and normalizing the missing key back in would reset the dashboard's
-// visibility/order for the provider (WorkBuddy is deferred on that surface).
-const NATIVE_UNSUPPORTED_PROVIDERS = new Set(["workbuddy"]);
-
-function stripNativeSnapshot(snapshot) {
-  const normalized = normalizeSnapshot(snapshot);
-  return {
-    ...normalized,
-    providerOrder: normalized.providerOrder.filter((id) => !NATIVE_UNSUPPORTED_PROVIDERS.has(id)),
-    providerVisibility: Object.fromEntries(
-      Object.entries(normalized.providerVisibility)
-        .filter(([id]) => !NATIVE_UNSUPPORTED_PROVIDERS.has(id)),
-    ),
-  };
-}
-
+// New native builds share all provider IDs. Older native snapshots can omit
+// the WorkBuddy rows; preserve their local selection until explicitly supplied.
+function stripNativeSnapshot(snapshot) { return normalizeSnapshot(snapshot); }
 function mergeNativeSnapshot(nativeSnapshot, localSnapshot) {
-  const native = stripNativeSnapshot(nativeSnapshot);
-  const local = normalizeSnapshot(localSnapshot);
-  return {
-    ...native,
-    providerOrder: normalizeOrder([
-      ...native.providerOrder,
-      ...local.providerOrder.filter((id) => NATIVE_UNSUPPORTED_PROVIDERS.has(id)),
-    ]),
-    providerVisibility: {
-      ...native.providerVisibility,
-      ...Object.fromEntries(
-        [...NATIVE_UNSUPPORTED_PROVIDERS].map((id) => [id, local.providerVisibility[id]]),
-      ),
-    },
-  };
+  const native = normalizeSnapshot(nativeSnapshot), local = normalizeSnapshot(localSnapshot);
+  const visibility = { ...native.providerVisibility };
+  if (typeof nativeSnapshot?.providerVisibility?.workbuddy !== "boolean") visibility.workbuddy = local.providerVisibility.workbuddy;
+  if (typeof nativeSnapshot?.providerVisibility?.workbuddyAi !== "boolean" && typeof nativeSnapshot?.providerVisibility?.workbuddy !== "boolean") visibility.workbuddyAi = local.providerVisibility.workbuddyAi;
+  return { ...native, providerVisibility: visibility };
 }
 
 function toBridgeSnapshot(snapshot) {
@@ -543,4 +523,9 @@ export function useLimitsDisplayPrefs() {
     moveToward,
     reset,
   };
+}
+
+export function hiddenLimitsProviders() {
+  const visibility = readVisibility();
+  return ALL_LIMIT_PROVIDERS.filter(id => visibility[id] === false).sort();
 }

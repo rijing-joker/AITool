@@ -1,6 +1,6 @@
 # AiTool 项目架构与能力矩阵
 
-核对日期：2026-10-29。本文描述当前工作区实现，包括尚未提交的改动；历史调研与测试记录见[文档索引](README.md)。项目约定以 [CLAUDE.md](../CLAUDE.md) 为准。
+核对日期：2026-11-03。本文描述当前工作区实现，包括尚未提交的改动；历史调研与测试记录见[文档索引](README.md)。项目约定以 [CLAUDE.md](../CLAUDE.md) 为准。
 
 ## 项目定位
 
@@ -15,7 +15,7 @@ AiTool 是本地优先的 AI 工具箱，整合 TokenTracker 用量分析、Easy
 | CLI / 本地 API | CommonJS；`bin/tracker.js` → `src/cli.js`；`src/commands/serve.js` | 当前依赖需 Node ≥22.19，开发/CI 推荐 Node 24；包元数据仍声明 ≥20 |
 | Dashboard | React 18、Vite 7、ESM、严格 TypeScript 配置、Tailwind 3；`dashboard/src/App.jsx` | 同时包含 JSX/JS 与 TS/TSX；构建到 `dashboard/dist/`，由本地服务提供 |
 | AI Proxy 管理层 | `src/lib/proxy/` | Node 管理配置、进程、凭据和用量；推理由外部 Go core 执行 |
-| CLIProxyAPI core | `core-version.txt` 固定 **v8.0.47**；`scripts/fetch-core.cjs` 下载 | 独立进程，HTTP Management API 与 RESP `SUBSCRIBE usage`；pin 更新不自动替换现有安装 |
+| CLIProxyAPI core | `core-version.txt` 固定 **v8.0.53**；`scripts/fetch-core.cjs` 下载 | 独立进程，HTTP Management API 与 RESP `SUBSCRIBE usage`；pin 更新不自动替换现有安装 |
 | 配置管理 | `src/lib/provider-switch/` | 本地 JSON SSOT → 各客户端原生配置；保留用户字段和恢复副本 |
 | 可选接入层 | `proxy/opencode-free/`、`proxy/extensions/` | 本地适配服务与受管上游组；发现、登录和工具能力需显式启用 |
 | 云功能 | `dashboard/src/lib/insforge*`、`dashboard/edge-patches/` | 上游账号、排行榜和可选统计同步；不承载本地配置/会话阅读 |
@@ -145,3 +145,7 @@ OpenCode free adapter、Magpie/WorkBuddy 订阅接入、Copilot/WorkBuddy/Zed �
 先看 `src/cli.js`、`src/lib/local-api.js`、对应后端模块，再看 `dashboard/src/lib/*-api.ts` 和 `dashboard/src/pages/`。用户文案来自 `dashboard/src/content/copy.csv`；`NativeAuthCallbackPage` 必须 eager import。
 
 新统计工具需同步 parser、sync/status/init 与定价语义。统计定价修改需保持五份 edge 块一致；代理估价是另一套系统。后端用 `npm test` 或相关 `node --test test/<name>.test.js`；前端用 Vitest、文案/语言/硬编码/架构校验、TypeScript 检查和构建。命令见 [CONTRIBUTING.md](../CONTRIBUTING.md)。纯文档变更核对路径、脚本、接口、清单与链接，不把历史报告的测试次数当成本次执行结果。
+
+### October 31 extensions
+
+[Implementation and validation](upstream-integration-2026-10-31.md) cover the v8.0.48 core baseline, shared Codex usage semantics, structured usage metadata, OpenCode V2, independent WorkBuddy quota pools, native DSH account/profile transactions and MCP direct exceptions. The Local tools route holds explicit fingerprint jobs and a read-only activity view. Wallpapers live in browser IndexedDB; Skill runtime directories are preserved separately from source fingerprints. No new cloud deployment or body telemetry is introduced.

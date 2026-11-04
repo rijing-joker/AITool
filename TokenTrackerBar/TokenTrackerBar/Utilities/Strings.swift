@@ -67,6 +67,8 @@ enum Strings {
     static var cursorPlanLabel: String { t("Plan", "套餐", "套餐", "プラン", "플랜") }
     static var cursorAutoLabel: String { t("Auto", "自动", "自動", "自動", "자동") }
     static var cursorGrokBotLabel: String { t("Grok Bot", "Grok 机器人", "Grok 機器人", "Grokボット", "Grok 봇") }
+    static var workbuddyGrantsLabel: String { t("Grants", "赠额", "贈額", "付与", "추가 크레딧") }
+    static func workbuddyWallet(_ value: Double) -> String { t("Wallet", "钱包", "錢包", "ウォレット", "지갑") + ": " + String(format: "%.2f", value) }
     static var codexCreditsLabel: String { t("Credits", "额度", "額度", "クレジット", "크레딧") }
     static var kimiWeeklyLabel: String { t("Weekly", "周", "周", "週間", "주간") }
     static var kimiFiveHourLabel: String { t("5h", "5h", "5h", "5h", "5h") }

@@ -1,3 +1,4 @@
+import { hiddenLimitsProviders } from "../hooks/use-limits-display-prefs.js";
 import {
   getMockUsageDaily,
   getMockUsageHourly,
@@ -772,7 +773,7 @@ export async function getUsageMonthly({
   }, { accessToken });
 }
 
-export async function getUsageLimits(opts: { refresh?: boolean; devinEnabled?: boolean; workbuddyEnabled?: boolean } = {}) {
+export async function getUsageLimits(opts: { refresh?: boolean; devinEnabled?: boolean; workbuddyEnabled?: boolean; workbuddyAiEnabled?: boolean; hiddenProviders?: string[] } = {}) {
   const params: AnyRecord = opts?.refresh ? { refresh: "1" } : {};
   const options: AnyRecord = {};
   // Devin and WorkBuddy quota are opt-in: their flags are honored by the local
@@ -780,9 +781,11 @@ export async function getUsageLimits(opts: { refresh?: boolean; devinEnabled?: b
   // trigger a credential read. Away from the local backend (e.g. the hosted
   // site) there is nothing to opt in to, so the flags are not sent at all.
   const local = isLocalhostHost();
-  const optIn = opts?.devinEnabled === true || opts?.workbuddyEnabled === true;
+  if (local) params.hidden = (opts.hiddenProviders ?? hiddenLimitsProviders()).join(",");
+  const optIn = opts?.devinEnabled === true || opts?.workbuddyEnabled === true || opts?.workbuddyAiEnabled === true;
   if (opts?.devinEnabled === true && local) params.devin = "1";
   if (opts?.workbuddyEnabled === true && local) params.workbuddy = "1";
+  if (local && typeof opts.workbuddyAiEnabled === "boolean") params.workbuddyAi = opts.workbuddyAiEnabled ? "1" : "0";
   if (optIn && local) {
     options.headers = {
       Accept: "application/json",

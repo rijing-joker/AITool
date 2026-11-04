@@ -87,57 +87,8 @@ async function cmdServe(argv) {
     return;
   }
 
-  // Resume only an existing native-account transaction; ordinary startup is
-  // read-only for Claude sign-ins and never starts login or quota discovery.
-  try {
-    const accounts = require("../lib/provider-switch/claude-accounts").manager();
-    if (fssync.existsSync(path.join(accounts.runtime.root, "switch-journal.json"))) await accounts.recover();
-  } catch { process.stderr.write("Claude account switch needs recovery. Open Provider Switch → Claude accounts.\n"); }
-
-  // 0. First-time setup: if tracker dir doesn't exist, run init first
   const { trackerDir, binDir } = await resolveTrackerPaths();
-  if (!fssync.existsSync(path.join(trackerDir, "cursors.json"))) {
-    process.stdout.write("First time? Setting up Token Tracker...\n\n");
-    try {
-      const { cmdInit } = require("./init");
-      await cmdInit(["--yes"]);
-    } catch (e) {
-      process.stdout.write(`Init warning: ${e?.message || e}\n`);
-    }
-  }
-
-  try {
-    const { installLocalTrackerApp, repairRuntimeIntegrations } = require("./init");
-    await installLocalTrackerApp({ appDir: path.join(trackerDir, "app") });
-    const repairResult = await repairRuntimeIntegrations({ trackerDir, binDir, safeMode: true });
-    for (const warning of repairResult?.warnings || []) {
-      process.stdout.write(
-        `Runtime integration repair warning (${warning.integration}): ${warning.error}\n`,
-      );
-    }
-  } catch (e) {
-    process.stdout.write(`Runtime refresh warning: ${e?.message || e}\n`);
-  }
-
-  // Repair proxy history even when proxy autostart is disabled, before the
-  // optional sync uploads the queue or the dashboard reads its cached totals.
-  try {
-    require("../lib/proxy/usage-bridge").repairUsageHistory();
-  } catch (e) {
-    process.stdout.write(`Proxy usage repair warning: ${e?.message || e}\n`);
-  }
-
-  // 1. Optional sync
-  if (opts.sync) {
-    process.stdout.write("Syncing local data...\n");
-    try {
-      const { cmdSync } = require("./sync");
-      await cmdSync(["--auto"]);
-      process.stdout.write("Sync done.\n");
-    } catch (e) {
-      process.stdout.write(`Sync warning: ${e?.message || e}\n`);
-    }
-  }
+  const initialization = { phase: "initializing", startedAt: new Date().toISOString() };
 
   // 2. Resolve paths
   const queuePath = resolveQueuePath();
@@ -177,6 +128,7 @@ async function cmdServe(argv) {
     // keeps reporting its old runtime version instead of reading the new
     // package.json from disk.
     serverVersion: CURRENT_PACKAGE_VERSION,
+    initialization,
   });
 
   const server = http.createServer(async (req, res) => {
@@ -250,12 +202,25 @@ async function cmdServe(argv) {
     return;
   }
 
+  // The worker keeps cold scans and setup copies off the HTTP event loop.
   try {
-    const hubConfig = require("../lib/provider-switch/mcp-hub-config");
-    const hubState = await hubConfig.read();
-    if (hubState.enabled && hubState.port !== port) await hubConfig.setEnabled(true, port);
+    const result = await require("./serve-initialize").runInitialization({ trackerDir, binDir, sync: opts.sync });
+    for (const warning of result.warnings) process.stderr.write(`${warning}\n`);
+    initialization.warnings = result.warnings.length;
+  } catch (error) {
+    initialization.phase = "failed";
+    process.stderr.write(`Dashboard initialization failed: ${error.message}\n`);
+  }
+
+  try {
+    await require("../lib/provider-switch/config-environments").withSelected(async () => {
+      const hubConfig = require("../lib/provider-switch/mcp-hub-config");
+      const hubState = await hubConfig.read();
+      if (hubState.enabled && hubState.port !== port) await hubConfig.setEnabled(true, port);
+    });
   } catch { process.stderr.write("MCP Hub configuration needs recovery. Open Provider Switch → MCP.\n"); }
-  server.once("close", () => { void require("../lib/provider-switch/mcp-hub").hub().close(); });
+  server.once("close", () => { void require("../lib/provider-switch/mcp-hub").closeHub(); });
+  if (initialization.phase !== "failed") { initialization.phase = "ready"; initialization.completedAt = new Date().toISOString(); }
 
   // AiTool proxy layer: when the dashboard boots, bring up the proxy usage
   // bridge (and, if enabled in ~/.aitool/proxy/settings.json, the core
@@ -271,7 +236,10 @@ async function cmdServe(argv) {
     const settings = proxyConfig.readSettings();
     if (settings.autoStart !== false) {
       const coreStatus = await proxyManager.status();
-      if (coreStatus.installed) {
+      // A fresh Docker data volume has no installed core yet. start() copies
+      // the image's external binary on demand; status reads remain read-only.
+      const bundledCore = process.env.AITOOL_CORE_BIN;
+      if (coreStatus.installed || (bundledCore && fssync.existsSync(bundledCore))) {
         await proxyManager.start();
         proxyBridge.startBridge();
       }

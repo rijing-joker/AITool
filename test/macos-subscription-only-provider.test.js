@@ -97,9 +97,9 @@ test("provider icon table stays in lockstep with the connected branches", () => 
 
   const branchAssets = new Map();
   for (const block of cases) {
-    const id = block.match(/^(\w+)"/)?.[1];
+    const ids = [...block.split(":")[0].matchAll(/(?:^|, ")(\w+)"/g)].map(match => match[1]);
     const asset = block.match(/assetName: "([^"]+)"/)?.[1];
-    if (id && asset) branchAssets.set(id, asset);
+    if (asset) for (const id of ids) branchAssets.set(id, asset);
   }
   assert.equal(branchAssets.size, table.size, "the icon table should cover every provider branch");
   for (const [id, asset] of branchAssets) {

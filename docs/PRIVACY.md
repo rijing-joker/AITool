@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 2026-10-23. Describes the current AiTool fork's CLI, dashboard, proxy, native clients and inherited optional TokenTracker cloud integrations. The upstream website and release channels are separate deployments._
+_Last updated: 2026-10-31. Describes the current AiTool fork's CLI, dashboard, proxy, native clients and inherited optional TokenTracker cloud integrations. The upstream website and release channels are separate deployments._
 
 AiTool reads existing AI-tool logs for local usage statistics, manages client configuration and forwards inference through a local proxy. Automatic cloud sync is off by default. Provider inference, quota reads, pricing refreshes and enabled integrations use their respective services.
 
@@ -29,6 +29,10 @@ AiTool reads existing AI-tool logs for local usage statistics, manages client co
 | `~/.aitool/proxy/` integration state | Adapter/subscription/routing/tool settings, local credentials or source pointers, connection receipts |
 | `~/.aitool/provider-switch/` | Providers, MCP, skills, prompts, profiles, auth stashes, diagnostic/distribution receipts and recovery copies |
 | AI-client config roots / selected project | Explicit provider/MCP/skill/prompt/role projections and owned project files |
+| `~/.aitool/proxy/fingerprint/` | Responses to explicit numeric challenges, candidate scores and reference checksum; selected client key redacted, at most 20 jobs / 8 MiB of evidence, with no automatic upload |
+| `~/.aitool/proxy/extensions/free-window-*.json` | WorkBuddy AI observed token counts and dated 429 reset; account/key identities are hashed; response bodies are not retained |
+| `~/.dsh/.credentials.yaml` | Official DSH grant/device records and provider key refs; explicit login/logout only |
+| Browser IndexedDB `aitool-appearance` | User-selected wallpaper, decoded and resized locally; no remote image request |
 | Native secret stores | Zed connection keys; macOS Antigravity official-account state |
 
 Private files use `0600` where supported, but are not all encrypted at rest. Encrypted provider-backup export uses a passphrase, scrypt and AES-256-GCM for selected stores; it is not a backup of every live config, auth stash or integration credential.
@@ -59,6 +63,9 @@ These groups describe built-in request paths. User-configured upstreams, MCP com
 
 | Request | Destination / data | Trigger |
 | --- | --- | --- |
+| Model fingerprint reference | `lm.ikale.io/data/` or `cdn.jsdmirror.com/npm/lmfpd-data@latest/`; no provider credentials | Explicit reference refresh or detection with a missing cache; no background refresh |
+| Model fingerprint sampling | Local proxy → selected upstream; three numeric prompts and selected client key | Explicit detection; cancel aborts remaining sampling; candidate ranking is a clue within the reference bank |
+| DSH official account | Fixed `platform.deepseek.com`; PKCE login/token exchange, account balance or logout | Explicit login, balance query or logout; status reads are local only |
 | AI inference | Selected provider/relay; request messages/tools/images and required auth | Client proxy request, explicit speed/test action or enabled tool/classifier inference |
 | Core/runtime/dependency install | GitHub releases, Node.js distribution site, npm registry or local checkout | `proxy install`, runtime/dependency setup, platform bundling; Docker downloads core at image build |
 | Provider login/credential refresh | Owning provider auth service | Explicit OAuth/refresh; core can also refresh configured credentials while serving |
@@ -111,3 +118,19 @@ Hosted account data belongs to the configured service. For upstream TokenTracker
 Third-party services follow their own policies, including [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-privacy-statement), [PostHog](https://posthog.com/privacy), [Vercel](https://vercel.com/legal/privacy-policy), [Google](https://policies.google.com/privacy), InsForge and selected AI providers. AiTool is a developer tool, not directed at children under 13.
 
 Fork corrections: [rijing-joker/AITool](https://github.com/rijing-joker/AITool/issues). Private reports follow [SECURITY.md](../SECURITY.md); policy changes remain in this file's Git history.
+
+## October 31 local extensions
+
+The Agent activity endpoint reads bounded native-log tails and returns session/project identity, tool name and explicit state facts. It does not export prompts, arguments or results, and does not append activity to the usage queue. A stale log does not prove the process stopped. Opening a linked session uses the existing read-only, revision-checked reader.
+
+Structured proxy usage details allow only bounded numeric counters and limited metadata (cache TTL, tools/media/images/iterations/tier/speed/geo/cost). Requested image settings do not include the image prompt. Vendor cost fields remain separate from local pricing estimates and add no tokens to the ledger.
+
+Skill source updates retain local runtime trees without executing package scripts. Runtime bytes are excluded from source-change fingerprints, while lockfiles and vendored source remain included. Full shared-Skill recovery copies retain the existing strict tree/link/size checks. Native DSH write transactions retain private recovery copies under provider-switch state; external changes are kept for recovery.
+
+## November 3 local extensions
+
+Reading scope (local/account) is independent of automatic uploads; account changes invalidate in-memory responses. Hidden quota sources are skipped before credential, IPC or network reads. Last-good windows are bounded and scoped by credential/account/team/edition/region; expired windows and authentication failures cannot inherit another account's data. ZCode other-region snapshots contain native quota metadata only and require the same native credential digest to reuse persisted data.
+
+Credential tags store local labels and identity digests, never credential contents. Routing statistics reuse the existing body-free usage stream and assign only unique runtime indexes or upstream-key digests. The fingerprint capability explicitly reports that the upstream account cannot be pinned by this core.
+
+Configuration-directory choices affect provider-switch read/write roots and isolated SSOT/recovery files, without changing transcript discovery or launching another CLI environment. ZCode catalog edits retain private backups and conflict checks. Hub descriptions cache bounded server/tool metadata; environment reference values are resolved only on explicit checks/calls and remain in bounded process memory. External Skill origin receipts record lock and tree digests; updates retain previous source copies and preserve dependency trees without executing them.

@@ -225,14 +225,16 @@ function parseBalanceBody(entry, body) {
     // as a red amount instead of "Account unavailable" (cc-switch b9f317a).
     const lines = infos.map((info) => ({
       label: entry.label,
-      remaining: balanceNumber(info?.total_balance) ?? 0,
+      remaining: balanceNumber(info?.total_balance),
+      ...(balanceNumber(info?.granted_balance) != null ? { granted: balanceNumber(info.granted_balance) } : {}),
+      ...(balanceNumber(info?.topped_up_balance) != null ? { toppedUp: balanceNumber(info.topped_up_balance) } : {}),
       total: null,
       used: null,
       unit: String(info?.currency ?? entry.unit),
       isValid: true,
       invalidMessage: null,
     }));
-    return lines.length > 0 ? lines : null;
+    return lines.length > 0 && lines.every(line => line.remaining != null && /^[A-Z]{3}$/.test(line.unit)) ? lines : null;
   }
   if (entry.id === "stepfun") {
     const remaining = balanceNumber(body?.balance);

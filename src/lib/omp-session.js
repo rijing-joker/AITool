@@ -228,14 +228,14 @@ function toolNameFromBlock(block) {
   return typeof name === "string" ? name.trim().toLowerCase() : "";
 }
 
-async function readOmpSessionFiles(mainFiles, { seenEntryIds = new Set(), onSkip } = {}) {
+async function readOmpSessionFiles(mainFiles, { seenEntryIds = new Set(), onSkip, pi = false } = {}) {
   const rows = [];
   const mains = [...new Set((mainFiles || []).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
   for (const mainPath of mains) {
     let nested = [];
     try {
-      nested = ompSubagentFilesForMain(mainPath, { strict: true });
+      nested = pi ? [] : ompSubagentFilesForMain(mainPath, { strict: true });
     } catch (error) {
       // An unreadable subagent directory must not hide the parent transcript.
       onSkip?.(mainPath, error);
@@ -306,6 +306,8 @@ async function readOmpSessionFiles(mainFiles, { seenEntryIds = new Set(), onSkip
           continue;
         }
 
+        const entries = pi && entry.message?.role === "toolResult" ? require("./pi-subagent-usage").piUsageRecords(entry).map(child => ({ ...child, type: "message" })) : [entry];
+        for (const entry of entries) {
         if (entry.type === "session") {
           // Only the main transcript names the resumable session / project.
           // Nested subagent headers carry their own ids and must not replace it.
@@ -330,7 +332,7 @@ async function readOmpSessionFiles(mainFiles, { seenEntryIds = new Set(), onSkip
         if (entry.type === "model_usage") {
           const delta = ompUsage(entry.usage);
           const ts = entryTimestampMs(entry, entry);
-          const model = modelAlias(entry.model) || turnModel || "omp-unknown";
+          const model = modelAlias(entry.model) || turnModel || (pi ? "pi-unknown" : "omp-unknown");
           const usageId = typeof entry.id === "string" && entry.id
             ? `model_usage:${entry.id}\0${ts ?? ""}`
             : null;
@@ -381,7 +383,7 @@ async function readOmpSessionFiles(mainFiles, { seenEntryIds = new Set(), onSkip
 
         if (message.role === "assistant") {
           const delta = ompUsage(message.usage);
-          const model = modelAlias(message.model) || turnModel || "omp-unknown";
+          const model = modelAlias(message.model) || turnModel || (pi ? "pi-unknown" : "omp-unknown");
           // Hourly parser only counts assistants with an entry id.
           if (delta && entryId && ts != null) {
             const modelRow = modelUsage.get(model) || { model, ...emptyUsage(), usage_events: 0 };
@@ -410,6 +412,7 @@ async function readOmpSessionFiles(mainFiles, { seenEntryIds = new Set(), onSkip
           }
           continue;
         }
+      }
       }
       } catch (error) {
         // Malformed records are skipped above; a single unreadable transcript
@@ -482,6 +485,7 @@ async function readOmpSessionFiles(mainFiles, { seenEntryIds = new Set(), onSkip
 async function readOmpSessions(mainFiles, options = {}) {
   return readOmpSessionFiles(mainFiles, {
     seenEntryIds: options.seenEntryIds instanceof Set ? options.seenEntryIds : new Set(),
+    pi: options.pi === true,
     onSkip: typeof options.onSkip === "function" ? options.onSkip : undefined,
   });
 }

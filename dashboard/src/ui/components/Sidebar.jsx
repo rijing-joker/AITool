@@ -1,3 +1,4 @@
+import { useAppearancePrefs } from "../../lib/appearance-prefs";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -42,6 +43,7 @@ export function getNavGroups() {
       items: [
         { id: "proxy", to: "/proxy", icon: Network, label: copy("nav.proxy") },
         { id: "provider-switch", to: "/provider-switch", icon: FolderCog, label: copy("nav.provider_switch") },
+        { id: "local-tools", to: "/local-tools", icon: Activity, label: copy("nav.local_tools") },
         { id: "cli-sessions", to: "/cli-sessions", icon: MessagesSquare, label: copy("nav.cli_sessions") },
       ],
     },
@@ -597,6 +599,7 @@ function MobileTopBar({ open, onOpenDrawer, menuButtonRef }) {
  *                tapping hamburger opens a slide-in drawer with the same nav.
  */
 export function AppLayout({ children }) {
+  const appearance = useAppearancePrefs();
   const { collapsed, toggle } = useSidebarCollapsed();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButtonRef = useRef(null);
@@ -629,8 +632,10 @@ export function AppLayout({ children }) {
       className={cn(
         "fixed inset-0 flex flex-col text-oai-black dark:text-oai-white font-sans overflow-hidden",
         isNativeWindowsApp() && "tt-native-glass-shell",
+        appearance.wallpaper && "aitool-wallpaper-shell",
         nativeEmbed ? "bg-transparent" : "bg-oai-gray-100 dark:bg-oai-gray-950",
       )}
+      style={appearance.wallpaper ? { backgroundImage: `url(${appearance.wallpaper})` } : undefined}
     >
       {nativeEmbed && (
         <div

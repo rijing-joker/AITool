@@ -19,13 +19,15 @@ function home() {
 
 // Kimi Code honors KIMI_CODE_HOME for every path it owns (config, sessions,
 // credentials); the server process inherits that variable.
-function kimiHome() {
-  const override = String(process.env.KIMI_CODE_HOME || "").trim();
-  return override || path.join(home(), ".kimi-code");
+function kimiHome({ env = process.env } = {}) {
+  const override = String(env.KIMI_CODE_HOME || "").trim();
+  return require("./config-environments").directory("kimi") || override || path.join(home(), ".kimi-code");
 }
 
 function providerSwitchRoot() {
-  return path.join(home(), ".aitool", "provider-switch");
+  const base = path.join(home(), ".aitool", "provider-switch");
+  const id = require("./config-environments").rootId();
+  return id ? path.join(base, "environments", id) : base;
 }
 
 function storePath() {
@@ -57,7 +59,7 @@ function codexAuthStashPath() {
 // Codex model catalog sidecar (~/.codex): config.toml's model_catalog_json
 // points at this file to populate Codex's /model menu.
 function codexModelCatalogPath() {
-  return path.join(home(), ".codex", "aitool-model-catalog.json");
+  return path.join(appDirectory("codex"), "aitool-model-catalog.json");
 }
 
 function backupsDir(app) {
@@ -67,7 +69,7 @@ function backupsDir(app) {
 // Live target file registry per supported app. `private` files hold API keys
 // or OAuth tokens and are written 0600; `format` drives the live editor and
 // the projection writers.
-function targetFiles(app) {
+function defaultTargetFiles(app) {
   switch (app) {
     case "claude":
       return [
@@ -151,7 +153,7 @@ function targetFiles(app) {
     case "omp":
       return [{ id: "config", labelKey: "pswitch.live.file.omp_config", path: path.join(require("./omp").agentDir(process.env), "models.yml"), format: "yaml", private: true }];
     case "dsh":
-      return [{ id: "config", labelKey: "pswitch.live.file.dsh_config", path: path.join(process.env.DSH_HOME?.trim() || path.join(home(), ".dsh"), "profiles", "web", "cordis.patch.yml"), format: "yaml", private: true }, { id: "credentials", labelKey: "pswitch.live.file.dsh_credentials", path: path.join(process.env.DSH_HOME?.trim() || path.join(home(), ".dsh"), ".credentials.yaml"), format: "yaml", private: true }];
+      return require("./dsh").targetFiles(process.env.DSH_HOME?.trim() || path.join(home(), ".dsh"));
     case "pi":
       return [
         {
@@ -187,6 +189,24 @@ function targetFiles(app) {
   }
 }
 
+function appDirectory(app) {
+  const selected = require("./config-environments").directory(app);
+  if (selected) return selected;
+  if (app === "zcode") return path.join(home(), ".zcode", "v2");
+  return path.dirname(defaultTargetFiles(app)[0]?.path || path.join(home(), "."));
+}
+function remapFile(app, file) {
+  const selected = require("./config-environments").directory(app);
+  if (!selected) return file;
+  if (app === "claude" && path.basename(file) === ".claude.json") return path.join(path.dirname(selected), ".claude.json");
+  if (file === selected || file.startsWith(selected + path.sep)) return file;
+  const original = app === "kimi" ? (process.env.KIMI_CODE_HOME?.trim() || path.join(home(), ".kimi-code")) : path.dirname(defaultTargetFiles(app)[0]?.path || file);
+  const relative = path.relative(original, file);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Configuration target escapes selected app directory");
+  return path.join(selected, relative);
+}
+function targetFiles(app) { return defaultTargetFiles(app).map(file => ({ ...file, path: remapFile(app, file.path) })); }
+
 function targetFile(app, fileId) {
   return targetFiles(app).find((file) => file.id === fileId) || null;
 }
@@ -202,5 +222,7 @@ module.exports = {
   codexModelCatalogPath,
   backupsDir,
   targetFiles,
+  appDirectory,
+  remapFile,
   targetFile,
 };

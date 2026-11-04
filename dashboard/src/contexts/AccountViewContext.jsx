@@ -39,8 +39,11 @@ export function AccountViewProvider({ children }) {
   const signedIn = Boolean(auth?.signedIn);
   const authEnabled = Boolean(auth?.enabled);
   const authLoading = Boolean(auth?.loading);
+  const accountIdentity = signedIn ? String(auth?.user?.id || "") : "";
 
   const [localHost, setLocalHost] = useState(() => isLocalDashboardHost());
+  const [readScope, setReadScopeState] = useState(() => { try { return window.localStorage.getItem("aitool.read-scope") || "auto"; } catch { return "auto"; } });
+  const setReadScope = scope => { if (!["local", "account"].includes(scope)) return; try { window.localStorage.setItem("aitool.read-scope", scope); } catch {} setReadScopeState(scope); };
   const [cloudSyncOn, setCloudSyncOn] = useState(() => getCloudSyncEnabled());
   const [cloudUsageReady, setCloudUsageReady] = useState(() => getCloudUsageReady());
   const [revision, setRevision] = useState(0);
@@ -59,6 +62,7 @@ export function AccountViewProvider({ children }) {
       // Only mirror the toggle state here. Revision bumps are owned by the
       // accountView-flip effect below — bumping in both places caused every
       // toggle to advance revision by 2 and trigger duplicate refetches.
+      try { const scope = window.localStorage.getItem("aitool.read-scope"); setReadScopeState(["local", "account"].includes(scope) ? scope : "auto"); } catch {}
       const next = getCloudSyncEnabled();
       const nextReady = getCloudUsageReady();
       setCloudSyncOn((prev) => (prev === next ? prev : next));
@@ -94,20 +98,21 @@ export function AccountViewProvider({ children }) {
   const accountView = useMemo(() => {
     if (!authEnabled || !signedIn) return false;
     if (!localHost) return true;
-    return cloudSyncOn && cloudUsageReady;
-  }, [authEnabled, signedIn, localHost, cloudSyncOn, cloudUsageReady]);
+    return readScope === "account" || (readScope === "auto" && cloudSyncOn && cloudUsageReady);
+  }, [authEnabled, signedIn, localHost, cloudSyncOn, cloudUsageReady, readScope]);
 
   // Single source of truth for revision bumps: fire when the *resolved*
   // accountView flips. Covers signIn/signOut, host change, and the
   // cloudSyncOn toggle in one place.
-  const lastResolved = React.useRef(accountView);
+  const resolvedScope = accountView ? `account:${accountIdentity}` : "local";
+  const lastResolved = React.useRef(resolvedScope);
   useEffect(() => {
-    if (lastResolved.current !== accountView) {
+    if (lastResolved.current !== resolvedScope) {
       invalidateAccountResponseCache();
-      lastResolved.current = accountView;
+      lastResolved.current = resolvedScope;
       setRevision((n) => n + 1);
     }
-  }, [accountView]);
+  }, [resolvedScope]);
 
   // While auth is still resolving, `signedIn` is false, so `accountView`
   // defaults to false (local). For a user who will land on cloud (public host,
@@ -117,12 +122,12 @@ export function AccountViewProvider({ children }) {
   // instead of committing the soon-to-be-discarded local fetch. We only gate
   // when cloud is the *likely* resolved scope; a local-only user (no cloud
   // sync, signed out) must still get instant local data.
-  const expectCloud = authEnabled && (!localHost || (cloudSyncOn && cloudUsageReady));
+  const expectCloud = authEnabled && (!localHost || readScope === "account" || (readScope === "auto" && cloudSyncOn && cloudUsageReady));
   const resolving = authLoading && expectCloud;
 
   const value = useMemo(
-    () => ({ accountView, revision, localHost, resolving }),
-    [accountView, revision, localHost, resolving],
+    () => ({ accountView, revision, localHost, resolving, readScope, setReadScope, canReadAccount: authEnabled && signedIn }),
+    [accountView, revision, localHost, resolving, readScope, authEnabled, signedIn],
   );
 
   return (

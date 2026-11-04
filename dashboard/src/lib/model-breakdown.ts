@@ -73,6 +73,7 @@ function canonicalSource(source: any): string {
 }
 
 const TOKEN_TOTAL_KEYS = [
+  "conversation_count",
   "total_tokens",
   "billable_total_tokens",
   "input_tokens",
@@ -106,7 +107,7 @@ export function modelTokenSplitsTotal(tokens: any) {
 
 /** Whether a model entry carries backend token-type splits worth expanding. */
 export function hasModelTokenSplits(model: any) {
-  return modelTokenSplitsTotal(model?.tokens) > 0;
+  return modelTokenSplitsTotal(model?.tokens) > 0 || Number(model?.requests) > 0;
 }
 
 function addTotalsInto(target: any, add: any) {
@@ -120,6 +121,7 @@ function addTotalsInto(target: any, add: any) {
 
 function emptyTotals() {
   return {
+    conversation_count: 0,
     total_tokens: 0,
     billable_total_tokens: 0,
     input_tokens: 0,
@@ -150,10 +152,12 @@ function mergeSourcesByAlias(sources: any[]) {
       if (!id) continue;
       let modelRow = merged.models.get(id);
       if (!modelRow) {
-        modelRow = { ...model, model: model?.model || id, model_id: id, totals: emptyTotals() };
+        modelRow = { ...model, model: model?.model || id, model_id: id, speed_breakdown: [], totals: emptyTotals() };
         merged.models.set(id, modelRow);
       }
       addTotalsInto(modelRow.totals, model?.totals);
+      modelRow.speed_breakdown = mergeSpeedTiers(modelRow.speed_breakdown, model?.speed_breakdown);
+      modelRow.unpriced = modelRow.unpriced || isModelUnpriced(model);
     }
   }
   return Array.from(bySource.values()).map((s) => ({
@@ -179,6 +183,7 @@ export function buildFleetData(modelBreakdown: any, { copyFn }: AnyRecord = {}) 
       const totalCost = toFiniteNumber(entry?.totals?.total_cost_usd) ?? 0;
       return {
         source: entry?.source,
+        requests: Math.max(0, Number(entry?.totals?.conversation_count) || 0),
         totalTokens: Number.isFinite(totalTokens) ? totalTokens : 0,
         totalCost: Number.isFinite(totalCost) ? totalCost : 0,
         inputTokens: Math.max(0, toFiniteNumber(entry?.totals?.input_tokens) ?? 0),
@@ -187,7 +192,7 @@ export function buildFleetData(modelBreakdown: any, { copyFn }: AnyRecord = {}) 
         models: Array.isArray(entry?.models) ? entry.models : [],
       };
     })
-    .filter((entry) => entry.totalTokens > 0);
+    .filter((entry) => entry.totalTokens > 0 || entry.requests > 0);
 
   if (!normalizedSources.length) return [];
 
@@ -209,7 +214,8 @@ export function buildFleetData(modelBreakdown: any, { copyFn }: AnyRecord = {}) 
       const models = entry.models
         .map((model: any) => {
           const modelTokens = resolveDisplayTokens(model?.totals);
-          if (!Number.isFinite(modelTokens) || modelTokens <= 0) return null;
+          const requests = Math.max(0, Number(model?.totals?.conversation_count) || 0);
+          if (!Number.isFinite(modelTokens) || (modelTokens <= 0 && requests <= 0)) return null;
           const share =
             entry.totalTokens > 0 ? Math.round((modelTokens / entry.totalTokens) * 1000) / 10 : 0;
           const name = resolveModelName(model, safeCopy("shared.placeholder.short"));
@@ -231,6 +237,9 @@ export function buildFleetData(modelBreakdown: any, { copyFn }: AnyRecord = {}) 
             share,
             usage: modelTokens,
             cost: modelCost,
+            requests,
+            unpriced: model.unpriced || isModelUnpriced(model),
+            speedTiers: model.speed_breakdown || [],
             tokens: {
               input: Math.max(0, toFiniteNumber(rawTotals?.input_tokens) ?? 0),
               output: Math.max(0, toFiniteNumber(rawTotals?.output_tokens) ?? 0),
@@ -260,6 +269,8 @@ export function buildFleetData(modelBreakdown: any, { copyFn }: AnyRecord = {}) 
         totalPercent: String(totalPercent),
         totalPercentValue: totalPercentRaw,
         usd: entry.totalCost,
+        requests: entry.requests,
+        unpriced: models.some((model: any) => model.unpriced),
         usage: entry.totalTokens,
         cacheHitRate,
         cacheReusedTokens: entry.cacheRead,
@@ -283,7 +294,7 @@ export function buildAllModels(fleetData: any) {
     const models: any[] = Array.isArray(provider?.models) ? provider.models : [];
     for (const model of models) {
       const usage = toFiniteNumber(model?.usage);
-      if (usage == null || usage <= 0) continue;
+      if (usage == null || (usage <= 0 && !(Number(model.requests) > 0))) continue;
       const name = typeof model?.name === "string" && model.name.trim()
         ? model.name.trim()
         : typeof model?.id === "string" && model.id.trim()
@@ -308,10 +319,16 @@ export function buildAllModels(fleetData: any) {
       usage: 0,
       cost: 0,
       hasCost: false,
+      requests: 0,
+      unpriced: false,
+      speedTiers: [],
       nameWeight: 0,
       tokens: { input: 0, output: 0, cached: 0, cacheCreate: 0, reasoning: 0 },
     };
     current.usage += usage;
+    current.requests += Number(model.requests) || 0;
+    current.unpriced ||= model.unpriced === true;
+    current.speedTiers = mergeSpeedTiers(current.speedTiers, model.speedTiers);
     // Combine token-type splits across tools alongside the usage total.
     const splits = model?.tokens || {};
     for (const splitKey of MODEL_TOKEN_SPLIT_KEYS) {
@@ -341,6 +358,9 @@ export function buildAllModels(fleetData: any) {
       name: model.name,
       usage: model.usage,
       cost: model.hasCost ? model.cost : null,
+      ...(model.requests > 0 ? { requests: model.requests } : {}),
+      ...(model.unpriced ? { unpriced: true } : {}),
+      ...(model.speedTiers.length ? { speedTiers: model.speedTiers } : {}),
       tokens: { ...model.tokens },
       share: totalUsage > 0
         ? Math.round((model.usage / totalUsage) * 1000) / 10
@@ -411,4 +431,19 @@ export function buildTopModels(modelBreakdown: any, { limit = 3, copyFn }: AnyRe
       return String(a.name).localeCompare(String(b.name));
     })
     .slice(0, normalizedLimit);
+}
+
+export function isModelUnpriced(model: any) {
+  return model?.cost_source !== "provider_reported" && model?.pricing?.status === "unpriced";
+}
+export function mergeSpeedTiers(a: any[] = [], b: any[] = []) {
+  const rows = new Map<string, any>();
+  for (const row of [...a, ...b]) {
+    const previous = rows.get(row.tier);
+    rows.set(row.tier, previous ? { tier: row.tier, tokens: previous.tokens + row.tokens, cost: previous.cost + row.cost, requests: previous.requests == null || row.requests == null ? null : previous.requests + row.requests } : { ...row });
+  }
+  return [...rows.values()];
+}
+export function speedTierCopyKey(tier: string) {
+  return tier === "priority" ? "usage.speed.fast" : tier === "ultrafast" ? "usage.speed.ultrafast" : "usage.speed.standard";
 }

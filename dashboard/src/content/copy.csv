@@ -826,7 +826,7 @@ shared.time.d_ago,shared,*,Shared,time_d_ago,"{{n}}d",,active
 nav.ip_check,shared,*,Sidebar,nav_ip_check,Claude IP Check,,active
 nav.service_status,shared,*,Sidebar,nav_service_status,Service Status,,active
 status.page.subtitle,ui,ServiceStatusPage,ServiceStatusPage,subtitle,"Live incident status from your AI providers' official status pages.",,active
-status.page.source_note,ui,ServiceStatusPage,ServiceStatusPage,source_note,"Read directly from each provider's public status page in your browser. Auto-refreshes every minute.",,active
+status.page.source_note,ui,ServiceStatusPage,ServiceStatusPage,source_note,Public provider status feeds. DeepSeek and OpenCode are read through the local service. Auto-refreshes every minute.,,active
 status.state.checking,ui,ServiceStatusPage,StatusCard,state_checking,"Checking…",,active
 status.state.none,ui,ServiceStatusPage,StatusCard,state_none,"Operational",,active
 status.state.minor,ui,ServiceStatusPage,StatusCard,state_minor,"Minor incident",,active
@@ -1930,7 +1930,7 @@ proxy.upstream.advanced,proxy,ProxyPage,Upstreams,advanced,Advanced,,active
 proxy.upstream.field.prefix,proxy,ProxyPage,Upstreams,field_prefix,Model prefix,,active
 proxy.upstream.prefixPlaceholder,proxy,ProxyPage,Upstreams,prefix_placeholder,"Optional, e.g. team-a",,active
 proxy.upstream.field.headers,proxy,ProxyPage,Upstreams,field_headers,Custom headers (Name: Value per line),,active
-proxy.upstream.field.excludedModels,proxy,ProxyPage,Upstreams,field_excluded_models,Excluded models (one per line, wildcards allowed),,active
+proxy.upstream.field.excludedModels,proxy,ProxyPage,Upstreams,field_excluded_models,"Excluded models (one per line, wildcards allowed)",,active
 proxy.upstream.option.inherit,proxy,ProxyPage,Upstreams,option_inherit,Use default,,active
 proxy.upstream.cloak.mode,proxy,ProxyPage,Upstreams,cloak_mode,Claude cloak mode,,active
 proxy.upstream.cloak.default,proxy,ProxyPage,Upstreams,cloak_default,Default (auto),,active
@@ -1978,7 +1978,7 @@ proxy.upstream.batch.skipped,proxy,ProxyPage,Upstreams,batch_skipped,Skipped,,ac
 proxy.upstream.batch.skip_no_key,proxy,ProxyPage,Upstreams,batch_skip_no_key,No direct API key to probe with,,active
 proxy.upstream.batch.skip_no_model,proxy,ProxyPage,Upstreams,batch_skip_no_model,No model configured,,active
 proxy.upstream.balance.chip,proxy,ProxyPage,Upstreams,balance_chip,${{value}},,active
-proxy.upstream.balance.hint,proxy,ProxyPage,Upstreams,balance_hint,Remaining {{remaining}} of {{total}}, read from the relay station's billing API (best effort),,active
+proxy.upstream.balance.hint,proxy,ProxyPage,Upstreams,balance_hint,"Remaining {{remaining}} of {{total}}, read from the relay station's billing API (best effort)",,active
 proxy.upstream.health.title,proxy,ProxyPage,Upstreams,health_title,Model health check,,active
 proxy.upstream.health.description,proxy,ProxyPage,Upstreams,health_description,{{provider}},,active
 proxy.upstream.health.search,proxy,ProxyPage,Upstreams,health_search,Search model names or aliases,,active
@@ -2741,7 +2741,7 @@ pswitch.preset.opencode_custom,pswitch,ProviderSwitchPage,ProviderEditDialog,pre
 pswitch.preset.openclaw_custom,pswitch,ProviderSwitchPage,ProviderEditDialog,preset_openclaw_custom,Custom Relay,,active
 pswitch.preset.mcode_custom,pswitch,ProviderSwitchPage,ProviderEditDialog,preset_mcode_custom,Custom Relay,,active
 pswitch.preset.mcode_minimax,pswitch,ProviderSwitchPage,ProviderEditDialog,preset_mcode_minimax,MiniMax Official,,active
-pswitch.field.additive_model_hint,pswitch,ProviderSwitchPage,ProviderEditDialog,additive_model_hint,The tool's default-model entry, written as <key>/<modelId> where <key> is this provider's entry key.,,active
+pswitch.field.additive_model_hint,pswitch,ProviderSwitchPage,ProviderEditDialog,additive_model_hint,"The tool's default-model entry, written as <key>/<modelId> where <key> is this provider's entry key.",,active
 pswitch.validate.endpoint.opencode,pswitch,ProviderSwitchPage,ProviderEditDialog,opencode,OpenCode API endpoint is empty.,,active
 pswitch.validate.endpoint.openclaw,pswitch,ProviderSwitchPage,ProviderEditDialog,openclaw,OpenClaw API endpoint is empty.,,active
 pswitch.validate.endpoint.mcode,pswitch,ProviderSwitchPage,ProviderEditDialog,mcode,MiniMax Code API endpoint is empty.,,active
@@ -2812,7 +2812,7 @@ settings.section.provider_switch.description,ui,SettingsPage,ProviderSwitchSecti
 settings.pswitch.visibility.title,ui,SettingsPage,ProviderSwitchSection,visibility_title,Visible agent tabs,,active
 settings.pswitch.visibility.description,ui,SettingsPage,ProviderSwitchSection,visibility_description,Toggle which agents offer provider presets on the provider-switch page. At least one agent stays visible.,,active
 settings.pswitch.open.title,ui,SettingsPage,ProviderSwitchSection,open_title,Provider presets,,active
-settings.pswitch.open.hint,ui,SettingsPage,ProviderSwitchSection,open_hint,Add, switch or import provider presets for the visible agents.,,active
+settings.pswitch.open.hint,ui,SettingsPage,ProviderSwitchSection,open_hint,"Add, switch or import provider presets for the visible agents.",,active
 settings.pswitch.open.action,ui,SettingsPage,ProviderSwitchSection,open_action,Open provider configs,,active
 dashboard.banner.leaderboard_title,shared,*,Shared,leaderboard_title,View the Leaderboard,,active
 dashboard.banner.leaderboard_subtitle,shared,*,Shared,leaderboard_subtitle,Compare your usage globally,,active
@@ -3519,3 +3519,224 @@ limits.zcode.reset_bank.lifetime,dashboard,*,*,label,Remaining validity,,active
 skills.shared.recovery_title,dashboard,*,*,label,Interrupted shared Skill operations,,active
 skills.shared.recovery_hint,dashboard,*,*,label,Recover the operation from its verified receipt. Changed files are preserved and reported for review.,,active
 skills.shared.recover,dashboard,*,*,label,Recover,,active
+pswitch.mcp.mode.title,shared,*,UpstreamIntegration,title,Verbindungsmodus,,active
+pswitch.mcp.mode.shared,shared,*,UpstreamIntegration,shared,Gemeinsamer Hub,,active
+pswitch.mcp.mode.direct,shared,*,UpstreamIntegration,direct,Direkte Clientverbindung,,active
+pswitch.mcp.mode.hint,shared,*,UpstreamIntegration,hint,Direct servers run in the client and use its working directory unless cwd is configured. Shared servers use the Hub when enabled.,,active
+limits.provider.workbuddy_ai,shared,*,UpstreamIntegration,workbuddy_ai,WorkBuddy AI,,active
+proxy.requests.usage.title,shared,*,UpstreamIntegration,title,Upstream-Nutzungsdetails,,active
+proxy.requests.usage.hint,shared,*,UpstreamIntegration,hint,"These fields are reported by the upstream. Cache, tools, media and iterations are informational; they are not added to the request total. Reported cost is separate from the local estimate.",,active
+proxy.requests.usage.iterations,shared,*,UpstreamIntegration,iterations,Iterationen,,active
+proxy.requests.usage.cache1h,shared,*,UpstreamIntegration,cache1h,Cache-Schreiben (1 Stunde),,active
+proxy.requests.usage.ephemeral_5m_input_tokens,shared,*,UpstreamIntegration,ephemeral_5m_input_tokens,Cache writes · 5 min,,active
+proxy.requests.usage.ephemeral_30m_input_tokens,shared,*,UpstreamIntegration,ephemeral_30m_input_tokens,Cache writes · 30 min,,active
+proxy.requests.usage.ephemeral_1h_input_tokens,shared,*,UpstreamIntegration,ephemeral_1h_input_tokens,Cache writes · 1 hour,,active
+proxy.requests.usage.ephemeral_12h_input_tokens,shared,*,UpstreamIntegration,ephemeral_12h_input_tokens,Cache writes · 12 hours,,active
+proxy.requests.usage.mode,shared,*,UpstreamIntegration,mode,Cache mode,,active
+proxy.requests.usage.ttl,shared,*,UpstreamIntegration,ttl,Cache lifetime,,active
+proxy.requests.usage.retention,shared,*,UpstreamIntegration,retention,Cache retention,,active
+proxy.requests.usage.cost,shared,*,UpstreamIntegration,cost,Reported cost,,active
+proxy.requests.usage.cost_in_usd_ticks,shared,*,UpstreamIntegration,cost_in_usd_ticks,Reported cost · USD ticks,,active
+proxy.requests.usage.upstream_inference_cost,shared,*,UpstreamIntegration,upstream_inference_cost,Reported inference cost,,active
+proxy.requests.usage.upstream_inference_prompt_cost,shared,*,UpstreamIntegration,upstream_inference_prompt_cost,Reported input cost,,active
+proxy.requests.usage.upstream_inference_completions_cost,shared,*,UpstreamIntegration,upstream_inference_completions_cost,Reported output cost,,active
+proxy.requests.usage.is_byok,shared,*,UpstreamIntegration,is_byok,Own upstream key,,active
+proxy.requests.usage.upstreamServiceTier,shared,*,UpstreamIntegration,upstreamServiceTier,Upstream service tier,,active
+proxy.requests.usage.speed,shared,*,UpstreamIntegration,speed,Upstream speed mode,,active
+proxy.requests.usage.inferenceGeo,shared,*,UpstreamIntegration,inferenceGeo,Inference region,,active
+proxy.requests.usage.web_search_calls,shared,*,UpstreamIntegration,web_search_calls,Web searches,,active
+proxy.requests.usage.web_search_queries,shared,*,UpstreamIntegration,web_search_queries,Web search queries,,active
+proxy.requests.usage.web_fetch_calls,shared,*,UpstreamIntegration,web_fetch_calls,Web fetches,,active
+proxy.requests.usage.num_search_results,shared,*,UpstreamIntegration,num_search_results,Search results,,active
+proxy.requests.usage.num_sources_used,shared,*,UpstreamIntegration,num_sources_used,Sources used,,active
+proxy.requests.usage.num_server_side_tools_used,shared,*,UpstreamIntegration,num_server_side_tools_used,Server tools used,,active
+proxy.requests.usage.tool_calls_requested,shared,*,UpstreamIntegration,tool_calls_requested,Requested tool calls,,active
+proxy.requests.usage.tool_calls_executed,shared,*,UpstreamIntegration,tool_calls_executed,Executed tool calls,,active
+proxy.requests.usage.x_search_calls,shared,*,UpstreamIntegration,x_search_calls,X searches,,active
+proxy.requests.usage.x_posts_fetched,shared,*,UpstreamIntegration,x_posts_fetched,X posts fetched,,active
+proxy.requests.usage.x_users_fetched,shared,*,UpstreamIntegration,x_users_fetched,X users fetched,,active
+proxy.requests.usage.code_execution_calls,shared,*,UpstreamIntegration,code_execution_calls,Code executions,,active
+proxy.requests.usage.file_search_calls,shared,*,UpstreamIntegration,file_search_calls,File searches,,active
+proxy.requests.usage.mcp_calls,shared,*,UpstreamIntegration,mcp_calls,MCP calls,,active
+proxy.requests.usage.document_search_calls,shared,*,UpstreamIntegration,document_search_calls,Document searches,,active
+proxy.requests.usage.image_generation_calls,shared,*,UpstreamIntegration,image_generation_calls,Image generations,,active
+proxy.requests.usage.prompt_media,shared,*,UpstreamIntegration,prompt_media,Input media,,active
+proxy.requests.usage.completion_media,shared,*,UpstreamIntegration,completion_media,Output media,,active
+proxy.requests.usage.prompt_audio,shared,*,UpstreamIntegration,prompt_audio,Input audio,,active
+proxy.requests.usage.audio_seconds,shared,*,UpstreamIntegration,audio_seconds,Audio seconds,,active
+proxy.requests.usage.size,shared,*,UpstreamIntegration,size,Image size,,active
+proxy.requests.usage.resolution,shared,*,UpstreamIntegration,resolution,Image resolution,,active
+proxy.requests.usage.image_size,shared,*,UpstreamIntegration,image_size,Image dimensions,,active
+proxy.requests.usage.aspect_ratio,shared,*,UpstreamIntegration,aspect_ratio,Aspect ratio,,active
+proxy.requests.usage.quality,shared,*,UpstreamIntegration,quality,Image quality,,active
+proxy.requests.usage.background,shared,*,UpstreamIntegration,background,Image background,,active
+proxy.requests.usage.output_format,shared,*,UpstreamIntegration,output_format,Output format,,active
+proxy.requests.usage.response_format,shared,*,UpstreamIntegration,response_format,Response format,,active
+proxy.requests.usage.mime_type,shared,*,UpstreamIntegration,mime_type,Media type,,active
+proxy.requests.usage.input_fidelity,shared,*,UpstreamIntegration,input_fidelity,Input fidelity,,active
+proxy.requests.usage.input_tokens,shared,*,UpstreamIntegration,input_tokens,Input tokens,,active
+proxy.requests.usage.output_tokens,shared,*,UpstreamIntegration,output_tokens,Output tokens,,active
+proxy.requests.usage.thinking_tokens,shared,*,UpstreamIntegration,thinking_tokens,Thinking tokens,,active
+proxy.requests.usage.reasoning_tokens,shared,*,UpstreamIntegration,reasoning_tokens,Reasoning tokens,,active
+proxy.requests.usage.cache_read_input_tokens,shared,*,UpstreamIntegration,cache_read_input_tokens,Cache read tokens,,active
+proxy.requests.usage.cache_creation_input_tokens,shared,*,UpstreamIntegration,cache_creation_input_tokens,Cache write tokens,,active
+proxy.requests.usage.cache_creation_5m_tokens,shared,*,UpstreamIntegration,cache_creation_5m_tokens,Cache writes · 5 min,,active
+proxy.requests.usage.cache_creation_1h_tokens,shared,*,UpstreamIntegration,cache_creation_1h_tokens,Cache writes · 1 hour,,active
+proxy.requests.usage.type,shared,*,UpstreamIntegration,type,Iteration type,,active
+proxy.requests.usage.model,shared,*,UpstreamIntegration,model,Iteration model,,active
+proxy.requests.usage.requested,shared,*,UpstreamIntegration,requested,Requested image settings,,active
+proxy.requests.usage.yes,shared,*,UpstreamIntegration,yes,Ja,,active
+proxy.requests.usage.no,shared,*,UpstreamIntegration,no,Nein,,active
+pswitch.dsh.account.title,shared,*,UpstreamIntegration,title,DeepSeek-Konto,,active
+pswitch.dsh.account.hint,shared,*,UpstreamIntegration,hint,The official account is shared by DSH Web and Desktop. Checking the balance keeps the current login.,,active
+pswitch.dsh.account.login,shared,*,UpstreamIntegration,login,Bei DeepSeek anmelden,,active
+pswitch.dsh.account.balance,shared,*,UpstreamIntegration,balance,Guthaben prüfen,,active
+pswitch.dsh.account.logout,shared,*,UpstreamIntegration,logout,Abmelden,,active
+pswitch.dsh.account.logout_hint,shared,*,UpstreamIntegration,logout_hint,This removes the official account shared by DSH Web and Desktop. Provider API keys are kept.,,active
+pswitch.dsh.account.wait,shared,*,UpstreamIntegration,wait,Warte auf Browser-Anmeldung,,active
+pswitch.dsh.account.open,shared,*,UpstreamIntegration,open,Anmeldeseite öffnen,,active
+pswitch.dsh.account.signedIn,shared,*,UpstreamIntegration,signedIn,Angemeldet,,active
+pswitch.dsh.account.signedOut,shared,*,UpstreamIntegration,signedOut,Nicht angemeldet,,active
+pswitch.dsh.account.expired,shared,*,UpstreamIntegration,expired,Login expired. Sign in again.,,active
+pswitch.dsh.account.wallet,shared,*,UpstreamIntegration,wallet,Aufgeladenes Guthaben,,active
+pswitch.dsh.account.bonus,shared,*,UpstreamIntegration,bonus,Bonusguthaben,,active
+pswitch.dsh.account.error,shared,*,UpstreamIntegration,error,Kontoaktion fehlgeschlagen,,active
+nav.local_tools,shared,*,UpstreamIntegration,local_tools,Model & agent tools,,active
+localtools.title,shared,*,UpstreamIntegration,title,Model & agent tools,,active
+localtools.fingerprint,shared,*,UpstreamIntegration,fingerprint,Model fingerprint,,active
+localtools.activity,shared,*,UpstreamIntegration,activity,Agent activity,,active
+localtools.fingerprint.hint,shared,*,UpstreamIntegration,hint,"Start sends three numeric sampling prompts through the selected proxy client key and may incur inference costs. Missing reference data is downloaded from lm.ikale.io or cdn.jsdmirror.com without provider credentials. Results are local clues within the reference bank, not proof of model identity.",,active
+localtools.activity.hint,shared,*,UpstreamIntegration,hint,"Read-only native session status, refreshed while visible. A stale log does not prove an agent stopped. No prompts, tool arguments or outputs are collected by this panel.",,active
+localtools.key,shared,*,UpstreamIntegration,key,Proxy client key,,active
+localtools.key_number,shared,*,UpstreamIntegration,key_number,Client key {{index}},,active
+localtools.models,shared,*,UpstreamIntegration,models,Load available models,,active
+localtools.model,shared,*,UpstreamIntegration,model,Model,,active
+localtools.select_model,shared,*,UpstreamIntegration,select_model,Select a model,,active
+localtools.api,shared,*,UpstreamIntegration,api,API format,,active
+localtools.parallel,shared,*,UpstreamIntegration,parallel,Parallel samples,,active
+localtools.start,shared,*,UpstreamIntegration,start,Start detection,,active
+localtools.reference,shared,*,UpstreamIntegration,reference,Download new reference snapshot,,active
+localtools.reference_ready,shared,*,UpstreamIntegration,reference_ready,Reference data cached locally,,active
+localtools.reference_missing,shared,*,UpstreamIntegration,reference_missing,Reference data will download on the first start,,active
+localtools.no_keys,shared,*,UpstreamIntegration,no_keys,Configure a proxy client key and upstream before sampling.,,active
+localtools.history,shared,*,UpstreamIntegration,history,Local results,,active
+localtools.empty,shared,*,UpstreamIntegration,empty,No detection has been run yet.,,active
+localtools.export,shared,*,UpstreamIntegration,export,Export evidence,,active
+localtools.reference_version,shared,*,UpstreamIntegration,reference_version,Reference snapshot,,active
+localtools.samples,shared,*,UpstreamIntegration,samples,Completed samples,,active
+localtools.candidate,shared,*,UpstreamIntegration,candidate,Reference candidate,,active
+localtools.probability,shared,*,UpstreamIntegration,probability,Probability within reference bank,,active
+localtools.score,shared,*,UpstreamIntegration,score,Ranking score,,active
+localtools.no_score,shared,*,UpstreamIntegration,no_score,This round has no valid score. See the status and exported evidence.,,active
+localtools.activity.empty,shared,*,UpstreamIntegration,empty,No readable local sessions yet.,,active
+localtools.activity.session,shared,*,UpstreamIntegration,session,Session,,active
+localtools.activity.project,shared,*,UpstreamIntegration,project,Project,,active
+localtools.activity.state,shared,*,UpstreamIntegration,state,Last recorded state,,active
+localtools.activity.updated,shared,*,UpstreamIntegration,updated,Last log update,,active
+localtools.activity.open,shared,*,UpstreamIntegration,open,Open session,,active
+localtools.activity.stale,shared,*,UpstreamIntegration,stale,No recent log update,,active
+localtools.activity.truncated,shared,*,UpstreamIntegration,truncated,Showing the newest 120 sessions. Open CLI sessions for the complete list.,,active
+localtools.activity.partial,shared,*,UpstreamIntegration,partial,Some local sources are unavailable. Refresh to retry.,,active
+localtools.loading,shared,*,UpstreamIntegration,loading,Loading…,,active
+localtools.error,shared,*,UpstreamIntegration,error,Could not complete the operation. Retry or check proxy settings.,,active
+localtools.state.loading,shared,*,UpstreamIntegration,loading,Loading reference,,active
+localtools.state.running,shared,*,UpstreamIntegration,running,Sampling,,active
+localtools.state.complete,shared,*,UpstreamIntegration,complete,Complete,,active
+localtools.state.failed,shared,*,UpstreamIntegration,failed,Failed,,active
+localtools.state.cancelled,shared,*,UpstreamIntegration,cancelled,Cancelled,,active
+localtools.state.interrupted,shared,*,UpstreamIntegration,interrupted,Interrupted by restart,,active
+localtools.state.working,shared,*,UpstreamIntegration,working,Working,,active
+localtools.state.tool,shared,*,UpstreamIntegration,tool,Using a tool,,active
+localtools.state.approval,shared,*,UpstreamIntegration,approval,Waiting for input,,active
+localtools.state.completed,shared,*,UpstreamIntegration,completed,Turn completed,,active
+localtools.state.stopped,shared,*,UpstreamIntegration,stopped,Stopped,,active
+localtools.state.unknown,shared,*,UpstreamIntegration,unknown,Unknown,,active
+proxy.integration.free_window.title,shared,*,UpstreamIntegration,title,Free-model window,,active
+proxy.integration.free_window.refused,shared,*,UpstreamIntegration,refused,Upstream refused requests until {{reset}},,active
+proxy.integration.free_window.estimate,shared,*,UpstreamIntegration,estimate,Local observation: {{used}} tokens; approximate cap {{cap}}; estimated window end {{reset}},,active
+proxy.integration.free_window.hint,shared,*,UpstreamIntegration,hint,"The estimate covers this AiTool adapter only and may miss other devices or clients. It includes cache reads. The measured cap is not an official allowance, and estimates do not block requests.",,active
+localtools.api.chat,shared,*,UpstreamIntegration,chat,Chat-Vervollständigung,,active
+localtools.api.responses,shared,*,UpstreamIntegration,responses,Antworten,,active
+localtools.api.messages,shared,*,UpstreamIntegration,messages,Nachrichten,,active
+settings.appearance.accent,shared,*,UpstreamIntegration,accent,Accent color,,active
+settings.appearance.accent.hint,shared,*,UpstreamIntegration,hint,"Local appearance preference. Light, dark and system mode keep working.",,active
+settings.appearance.accent.green,shared,*,UpstreamIntegration,green,Forest,,active
+settings.appearance.accent.blue,shared,*,UpstreamIntegration,blue,Blue,,active
+settings.appearance.accent.copper,shared,*,UpstreamIntegration,copper,Copper,,active
+settings.appearance.wallpaper,shared,*,UpstreamIntegration,wallpaper,Wallpaper,,active
+settings.appearance.wallpaper.hint,shared,*,UpstreamIntegration,hint,"Choose a local PNG, JPEG, WebP or AVIF image below 8 MiB. It stays in this browser; content surfaces retain their readable background.",,active
+settings.appearance.wallpaper.choose,shared,*,UpstreamIntegration,choose,Choose image,,active
+settings.appearance.wallpaper.remove,shared,*,UpstreamIntegration,remove,Remove wallpaper,,active
+settings.appearance.save_error,shared,*,UpstreamIntegration,save_error,Appearance could not be saved. Your previous setting is kept. Retry or check browser storage.,,active
+settings.appearance.image_error,shared,*,UpstreamIntegration,image_error,Choose a supported image below 8 MiB and retry.,,active
+skills.dependencies.preserved,shared,*,UpstreamIntegration,preserved,Abhängigkeiten erhalten ({count}),,active
+proxy.integration.free_window.unknown_reset,shared,*,UpstreamIntegration,unknown_reset,Der Anbieter meldet 429 ohne Rücksetzzeit. Versuchen Sie es später erneut.,,active
+pswitch.dsh.account.login_failed,shared,*,UpstreamIntegration,login_failed,Anmeldung fehlgeschlagen. Bitte erneut anmelden.,,active
+proxy.pool.title,shared,*,UpstreamIntegration,title,Connection reuse,,active
+proxy.pool.hint,shared,*,UpstreamIntegration,hint,Pools are isolated per API key. Omitting this setting disables pooling; zero or negative limits disable keep-alives. Requires core v8.0.53 or later.,,active
+proxy.pool.override,shared,*,UpstreamIntegration,override,Override group connection settings,,active
+proxy.pool.configure,shared,*,UpstreamIntegration,configure,Configure connection reuse,,active
+proxy.pool.enabled,shared,*,UpstreamIntegration,enabled,Reuse connections,,active
+proxy.pool.defaultEnabled,shared,*,UpstreamIntegration,defaultEnabled,Enabled by default,,active
+proxy.pool.timeout,shared,*,UpstreamIntegration,timeout,Idle timeout (e.g. 300s),,active
+proxy.pool.maxIdle,shared,*,UpstreamIntegration,maxIdle,Idle connections per host,,active
+usage.requests,shared,*,UpstreamIntegration,requests,{{count}} requests,,active
+usage.speed.standard,shared,*,UpstreamIntegration,standard,Standard,,active
+usage.speed.fast,shared,*,UpstreamIntegration,fast,Fast,,active
+usage.speed.ultrafast,shared,*,UpstreamIntegration,ultrafast,Ultra Fast,,active
+usage.speed.detail,shared,*,UpstreamIntegration,detail,{{tier}}: {{tokens}} tokens · {{requests}} requests · {{cost}},,active
+limits.label.workbuddy_extra,shared,*,UpstreamIntegration,workbuddy_extra,Extra credits,,active
+limits.credits.expiring,shared,*,UpstreamIntegration,expiring,{{count}} credits expire at {{time}},,active
+shared.error,shared,*,UpstreamIntegration,error,Request failed,,active
+shared.action.reload,shared,*,UpstreamIntegration,reload,Reload,,active
+config_directory.title,shared,*,UpstreamIntegration,title,Configuration directory,,active
+config_directory.hint,shared,*,UpstreamIntegration,hint,"Choose the client configuration folder, such as .claude or .codex. Windows accepts WSL UNC paths. Each selection has separate presets, current markers and backups. Clearing restores the default. This changes file access only. Official Claude login management uses the default environment.",,active
+config_directory.app,shared,*,UpstreamIntegration,app,Client,,active
+config_directory.path,shared,*,UpstreamIntegration,path,Configuration folder,,active
+config_directory.default,shared,*,UpstreamIntegration,default,Default directory (leave empty),,active
+zcode_native.title,shared,*,UpstreamIntegration,title,ZCode native settings,,active
+zcode_native.hint,shared,*,UpstreamIntegration,hint,"Edit the installed native catalog, thinking options and subagent defaults. Output budgets use optionSpecs.maxOutputTokens.max. Subagent files allow model and thoughtLevel edits. Existing fields are retained; saves require the current revision and create private backups.",,active
+zcode_native.unsupported,shared,*,UpstreamIntegration,unsupported,No supported schemaVersion 1 catalog was found. Install ZCode or select its native configuration directory.,,active
+zcode_native.backup,shared,*,UpstreamIntegration,backup,Recovery receipt,,active
+data_scope.label,shared,*,UpstreamIntegration,label,Read data from,,active
+data_scope.local,shared,*,UpstreamIntegration,local,This device,,active
+data_scope.account,shared,*,UpstreamIntegration,account,My account,,active
+data_scope.hint,shared,*,UpstreamIntegration,hint,Reading scope does not change cloud upload preferences.,,active
+localtools.account_unavailable,shared,*,UpstreamIntegration,account_unavailable,Upstream account: unknown. This core cannot pin sampling to a specific pooled account.,,active
+proxy.creds.tags.failed,shared,*,UpstreamIntegration,failed,Could not save credential tags,,active
+proxy.creds.tags.filter,shared,*,UpstreamIntegration,filter,Filter by tag,,active
+proxy.creds.tags.all,shared,*,UpstreamIntegration,all,All tags,,active
+proxy.creds.tags.edit,shared,*,UpstreamIntegration,edit,"Tags, separated by commas",,active
+proxy.creds.tags.apply,shared,*,UpstreamIntegration,apply,Apply tags to selected,,active
+proxy.creds.tags.label,shared,*,UpstreamIntegration,label,Credential tags,,active
+pswitch.quota.balance_parts,shared,*,UpstreamIntegration,balance_parts,Granted: {{granted}} · Topped up: {{toppedUp}} {{currency}},,active
+routing_ladder.invalid_weight,shared,*,UpstreamIntegration,invalid_weight,"Weight must be an integer from 0 to 1,000,000.",,active
+routing_ladder.title,shared,*,UpstreamIntegration,title,Routing priority ladder,,active
+routing_ladder.hint,shared,*,UpstreamIntegration,hint,"Higher priorities are tried first. Key priorities override their group; weights select within a priority. Saves check the original configuration revision. Recent metrics sample at most 1,000 requests. OAuth priorities are managed on the Providers tab.",,active
+routing_ladder.stats,shared,*,UpstreamIntegration,stats,Recent sample: {{requests}} requests · {{failed}} failed,,active
+routing_ladder.empty,shared,*,UpstreamIntegration,empty,Add an upstream group to configure routing priorities.,,active
+routing_ladder.tier,shared,*,UpstreamIntegration,tier,Tier {{tier}} · Priority {{priority}},,active
+routing_ladder.key_weight,shared,*,UpstreamIntegration,key_weight,Key {{key}} weight,,active
+routing_ladder.inherited,shared,*,UpstreamIntegration,inherited,Inherit,,active
+routing_ladder.key_priority,shared,*,UpstreamIntegration,key_priority,Key {{key}} priority,,active
+startup.initializing,shared,*,UpstreamIntegration,initializing,Preparing local data. Read-only views are available; changes unlock when initialization completes.,,active
+startup.failed,shared,*,UpstreamIntegration,failed,Local initialization failed. Restart the service and check its terminal output.,,active
+pswitch.editor.native_toml,shared,*,UpstreamIntegration,native_toml,Native TOML,,active
+proxy.settings.native_entrypoints,proxy,ProxyPage,SettingsTab,native_entrypoints,Claude native entrypoints,,active
+proxy.settings.native_entrypoints_hint,proxy,ProxyPage,SettingsTab,native_entrypoints_hint,Comma-separated names that may use Claude native header defaults. Names are normalized on save.,,active
+zcode_native.restore,shared,*,UpstreamIntegration,restore,Restore previous save,,active
+routing_ladder.match_hint,shared,*,UpstreamIntegration,match_hint,Per-key and priority totals include only uniquely matched upstream credentials. Unidentified or ambiguous requests stay in the overall sample.,,active
+routing_ladder.reload_keep,shared,*,UpstreamIntegration,label,Reload latest and keep routing edits,,active
+routing_ladder.reloaded,shared,*,UpstreamIntegration,label,Latest configuration loaded with your routing edits reapplied. Review before saving.,,active
+routing_ladder.reload_unmatched,shared,*,UpstreamIntegration,label,"An edited group or key was removed, renamed or became ambiguous. Your draft is kept; review the current configuration before discarding or re-entering edits.",,active
+native_config.conflict,shared,*,UpstreamIntegration,error,Configuration changed outside this editor. Your draft is kept. Reload the current configuration before saving or restoring.,,active
+native_config.unauthorized,shared,*,UpstreamIntegration,error,Local authorization expired. Reload this page to reconnect before changing configuration.,,active
+config_directory.absolute,shared,*,UpstreamIntegration,error,"Enter an absolute configuration directory path on this host, or leave it empty for the default.",,active
+config_directory.existing,shared,*,UpstreamIntegration,error,Choose an existing configuration directory without symbolic links or redirection.,,active
+config_directory.unsupported,shared,*,UpstreamIntegration,error,Select a supported client from the list and try again.,,active
+config_directory.store_error,shared,*,UpstreamIntegration,error,"The configuration-directory store could not be read safely. Check its file and permissions, then reload.",,active
+config_directory.invalid,shared,*,UpstreamIntegration,error,"The configuration directory could not be selected. Check the path and permissions, then reload and try again.",,active
+zcode_native.subagent_fields,shared,*,UpstreamIntegration,error,Only subagent model and thoughtLevel settings may change here. Keep the other fields and instruction content unchanged.,,active
+zcode_native.output_budget,shared,*,UpstreamIntegration,error,Set the output budget to a positive integer in config.optionSpecs.maxOutputTokens.max.,,active
+zcode_native.recovery_error,shared,*,UpstreamIntegration,error,"Recovery could not be completed. Current files were kept. Check the recovery receipt and backups, then reload before trying again.",,active
+zcode_native.invalid,shared,*,UpstreamIntegration,error,"The native configuration is invalid. Check its JSON/YAML syntax, model rules and subagent settings before saving again.",,active

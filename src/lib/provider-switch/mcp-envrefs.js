@@ -5,6 +5,50 @@
 const REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 const whole = value => /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value)?.[1];
 const hasRef = value => typeof value === "string" && /\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(value);
+const supplements = new Map();
+const environmentKey = env => JSON.stringify([env.HOME, env.USERPROFILE, env.SHELL, env.PATH]);
+function cachedEnvironment(env = process.env) {
+  const cached = supplements.get(environmentKey(env));
+  if (!cached || Date.now() - cached.at > 60000) return env;
+  const result = { ...cached.values, ...env };
+  for (const [name, value] of Object.entries(cached.values)) if (!env[name] && value) result[name] = value;
+  return result;
+}
+// Only explicit checks/calls reach this function. Resolved values never leave
+// memory or get projected into native config files.
+async function resolveEnvironment(spec, { env = process.env, platform = process.platform, signal, runner } = {}) {
+  const available = cachedEnvironment(env);
+  const missing = referenceNames(spec).filter(name => available[name] === undefined || available[name] === "");
+  if (!missing.length) return available;
+  const run = runner || require("node:util").promisify(require("node:child_process").execFile);
+  const options = { env, signal, timeout: 2000, maxBuffer: 256 * 1024, windowsHide: true, encoding: "utf8" };
+  let values = {};
+  try {
+    if (platform === "win32") {
+      const names = missing.map(name => `'${name}'`).join(",");
+      const script = `$v=@{}; @(${names}) | ForEach-Object { $v[$_]=[Environment]::GetEnvironmentVariable($_,'User') }; $v | ConvertTo-Json -Compress`;
+      const result = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], options);
+      const parsed = JSON.parse(result.stdout);
+      for (const name of missing) if (typeof parsed[name] === "string") values[name] = parsed[name];
+    } else {
+      const shell = env.SHELL && require("node:path").isAbsolute(env.SHELL) ? env.SHELL : "/bin/sh";
+      const script = "printf '\\0AITOOL_ENVREFS\\0'\n" + missing.map(name => `printf '%s\\0' '${name}' "$${name}"`).join("\n");
+      const result = await run(shell, ["-l", "-c", script], options);
+      const marker = "\0AITOOL_ENVREFS\0";
+      if (!result.stdout.includes(marker)) throw new Error("Missing environment response frame");
+      const parts = result.stdout.slice(result.stdout.indexOf(marker) + marker.length).split("\0");
+      for (let index = 0; index + 1 < parts.length; index += 2) if (missing.includes(parts[index])) values[parts[index]] = parts[index + 1];
+    }
+  } catch { /* Missing references remain an actionable environment error. */ }
+  const key = environmentKey(env), old = supplements.get(key);
+  values = { ...(old && Date.now() - old.at < 60000 ? old.values : {}), ...values };
+  supplements.set(key, { at: Date.now(), values });
+  while (supplements.size > 16) supplements.delete(supplements.keys().next().value);
+  const result = { ...values, ...env };
+  // Empty process values may be supplemented; non-empty process values win.
+  for (const name of missing) if (values[name]) result[name] = values[name];
+  return result;
+}
 
 function mapStrings(value, map) {
   if (typeof value === "string") return map(value);
@@ -88,4 +132,4 @@ function importReferences(app, spec) {
   return out;
 }
 
-module.exports = { referenceNames, resolveReferences, projectReferences, importReferences };
+module.exports = { referenceNames, resolveReferences, resolveEnvironment, cachedEnvironment, projectReferences, importReferences };

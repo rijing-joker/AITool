@@ -52,6 +52,7 @@ const ALIAS_EFFORT_KEYS = [
 ];
 
 const SHARED_PROVIDER_FIELDS = new Set([
+  "connection-pool",
   "priority", "prefix", "proxy-url", "headers", "models", "excluded-models",
   "disable-cooling", "request-retry", "request-scoped-errors", "base-url",
 ]);
@@ -113,7 +114,7 @@ function flattenV8ProviderGroups(provider, groups) {
         if (field === "base-url" || SHARED_PROVIDER_FIELDS.has(field)) record[field] = value;
       }
       for (const [field, value] of Object.entries(key)) {
-        if (value !== null && value !== undefined) record[field] = value;
+        if (value !== null && value !== undefined) record[field] = field === "connection-pool" ? { ...(isRecord(group[field]) ? group[field] : {}), ...value } : value;
       }
       records.push(record);
     });

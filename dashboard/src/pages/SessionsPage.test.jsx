@@ -236,7 +236,7 @@ describe("SessionsPage", () => {
     expect(within(grokDetails).getByText("Context 31.4K / 500K (6%)")).toBeInTheDocument();
     await userEvent.click(within(grokDetails).getByRole("button", { name: "Close session statistics" }));
     // The whole list is fetched once; no row cap and no server-side window.
-    expect(getSessions).toHaveBeenCalledWith({ refresh: false });
+    expect(getSessions).toHaveBeenCalledWith(expect.objectContaining({ refresh: false, from: "", to: "" }));
 
     await chooseSelect("Filter by session source", "Codex");
     expect(screen.queryByText("Fix authentication flow")).not.toBeInTheDocument();
@@ -508,7 +508,7 @@ describe("SessionsPage", () => {
     expect(screen.queryByRole("button", { name: /Expand .* subagents/ })).not.toBeInTheDocument();
   });
 
-  it("filters the date range client-side without re-querying", async () => {
+  it("queries date ranges on the server while retaining source and search filters", async () => {
     getSessions.mockResolvedValue({
       ...response,
       session_count: 3,
@@ -544,7 +544,7 @@ describe("SessionsPage", () => {
     expect(screen.getByText("Long running migration")).toBeInTheDocument();
     expect(screen.queryByText("Ancient session")).not.toBeInTheDocument();
     // Range chips filter what is already loaded — no extra round trip.
-    expect(getSessions).toHaveBeenCalledTimes(1);
+    expect(getSessions).toHaveBeenCalledTimes(2);
   });
 
   it("copies the project path from the project label", async () => {
@@ -657,9 +657,9 @@ describe("SessionsPage", () => {
     expect(screen.getByLabelText("Sessions from")).toHaveValue("2026-07-23");
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(screen.getByText("Fix authentication flow")).toBeInTheDocument();
+    expect(await screen.findByText("Fix authentication flow")).toBeInTheDocument();
     expect(screen.getByText("Debug local proxy")).toBeInTheDocument();
-    expect(getSessions).toHaveBeenCalledTimes(1);
+    expect(getSessions).toHaveBeenCalledTimes(2);
   });
 
   it("filters whole mixed model sessions and recomputes their full own consumption", async () => {
@@ -813,6 +813,6 @@ describe("SessionsPage", () => {
     expect(screen.queryByText(scope)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: copy("sessions.summary.scope_help") }));
     expect(await screen.findByText(scope)).toBeInTheDocument();
-    expect(getSessions).toHaveBeenCalledTimes(1);
+    expect(getSessions).toHaveBeenCalledTimes(2);
   });
 });

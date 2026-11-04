@@ -1,4 +1,5 @@
-import React from "react";
+import { useAppearancePrefs, setAccent, setWallpaper, removeWallpaper } from "../../lib/appearance-prefs";
+import React, { useRef, useState } from "react";
 import { Info, Languages, Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "../../hooks/useTheme.js";
 import { useLocale } from "../../hooks/useLocale.js";
@@ -7,7 +8,7 @@ import { useTokenFormat } from "../../hooks/useTokenFormat.js";
 import { DE_LOCALE, EN_LOCALE, JA_LOCALE, KO_LOCALE, SYSTEM_LOCALE, ZH_CN_LOCALE, ZH_TW_LOCALE } from "../../lib/locale";
 import { CURRENCY_USD, getSupportedCurrencies } from "../../lib/currency";
 import { copy } from "../../lib/copy";
-import { Select } from "../../ui/components";
+import { Button, Select } from "../../ui/components";
 import { SectionCard, SegmentedControl, SettingsRow } from "./Controls.jsx";
 import { TOKEN_FORMAT_MODES, TOKEN_GROUPINGS, TOKEN_UNIT_SYSTEMS } from "../../lib/token-format.js";
 import { useQuotaDisplayMode, QUOTA_DISPLAY_MODES } from "../../lib/quota-display";
@@ -109,6 +110,9 @@ function CurrencyHint({ currency, rate, rateSource, rateFetchedAt }) {
 
 export function AppearanceSection() {
   const { theme, setTheme } = useTheme();
+  const appearance = useAppearancePrefs(), imageInput = useRef(null), operation = useRef(false);
+  const [appearanceError, setAppearanceError] = useState(""), [savingAppearance, setSavingAppearance] = useState(false);
+  const saveAppearance = async action => { if (operation.current) return; operation.current = true; setSavingAppearance(true); setAppearanceError(""); try { await action(); } catch { setAppearanceError(copy("settings.appearance.save_error")); } finally { operation.current = false; setSavingAppearance(false); } };
   const { locale, setLocale } = useLocale();
   const { currency, rate, rateSource, rateFetchedAt, setCurrency } = useCurrency();
   const [quotaDisplayMode, setQuotaDisplayMode] = useQuotaDisplayMode();
@@ -128,6 +132,9 @@ export function AppearanceSection() {
         hint={copy("settings.appearance.theme.hint")}
         control={<SegmentedControl options={buildThemeOptions()} value={theme} onChange={setTheme} />}
       />
+      <SettingsRow label={copy("settings.appearance.accent")} hint={copy("settings.appearance.accent.hint")} control={<Select value={appearance.accent} onValueChange={value => void saveAppearance(() => setAccent(value))} ariaLabel={copy("settings.appearance.accent")} options={[{ value: "green", label: copy("settings.appearance.accent.green") }, { value: "blue", label: copy("settings.appearance.accent.blue") }, { value: "copper", label: copy("settings.appearance.accent.copper") }]} />} />
+      <SettingsRow label={copy("settings.appearance.wallpaper")} hint={copy("settings.appearance.wallpaper.hint")} control={<div className="flex flex-wrap justify-end gap-2"><input ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp,image/avif" className="sr-only" tabIndex={-1} aria-label={copy("settings.appearance.wallpaper.choose")} onChange={event => { const file = event.target.files?.[0]; if (file) void saveAppearance(() => setWallpaper(file)); event.target.value = ""; }} /><Button variant="secondary" disabled={savingAppearance} onClick={() => imageInput.current?.click()}>{copy("settings.appearance.wallpaper.choose")}</Button>{appearance.wallpaper ? <Button variant="secondary" disabled={savingAppearance} onClick={() => void saveAppearance(removeWallpaper)}>{copy("settings.appearance.wallpaper.remove")}</Button> : null}</div>} />
+      {appearanceError ? <p role="alert" className="py-3 text-sm text-red-700 dark:text-red-300">{appearanceError}</p> : null}
       <SettingsRow
         label={copy("settings.appearance.language.label")}
         hint={copy("settings.appearance.language.hint")}

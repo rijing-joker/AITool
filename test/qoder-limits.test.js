@@ -53,7 +53,7 @@ test("normalizeQoderUsageResponse merges camel-case base and shared quotas", () 
   assert.equal(result.primary_window.reset_at, "2026-08-01T00:00:00.000Z");
 });
 
-test("normalizeQoderUsageResponse accepts snake case and exhausted zero quota", () => {
+test("normalizeQoderUsageResponse accepts snake case and an empty zero quota", () => {
   const result = normalizeQoderUsageResponse({
     total_quota: {
       quota_summary: {
@@ -65,7 +65,7 @@ test("normalizeQoderUsageResponse accepts snake case and exhausted zero quota", 
     },
     next_reset_at: 1_785_542_400_000,
   });
-  assert.equal(result.primary_window.used_percent, 100);
+  assert.equal(result.primary_window.used_percent, 0);
   assert.equal(result.primary_window.reset_at, "2026-08-01T00:00:00.000Z");
 });
 
@@ -519,8 +519,11 @@ test("fetchQoderLimits persists a provider-level last-good cache for app restart
   assert.equal(cached.primary_window.remaining_credits, 75);
   assert.equal(cached.secondary_window.remaining_credits, 300);
   assert.equal(cached.cached, true);
-  assert.equal(cached.stale, true);
-  assert.equal(cached.source, "disk-cache");
+  assert.equal(cached.stale, false);
+  assert.equal(cached.source, live.source);
+  const older = readQoderLimitsCache({ home, nowMs: liveNowMs + 11 * 60_000 });
+  assert.equal(older.stale, true);
+  assert.equal(older.source, live.source);
 });
 
 test("fetchQoderLimits returns last-good before explicit provider fallback", async (t) => {

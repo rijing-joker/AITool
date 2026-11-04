@@ -1,3 +1,4 @@
+import { ModelUsageDetails } from "./ModelUsageDetails";
 import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import React, { useMemo } from "react";
@@ -58,9 +59,12 @@ export const CostAnalysisModal = React.memo(function CostAnalysisModal({
                 pricing: model?.pricing,
                 costSource: model?.costSource,
                 tokens: model?.tokens,
+                requests: model?.requests,
+                speedTiers: model?.speedTiers,
+                unpriced: model?.unpriced,
               };
             })
-            .filter((m) => m.costLabel || m.tokensLabel)
+            .filter((m) => m.costLabel || m.tokensLabel || m.requests > 0)
             .sort((a, b) => b.sortCost - a.sortCost),
         };
       })
@@ -173,6 +177,7 @@ export const CostAnalysisModal = React.memo(function CostAnalysisModal({
                                 {model.pricing?.status === "unpriced" && model.costSource !== "provider_reported" ? <p>{copy("dashboard.cost_breakdown.unpriced")}</p> : null}
                                 {model.pricing?.status === "free" ? <p>{copy("dashboard.cost_breakdown.no_token_charge")}</p> : null}
                                 {model.tokens ? <p>{copy("dashboard.cost_breakdown.token_mix", { input: formatCompactNumber(Number(model.tokens.input) || 0), output: formatCompactNumber(Number(model.tokens.output) || 0), read: formatCompactNumber(Number(model.tokens.cached) || 0), write: formatCompactNumber(Number(model.tokens.cacheCreate) || 0) })}</p> : null}
+                                <ModelUsageDetails model={model} />
                                 {model.pricing?.status === "priced" ? <p>{copy("dashboard.cost_breakdown.rates", { input: model.pricing.input, output: model.pricing.output, read: model.pricing.cache_read, write: model.pricing.cache_write })}</p> : null}
                               </div>
                             </details>

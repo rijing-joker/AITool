@@ -1,3 +1,4 @@
+import { RequestUsageDetails } from "./request-usage-details";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Brain, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Database, Download, ListFilter, RefreshCw, RotateCcw, Search, Settings2, TriangleAlert, X, Zap } from "lucide-react";
 import { copy } from "../lib/copy";
@@ -556,6 +557,7 @@ function RequestDetails({ record, id, onReplay, replayState }) {
       </dl>
       {record.api_key_hash ? <p className="mt-4 break-all font-mono text-xs text-oai-gray-500 dark:text-oai-gray-400">{record.api_key_hash}</p> : null}
       {failure ? <div className="mt-4 border-t border-oai-gray-200 pt-3 dark:border-oai-gray-700"><div className="flex items-center justify-between gap-3"><p className="text-xs font-medium text-red-700 dark:text-red-300">{copy("proxy.requests.detail.failureMessage")}</p><CopyErrorButton detail={failure} /></div><p className="whitespace-pre-wrap break-words text-sm text-oai-gray-700 dark:text-oai-gray-300 [overflow-wrap:anywhere]">{display(failure)}</p></div> : null}
+      <RequestUsageDetails details={record.usageDetails} cache1h={tokens.cacheCreation1hTokens} />
       <UpstreamTestAction record={record} onReplay={onReplay} state={replayState} />
     </div>
   );

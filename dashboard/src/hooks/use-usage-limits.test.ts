@@ -120,7 +120,7 @@ describe("useUsageLimits", () => {
 
     // Mount fetch reads the server cache (no forced upstream refresh).
     expect(getUsageLimits).toHaveBeenCalledTimes(1);
-    expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: false, workbuddyEnabled: false });
+    expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: false, workbuddyEnabled: false, workbuddyAiEnabled: false });
     expect(result.current.data?.codex.reset_credits).toEqual(freshLimits.codex.reset_credits);
     expect(publishUsageLimitsPreloadState).toHaveBeenCalledWith(freshLimits, {
       source: "page-load",
@@ -138,7 +138,7 @@ describe("useUsageLimits", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     expect(getUsageLimits).toHaveBeenCalledTimes(1);
-    expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: false, workbuddyEnabled: false });
+    expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: false, workbuddyEnabled: false, workbuddyAiEnabled: false });
     expect(result.current.data).toEqual(freshLimits);
     expect(result.current.data?.codex.reset_credits).toEqual(freshLimits.codex.reset_credits);
     expect(result.current.error).toBeNull();
@@ -184,7 +184,7 @@ describe("useUsageLimits", () => {
     });
 
     expect(getUsageLimits).toHaveBeenCalledTimes(1);
-    expect(getUsageLimits).toHaveBeenCalledWith({ refresh: true, devinEnabled: false, workbuddyEnabled: false });
+    expect(getUsageLimits).toHaveBeenCalledWith({ refresh: true, devinEnabled: false, workbuddyEnabled: false, workbuddyAiEnabled: false });
     expect(result.current.data).toEqual(freshLimits);
     expect(publishUsageLimitsPreloadState).toHaveBeenCalledWith(freshLimits, {
       source: "manual-refresh",
@@ -299,7 +299,7 @@ describe("useUsageLimits Devin opt-in selection", () => {
     const { result } = renderHook(() => useUsageLimits({ initialRefresh: true }));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: true, workbuddyEnabled: false });
+    expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: true, workbuddyEnabled: false, workbuddyAiEnabled: false });
     expect(result.current.data?.devin.configured).toBe(true);
     expect(result.current.data?.devin.primary_window?.used_percent).toBe(40);
   });
@@ -316,7 +316,7 @@ describe("useUsageLimits Devin opt-in selection", () => {
     });
 
     await waitFor(() => expect(result.current.data?.devin.configured).toBe(true));
-    expect(getUsageLimits).toHaveBeenLastCalledWith({ devinEnabled: true, workbuddyEnabled: false });
+    expect(getUsageLimits).toHaveBeenLastCalledWith({ devinEnabled: true, workbuddyEnabled: false, workbuddyAiEnabled: false });
   });
 
   it("turning the switch off drops retained Devin rows before the refetch lands", async () => {
@@ -334,7 +334,7 @@ describe("useUsageLimits Devin opt-in selection", () => {
     // Retained Devin rows are gone immediately, without waiting for the network.
     expect(result.current.data?.devin).toEqual({ configured: false });
     await waitFor(() => expect(result.current.data).toEqual(existingLimits));
-    expect(getUsageLimits).toHaveBeenLastCalledWith({ devinEnabled: false, workbuddyEnabled: false });
+    expect(getUsageLimits).toHaveBeenLastCalledWith({ devinEnabled: false, workbuddyEnabled: false, workbuddyAiEnabled: false });
   });
 
   it("a response in flight when the switch turns off cannot republish Devin", async () => {
@@ -348,7 +348,7 @@ describe("useUsageLimits Devin opt-in selection", () => {
 
     const { result } = renderHook(() => useUsageLimits({ initialRefresh: true }));
     await waitFor(() =>
-      expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: true, workbuddyEnabled: false }),
+      expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: true, workbuddyEnabled: false, workbuddyAiEnabled: false }),
     );
 
     await act(async () => {
@@ -411,7 +411,7 @@ describe("useUsageLimits WorkBuddy opt-in selection", () => {
     const { result } = renderHook(() => useUsageLimits({ initialRefresh: true }));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: false, workbuddyEnabled: true });
+    expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: false, workbuddyEnabled: true, workbuddyAiEnabled: true });
     expect(result.current.data?.workbuddy.configured).toBe(true);
     expect(result.current.data?.workbuddy.primary_window?.used_percent).toBe(35);
   });
@@ -430,7 +430,7 @@ describe("useUsageLimits WorkBuddy opt-in selection", () => {
 
     expect(result.current.data?.workbuddy).toEqual({ configured: false });
     await waitFor(() => expect(result.current.data).toEqual(existingLimits));
-    expect(getUsageLimits).toHaveBeenLastCalledWith({ devinEnabled: false, workbuddyEnabled: false });
+    expect(getUsageLimits).toHaveBeenLastCalledWith({ devinEnabled: false, workbuddyEnabled: false, workbuddyAiEnabled: false });
   });
 });
 
@@ -466,5 +466,23 @@ describe("usage limits on a public host", () => {
     await act(async () => { await result.current.refresh(); });
     expect(getUsageLimits).not.toHaveBeenCalled();
     expect(result.current).toMatchObject({ data: null, error: null, isLoading: false });
+  });
+});
+
+describe("WorkBuddy AI independent opt-in", () => {
+  beforeEach(() => { window.localStorage.clear(); vi.mocked(getUsageLimits).mockReset(); });
+  it("does not enable CN, strips retained AI rows and rejects a late enabled response", async () => {
+    const select = (enabled: boolean) => window.localStorage.setItem("tt.limits.providerVisibility", JSON.stringify({ workbuddy: false, workbuddyAi: enabled }));
+    select(true);
+    const enabled = { ...existingLimits, workbuddyAi: { configured: true, primary_window: { used_percent: 30 } } };
+    let complete: ((value: any) => void) | undefined;
+    vi.mocked(getUsageLimits).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; })).mockResolvedValue(existingLimits);
+    const { result } = renderHook(() => useUsageLimits({ initialRefresh: true, initialState: { data: enabled } }));
+    expect(result.current.data?.workbuddyAi?.configured).toBe(true);
+    await waitFor(() => expect(getUsageLimits).toHaveBeenCalledWith({ devinEnabled: false, workbuddyEnabled: false, workbuddyAiEnabled: true }));
+    await act(async () => { select(false); window.dispatchEvent(new Event("tt:limits-prefs-changed")); });
+    await waitFor(() => expect(result.current.data).toEqual(existingLimits));
+    await act(async () => complete?.(enabled));
+    expect(result.current.data?.workbuddyAi).toBeUndefined();
   });
 });

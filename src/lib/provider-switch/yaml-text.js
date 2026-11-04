@@ -50,6 +50,8 @@ function patch(text, next) {
       return;
     }
     if (YAML.isMap(node) && !node.flow && before && after && !Array.isArray(after) && typeof after === "object") {
+      // Removing every pair must leave an empty map, not a null YAML value.
+      if (!Object.keys(after).length) { replace(node, after); return; }
       for (const pair of node.items) {
         const key = String(pair.key?.value);
         if (!Object.hasOwn(after, key)) {

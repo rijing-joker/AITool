@@ -3,6 +3,9 @@ const crypto = require("node:crypto");
 const MAX_BYTES = 4 * 1024 * 1024;
 const send = (res, status, value) => { res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(value)); };
 async function handle(req, res, url) {
+  return require("./config-environments").withSelected(() => handleScoped(req, res, url));
+}
+async function handleScoped(req, res, url) {
   const match = /^\/api\/mcp\/hub\/(all|[a-z]+)$/.exec(url.pathname);
   if (!match) return false;
   const state = await require("./mcp-hub-config").read();

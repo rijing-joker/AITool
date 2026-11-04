@@ -127,7 +127,20 @@ export interface ProxyUsageOverview {
   timeline: Array<{ hour_start: string; requests: number; failures: number; total_tokens: number }>;
 }
 
+export interface ProxyUsageDetails {
+  cache?: Record<string, number | string | Record<string, number>>;
+  tools?: Record<string, number>;
+  media?: Record<string, number>;
+  image?: Record<string, string>;
+  requestedImage?: Record<string, string>;
+  cost?: { cost?: number; cost_in_usd_ticks?: number; upstream_inference_cost?: number; upstream_inference_prompt_cost?: number; upstream_inference_completions_cost?: number; is_byok?: boolean };
+  iterations?: Array<Record<string, number | string>>;
+  upstreamServiceTier?: string;
+  speed?: string;
+  inferenceGeo?: string;
+}
 export interface ProxyRecord {
+  usageDetails?: ProxyUsageDetails;
   id?: string;
   timestamp: string;
   latency_ms?: number;

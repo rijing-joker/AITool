@@ -70,7 +70,7 @@ test("index: Muse *-contributor-free SKUs are free, not unpriced (issue #744)", 
     );
   }
   assert.equal(
-    pricing.getModelPricingInfo("muse-spark-1.3-contributor", { source: "muse" }).status,
+    pricing.getModelPricingInfo("muse-spark-99-contributor", { source: "muse" }).status,
     "unpriced",
   );
 });

@@ -2,6 +2,14 @@
 # needed to build the image (desktop apps and their toolchains are not).
 .git
 .github
+.agents
+.aitool
+.aws
+.claude
+.codex
+.impeccable
+.env
+.env.local
 node_modules
 dashboard/node_modules
 dashboard/dist

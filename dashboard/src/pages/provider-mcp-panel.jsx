@@ -479,12 +479,13 @@ function McpServerEditor({ editing, busy, existingIds, onClose, onSaved, onEdito
   const [configText, setConfigText] = useState(() => specJsonOf(editing));
   const [configError, setConfigError] = useState("");
   const [apps, setApps] = useState(editing?.apps || {});
+  const [hubMode, setHubMode] = useState(editing?.hubMode || "shared");
   const [description, setDescription] = useState(editing?.description || "");
   const [homepage, setHomepage] = useState(editing?.homepage || "");
   const [docs, setDocs] = useState(editing?.docs || "");
   const [tags, setTags] = useState(editing?.tags?.join(", ") || "");
   const editor = useProviderPanelEditor({
-    snapshot: JSON.stringify([id, name, configText, Object.keys(apps).filter((app) => apps[app]).sort(), description, homepage, docs, tags]),
+    snapshot: JSON.stringify([id, name, configText, hubMode, Object.keys(apps).filter((app) => apps[app]).sort(), description, homepage, docs, tags]),
     busy, onClose, onEditorStateChange,
   });
 
@@ -523,6 +524,7 @@ function McpServerEditor({ editing, busy, existingIds, onClose, onSaved, onEdito
         id: id.trim(),
         name: name.trim() || id.trim(),
         server: parsed.spec,
+        hubMode,
         apps,
         description,
         homepage,
@@ -629,6 +631,14 @@ function McpServerEditor({ editing, busy, existingIds, onClose, onSaved, onEdito
           <p className="text-xs text-oai-gray-400 dark:text-oai-gray-500">{copy("pswitch.mcp.apps_hint")}</p>
         </fieldset>
 
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">{copy("pswitch.mcp.mode.title")}</span>
+          <select aria-label={copy("pswitch.mcp.mode.title")} value={hubMode} onChange={event => setHubMode(event.target.value)} className="h-10 w-full rounded-lg border border-oai-gray-300 bg-oai-white px-3 text-sm dark:border-oai-gray-700 dark:bg-oai-gray-900">
+            <option value="shared">{copy("pswitch.mcp.mode.shared")}</option>
+            <option value="direct">{copy("pswitch.mcp.mode.direct")}</option>
+          </select>
+          <p className="text-xs text-oai-gray-600 dark:text-oai-gray-400">{copy("pswitch.mcp.mode.hint")}</p>
+        </label>
         <details>
           <summary className="cursor-pointer text-xs font-medium text-oai-gray-500 dark:text-oai-gray-400">{copy("pswitch.mcp.metadata")}</summary>
           <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">

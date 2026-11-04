@@ -138,7 +138,7 @@ async function overlapLiveMutations(t, filePath, first, second) {
     return snapshot;
   });
   t.mock.method(fsp, "open", async (target, ...args) => {
-    if (held && target === `${filePath}.lock` && args[0] === "wx") signalContender();
+    if (held && target === `${filePath}${path.basename(filePath) === ".claude.json" ? ".aitool" : ""}.lock` && args[0] === "wx") signalContender();
     return open(target, ...args);
   });
   const firstPending = first();
@@ -415,12 +415,12 @@ test("pi: transport-only writes, disable keeps the entry, SSE rejected (cc-switc
   assert.equal(doc.mcpServers.fetch.enabled, true);
   assert.equal(doc.mcpServers.fetch.timeout, 30);
 
-  // Pi has no SSE: the spec is rejected and surfaces as a per-server failure.
+  // Pi has no SSE: reject before committing an enabled SSOT entry.
   const sse = await post("/api/provider-switch/mcp", {
     server: { id: "legacy-sse", server: { type: "sse", url: "https://example.com/sse" }, apps: { pi: true } },
   });
-  assert.equal(sse.status, 200);
-  assert.ok(sse.body.failures.some((line) => line.startsWith("pi/legacy-sse:")), JSON.stringify(sse.body.failures));
+  assert.equal(sse.status, 400);
+  assert.match(sse.body.error, /SSE/i);
   doc = JSON.parse(fs.readFileSync(file.path, "utf8"));
   assert.equal(doc.mcpServers["legacy-sse"], undefined);
 

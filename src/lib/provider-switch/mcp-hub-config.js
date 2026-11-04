@@ -25,7 +25,7 @@ async function read() {
   const raw = await contents(storePath());
   if (raw === null) return { version: 1, enabled: false, entries: {} };
   const value = JSON.parse(raw);
-  const validEntry = ([app, row]) => native.MCP_APPS.includes(app) && row && typeof row === "object" && !Array.isArray(row)
+  const validEntry = ([app, row]) => (native.MCP_APPS.includes(app) || /^dsh-(desktop|headless|acp)$/.test(app)) && row && typeof row === "object" && !Array.isArray(row)
     && [row.hash, row.beforeHash].every(value => /^[a-f0-9]{64}$/.test(value))
     && (row.backup === null || (typeof row.backup === "string" && path.dirname(row.backup) === path.join(paths.providerSwitchRoot(), "mcp-hub-recovery") && /^[\w.-]+\.bak$/.test(path.basename(row.backup))))
     && Array.isArray(row.ids) && row.ids.every(id => typeof id === "string" && /^[\w.-]+$/.test(id));
@@ -40,12 +40,13 @@ const spec = (state, app) => ({ type: "http", url: address(state, app), headers:
 async function project(state, app, servers) {
   const file = native.mcpLiveFiles()[app];
   if (!file) return;
-  await withFileLock(file.path, async () => {
+  await require("./native-save-lock").withNativeSaveLock(app, file.path, async () => {
     await privateFile(file.path);
     const before = await contents(file.path), previous = state.entries[app];
     if (previous && hash(before) !== previous.hash) throw new Error(`${app}: MCP configuration changed outside AiTool; recovery copies were kept`);
     const selected = servers.filter(row => row.apps?.[app]);
-    if (!state.enabled || !selected.length) {
+    const shared = selected.filter(row => row.hubMode !== "direct");
+    if (!state.enabled || !shared.length) {
       if (!previous) return;
       let original = null;
       if (previous.backup) {
@@ -87,7 +88,18 @@ async function project(state, app, servers) {
     }
     const receipt = state.entries[app];
     // Each completed write has a receipt, including a partial conversion.
+    for (const id of receipt.ids) if (!selected.some(row => row.id === id)) {
+      await native.removeServerFromFile(app, file, id, { mode: "delete" });
+      receipt.hash = hash(await contents(file.path)); await save(state);
+    }
     for (const row of selected) {
+      if (row.hubMode === "direct") {
+        await native.upsertServerWithRules(app, file, row.id, require("./mcp-envrefs").projectReferences(app, row.server));
+        receipt.hash = hash(await contents(file.path)); receipt.ids = [...new Set([...receipt.ids, row.id])]; await save(state);
+        await require("./mcp-tool-rules").projectExternal(app, row.id, true, { alreadyLocked: app === "opencode" });
+        receipt.hash = hash(await contents(file.path)); await save(state);
+        continue;
+      }
       await native.removeServerFromFile(app, file, row.id, { mode: "delete" });
       receipt.hash = hash(await contents(file.path)); receipt.ids = [...new Set([...receipt.ids, row.id])]; await save(state);
     }
@@ -95,22 +107,59 @@ async function project(state, app, servers) {
     receipt.hash = hash(await contents(file.path)); await save(state);
   });
 }
+async function projectDsh(state, servers) {
+  const dsh = require("./dsh"), selected = servers.filter(row => row.apps?.dsh), useHub = state.enabled && selected.some(row => row.hubMode !== "direct");
+  const files = paths.targetFiles("dsh").filter(file => file.id !== "credentials"), writes = [], receipts = [];
+  for (const file of files) {
+    await privateFile(file.path);
+    const before = await contents(file.path), key = file.id === "config" ? "dsh" : `dsh-${file.id.slice(7)}`, previous = state.entries[key];
+    if (previous && hash(before) !== previous.hash) throw new Error(`${key}: MCP configuration changed outside AiTool; all DSH profiles were kept`);
+    let base = before;
+    if (!useHub && previous) {
+      base = previous.backup ? await contents(previous.backup) : null;
+      if (hash(base) !== previous.beforeHash) throw new Error("DSH MCP Hub recovery copy changed; all profiles were kept");
+    }
+    if (useHub && !previous && dsh.mcpEntries(base || "[]").some(row => row.config?.serverName === ID)) throw new Error("DSH has an unmanaged entry using the MCP Hub name");
+    let next = base || "[]\n";
+    for (const id of previous?.ids || []) if (!selected.some(row => row.id === id)) next = dsh.projectMcp(next, id, null);
+    for (const row of selected) next = dsh.projectMcp(next, row.id, useHub && row.hubMode !== "direct" ? null : require("./mcp-envrefs").projectReferences("dsh", row.server));
+    if (useHub) next = dsh.projectMcp(next, ID, spec(state, "dsh"));
+    else if (base === null && !selected.length) next = null;
+    // A missing native file stays absent when there is no active projection.
+    if (before === null && !selected.length && !previous) continue;
+    writes.push({ file, before, content: next }); receipts.push({ key, before, next, previous });
+  }
+  // Prepare all receipts only after every profile parsed and passed preflight.
+  for (const row of receipts) if (useHub && !row.previous) {
+    let backup = null;
+    if (row.before !== null) { const root = path.join(paths.providerSwitchRoot(), "mcp-hub-recovery"); await directory(root, true); backup = path.join(root, `${row.key}-${crypto.randomUUID()}.bak`); await writeFileAtomic(backup, row.before, { mode: 0o600 }); }
+    state.entries[row.key] = { backup, beforeHash: hash(row.before), hash: hash(row.before), ids: selected.map(server => server.id) };
+  }
+  await save(state);
+  await require("./native-transaction").apply("dsh-hub", writes);
+  for (const row of receipts) {
+    if (useHub) { state.entries[row.key].hash = hash(row.next); state.entries[row.key].ids = selected.map(server => server.id); }
+    else delete state.entries[row.key];
+  }
+  await save(state);
+}
+
 async function setEnabled(enabled, port) {
   if (typeof enabled !== "boolean" || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid MCP Hub configuration");
   await directory(paths.providerSwitchRoot(), true);
   return withFileLock(storePath(), async () => {
     const state = await read(); state.enabled = enabled; state.port = port; state.token ||= crypto.randomBytes(32).toString("hex"); await save(state);
     const servers = await native.listServers(), failures = [];
-    for (const app of native.MCP_APPS) try { await project(state, app, servers); } catch (error) { failures.push(error.message); }
+    for (const app of native.MCP_APPS) try { await (app === "dsh" ? projectDsh(state, servers) : project(state, app, servers)); } catch (error) { failures.push(error.message); }
     await require("./mcp-hub").hub().prune();
     return { ...view(state), failures };
   });
 }
 async function syncApp(app) {
   await directory(paths.providerSwitchRoot(), true);
-  return withFileLock(storePath(), async () => { const state = await read(); await project(state, app, await native.listServers()); await require("./mcp-hub").hub().prune(); });
+  return withFileLock(storePath(), async () => { const state = await read(); const servers = await native.listServers(); await (app === "dsh" ? projectDsh(state, servers) : project(state, app, servers)); await require("./mcp-hub").hub().prune(); });
 }
-function view(state) { return { enabled: state.enabled, address: state.port ? address(state) : null, connectedApps: Object.keys(state.entries), recoveryRequired: !state.enabled && Object.keys(state.entries).length > 0 }; }
+function view(state) { return { enabled: state.enabled, address: state.port ? address(state) : null, connectedApps: [...new Set(Object.keys(state.entries).map(key => key.startsWith("dsh-") ? "dsh" : key))], recoveryRequired: !state.enabled && Object.keys(state.entries).length > 0 }; }
 async function status() { return view(await read()); }
 async function connection(app = "all") { const state = await read(); if (!state.enabled || (app !== "all" && !native.MCP_APPS.includes(app))) throw new Error("MCP Hub is disabled or this client is unsupported"); return { mcpServers: { [ID]: spec(state, app) } }; }
 module.exports = { ID, read, status, connection, setEnabled, syncApp };

@@ -123,6 +123,8 @@ function appendQueueRow(bucket, queuePath = require("../local-api").resolveQueue
     billable_total_tokens: bucket.total_tokens,
     total_cost_usd: 0,
     conversation_count: bucket.conversation_count,
+    ...require("../cache-tokens").cacheSubset(bucket),
+    ...Object.fromEntries(Object.entries(bucket).filter(([key, value]) => /^(priority|ultrafast)_(input_tokens|cached_input_tokens|cache_creation_input_tokens|output_tokens|reasoning_output_tokens|total_tokens|conversation_count)$/.test(key) && value > 0)),
   };
   try {
     const { computeRowCost } = require("../pricing");
@@ -274,6 +276,7 @@ function handleUsagePayload(payloadText) {
   bucket.input_tokens += pricing.freshInputTokens(tokens, tokenSemantics);
   bucket.cached_input_tokens += pricing.cacheReadTokensFor(tokens, tokenSemantics);
   bucket.cache_creation_input_tokens += Number(tokens.cacheCreationTokens) || 0;
+  require("../cache-tokens").addCacheSubset(bucket, tokens);
   bucket.output_tokens += Number(tokens.outputTokens) || 0;
   // Reasoning is a subset of output_tokens for Claude/OpenAI upstreams (their
   // cost already rides in output); only Gemini-family upstreams report it
@@ -281,6 +284,12 @@ function handleUsagePayload(payloadText) {
   bucket.reasoning_output_tokens += tokens.accountingVersion !== 2 && pricing.isReasoningSeparate(executorType, model) ? Number(tokens.reasoningTokens) || 0 : 0;
   bucket.total_tokens += Number(tokens.totalTokens) || 0;
   bucket.conversation_count += 1;
+  const observedTier = record.usageDetails?.upstreamServiceTier;
+  const tier = observedTier === "priority" || observedTier === "fast" ? "priority" : observedTier === "ultrafast" ? "ultrafast" : null;
+  if (tier) {
+    const subset = { input_tokens: pricing.freshInputTokens(tokens, tokenSemantics), cached_input_tokens: pricing.cacheReadTokensFor(tokens, tokenSemantics), cache_creation_input_tokens: Number(tokens.cacheCreationTokens) || 0, output_tokens: Number(tokens.outputTokens) || 0, reasoning_output_tokens: tokens.accountingVersion !== 2 && pricing.isReasoningSeparate(executorType, model) ? Number(tokens.reasoningTokens) || 0 : 0, total_tokens: Number(tokens.totalTokens) || 0, conversation_count: 1 };
+    for (const [field, value] of Object.entries(subset)) bucket[`${tier}_${field}`] = (bucket[`${tier}_${field}`] || 0) + value;
+  }
   buckets.set(key, bucket);
   appendQueueRow(bucket);
   scheduleBucketFlush();

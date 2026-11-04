@@ -1,3 +1,5 @@
+import { ConfigurationDirectory } from "../components/NativeConfiguration";
+import { ProviderDshAccount } from "./provider-dsh-account";
 import { ProviderClaudeAccounts } from "./provider-claude-accounts";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -881,6 +883,7 @@ export function ProviderSwitchPage() {
           <RefreshCw className="h-4 w-4" />{copy("pswitch.action.refresh")}
         </Button>} /> : null}
 
+      {!utilityEditor.open ? <ConfigurationDirectory onSelected={() => void refreshStatus()} /> : null}
       {loadError ? (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
           {copy("pswitch.error.load")}: {loadError}
@@ -973,6 +976,7 @@ export function ProviderSwitchPage() {
       {activeApp === "agy" ? <ProviderAgyAccounts /> : null}
       {activeApp === "claude" ? <ProviderClaudeAccounts /> : null}
       {activeApp === "kimi" ? <ProviderKimiAccounts /> : null}
+      {activeApp === "dsh" ? <ProviderDshAccount /> : null}
       {activeApp === "codex" ? <ProviderCodexClient revision={status} /> : null}
       {activeApp === "codex" ? <ProviderCodexGlobals /> : null}
       <ProviderDiagnostics key={activeApp} app={activeApp} revision={status} onChanged={refreshStatus} />

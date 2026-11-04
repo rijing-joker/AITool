@@ -177,4 +177,4 @@ async function serveStaticFile(baseDir, pathname, res, req = {}) {
   }
 }
 
-module.exports = { serveStaticFile };
+module.exports = { serveStaticFile, encodingPreferences };

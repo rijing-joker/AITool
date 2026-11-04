@@ -92,7 +92,8 @@ const {
 // v28 retains Codex Ultrafast (service_tier "ultrafast") subset columns so
 // date-filtered session views and cached sidecars keep the 6x premium.
 // v29 adds oh-my-pi (omp) sessions from ~/.omp/agent/sessions/**/*.jsonl.
-const SIDECAR_VERSION = 30;
+const SIDECAR_VERSION = 31;
+const CODEX_USAGE_VERSION = 1;
 const EDIT_TOOLS = new Set([
   "apply_patch",
   "edit",
@@ -806,6 +807,7 @@ async function scanCodexSession(filePath, { resolveForkReplay = null } = {}) {
     seenTokenEvents: new Set(),
     collectBreakdowns: false,
     collectModelUsage: true,
+    ledgerUsage: true,
     onObject(obj, model) {
       signalCollector.consume(obj, model);
       performanceCollector.consume(obj, model);
@@ -1959,6 +1961,7 @@ async function scanOmpSessions(filePaths, options = {}) {
   // counted once across sessions (same contract as the hourly seenIds set).
   let skipped = 0;
   const rows = await readOmpSessions(Array.isArray(filePaths) ? filePaths : [filePaths], {
+    pi: options.pi === true,
     onSkip: (filePath, error) => {
       skipped += 1;
       options.onSkip?.(filePath, error);
@@ -1976,8 +1979,8 @@ async function scanOmpSessions(filePaths, options = {}) {
     ...row,
     title: cleanSessionTitle(title),
     version: SIDECAR_VERSION,
-    source: "omp",
-    session_hash: sessionHash("omp", identity),
+    source: options.pi ? "pi" : "omp",
+    session_hash: sessionHash(options.pi ? "pi" : "omp", identity),
     project_key: projectKey(row.project_ref, files[0]),
     ...sessionStorageUsage(files),
   }));
@@ -2098,10 +2101,11 @@ async function discoverSessionFiles(home, env = process.env, deps = {}) {
     ? { ...env, HOME: home }
     : { HOME: home, OMP_HOME: path.join(home, ".omp") };
   const omp = discoverOmpSessionFiles(ompEnv, incomplete);
+  const pi = require("./rollout").resolvePiSessionFiles(usingMachineHome ? env : { PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent") });
   const dshRoots = providerRoots(home, ".dsh", env, deps);
   if (usingMachineHome && env.DSH_HOME) dshRoots[0] = expandHome(env.DSH_HOME, home);
   const dsh = require("./dsh-session").discoverDshSessionFiles(dedupeDirsByRealpath(dshRoots), incomplete);
-  return { dsh, claude, codex: groupCodexFiles([...codex, ...archived]), grok, zcode, opencode, kimi, omp, incomplete };
+  return { dsh, claude, codex: groupCodexFiles([...codex, ...archived]), grok, zcode, opencode, kimi, omp, pi, incomplete };
 }
 
 // Warn once per unreadable directory per process: the dashboard polls this
@@ -2259,7 +2263,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
       previousMeta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
       const checkedAt = Date.parse(previousMeta.checked_at || previousMeta.generated_at || "");
       if (
-        !retryZcodeScan && !retryOpencodeScan && !retryKimiScan && !retryOmpScan && !retryCodexScan && previousMeta.version === SIDECAR_VERSION &&
+        !retryZcodeScan && !retryOpencodeScan && !retryKimiScan && !retryOmpScan && !retryCodexScan && previousMeta.version === SIDECAR_VERSION && previousMeta.codex_usage_version === CODEX_USAGE_VERSION &&
         Number.isFinite(checkedAt) &&
         Date.now() - checkedAt < Math.max(0, Number(cacheTtlMs) || 0)
       ) {
@@ -2292,6 +2296,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
     ...discovered.kimi,
     ...kimiSessionDependencies(discovered.kimi),
     ...discovered.omp,
+    ...discovered.pi,
     ...discovered.dsh,
     ...ompSessionDependencies(discovered.omp),
     ...discovered.grok,
@@ -2300,7 +2305,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
     // db + its WAL sidecars: the trio is one logical file for change detection.
     ...[...(discovered.zcode || []), ...(discovered.opencode || [])].flatMap((dbPath) => [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]),
   ]);
-  if (!force && !retryZcodeScan && !retryOpencodeScan && !retryKimiScan && !retryOmpScan && !retryCodexScan && previousMeta?.version === SIDECAR_VERSION && previousMeta.signature === signature) {
+  if (!force && !retryZcodeScan && !retryOpencodeScan && !retryKimiScan && !retryOmpScan && !retryCodexScan && previousMeta?.version === SIDECAR_VERSION && previousMeta.codex_usage_version === CODEX_USAGE_VERSION && previousMeta.signature === signature) {
     await writeAtomic(metaPath, `${JSON.stringify({ ...previousMeta, checked_at: new Date().toISOString() })}\n`);
     return readSidecar(sidecarPath);
   }
@@ -2325,6 +2330,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
     ...(discovered.opencode.length ? [{ source: "opencode", filePath: discovered.opencode, scan: scanOpencodeSessions }] : []),
     ...(discovered.kimi.length ? [{ source: "kimi", filePath: discovered.kimi, scan: scanKimiSessions }] : []),
     ...(discovered.dsh.length ? [{ source: "dsh", filePath: discovered.dsh, scan: scanDshSessions }] : []),
+    ...(discovered.pi.length ? [{ source: "pi", filePath: discovered.pi, scan: files => scanOmpSessions(files, { pi: true }) }] : []),
     ...(discovered.omp.length ? [{ source: "omp", filePath: discovered.omp, scan: scanOmpSessions }] : []),
   ];
   // Files we could not turn into a row (permission denied, half-written line,
@@ -2348,12 +2354,12 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
       if (entry.source === "zcode") incompleteZcodeScan = true;
       if (entry.source === "opencode") incompleteOpencodeScan = true;
       if (entry.source === "kimi") incompleteKimiScan = true;
-      if ((entry.source === "omp" || entry.source === "dsh")) incompleteOmpScan = true;
+      if ((entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) incompleteOmpScan = true;
       continue;
     }
     let rows = null;
-    if (!force && !(entry.source === "zcode" && retryZcodeScan) && !(entry.source === "opencode" && retryOpencodeScan) && !(entry.source === "kimi" && retryKimiScan) && !((entry.source === "omp" || entry.source === "dsh") && retryOmpScan) && !(entry.source === "codex" && retryCodexScan) && previousFiles[cacheKey]?.stat_key === statKey) {
-      if (entry.source === "zcode" || entry.source === "opencode" || entry.source === "kimi" || (entry.source === "omp" || entry.source === "dsh")) {
+    if (!force && !(entry.source === "zcode" && retryZcodeScan) && !(entry.source === "opencode" && retryOpencodeScan) && !(entry.source === "kimi" && retryKimiScan) && !((entry.source === "omp" || entry.source === "dsh" || entry.source === "pi") && retryOmpScan) && !(entry.source === "codex" && retryCodexScan) && !(entry.source === "codex" && previousMeta?.codex_usage_version !== CODEX_USAGE_VERSION) && previousFiles[cacheKey]?.stat_key === statKey) {
+      if (entry.source === "zcode" || entry.source === "opencode" || entry.source === "kimi" || (entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) {
         // One db scans to many cached rows; recover them all from the previous
         // pass. An empty recovery means the sidecar lost its rows — rescan.
         const cached = previousRows.filter((row) => row?.source === entry.source);
@@ -2366,7 +2372,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
     if (!rows) {
       try {
         const scanned = await entry.scan(entry.filePath);
-        if ((entry.source === "omp" || entry.source === "dsh") && Number.isFinite(scanned?.skippedFiles)) {
+        if ((entry.source === "omp" || entry.source === "dsh" || entry.source === "pi") && Number.isFinite(scanned?.skippedFiles)) {
           skippedFiles += scanned.skippedFiles;
           if (scanned.skippedFiles > 0) incompleteOmpScan = true;
         }
@@ -2378,7 +2384,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
         if (entry.source === "zcode") incompleteZcodeScan = true;
         if (entry.source === "opencode") incompleteOpencodeScan = true;
         if (entry.source === "kimi") incompleteKimiScan = true;
-        if ((entry.source === "omp" || entry.source === "dsh")) incompleteOmpScan = true;
+        if ((entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) incompleteOmpScan = true;
         if (entry.source === "codex" && error.code === "CODEX_FORK_DEFERRED") incompleteCodexScan = true;
         if (!process.env.NODE_TEST_CONTEXT) {
           console.warn(`[session-analytics] skipped ${entry.source} session file: ${error?.message || error}`);
@@ -2386,7 +2392,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
         rows = [];
       }
     }
-    if (rows.length === 0 && !["zcode", "opencode", "kimi", "omp", "dsh"].includes(entry.source)) {
+    if (rows.length === 0 && !["zcode", "opencode", "kimi", "omp", "dsh", "pi"].includes(entry.source)) {
       const previous = previousRowsByFile.get(cacheKey);
       if (previous) { sessions.push(previous); nextFiles[cacheKey] = previousFiles[cacheKey]; }
       continue;
@@ -2398,7 +2404,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
       // so key each by the db path plus its session id; a bare session id as a
       // separate path element would be path.resolve()d against the process cwd
       // and never match across runs.
-      row._cache_key = (entry.source === "zcode" || entry.source === "opencode" || entry.source === "kimi" || (entry.source === "omp" || entry.source === "dsh")) && (row.session_id || row.session_hash)
+      row._cache_key = (entry.source === "zcode" || entry.source === "opencode" || entry.source === "kimi" || (entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) && (row.session_id || row.session_hash)
         ? `${cacheKey}#${sessionHash(entry.source, row.session_id || row.session_hash)}`
         : cacheKey;
       sessions.push(row);
@@ -2427,11 +2433,11 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
   }
   if (incompleteOmpScan) {
     await writeAtomic(incompleteOmpPath, "1\n");
-    const complete = readSidecar(sidecarPath).filter((row) => ["omp", "dsh"].includes(row.source) && row.version === SIDECAR_VERSION);
+    const complete = readSidecar(sidecarPath).filter((row) => ["omp", "dsh", "pi"].includes(row.source) && row.version === SIDECAR_VERSION);
     // OMP deduplicates fork entries across the whole inventory. Mixing a
     // partial scan with cached rows could count the same turn twice; retain
     // the complete snapshot until every transcript can be read again.
-    if (complete.length) sessions = [...sessions.filter((row) => !["omp", "dsh"].includes(row.source)), ...complete];
+    if (complete.length) sessions = [...sessions.filter((row) => !["omp", "dsh", "pi"].includes(row.source)), ...complete];
   }
   if (incompleteCodexScan) {
     await writeAtomic(incompleteCodexPath, "1\n");
@@ -2448,6 +2454,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
     const generatedAt = new Date().toISOString();
     await writeAtomic(metaPath, `${JSON.stringify({
       version: SIDECAR_VERSION,
+      codex_usage_version: CODEX_USAGE_VERSION,
       signature,
       generated_at: generatedAt,
       checked_at: generatedAt,
@@ -2744,6 +2751,7 @@ function resumeCommandFor(source, sessionId) {
   // command must still be run from the session's project_ref cwd.
   if (source === "grok") return `grok --resume ${id}`;
   if (source === "dsh") return `dsh --session ${id}`;
+  if (source === "pi") return `pi --resume ${id}`;
   if (source === "omp") return `omp --resume ${id}`;
   return null;
 }
@@ -3039,7 +3047,7 @@ function annotateThreadUsage(rows) {
 // summarizeSessions (cloud/CSV safe), this retains session_id + project_ref so
 // the UI can offer one-click resume. Callers must only expose it over the
 // local API.
-function listSessionsForBrowser(sessions, { from = "", to = "", limit = 0, timeZone, offsetMinutes } = {}) {
+function listSessionsForBrowser(sessions, { from = "", to = "", limit = 0, timeZone, offsetMinutes, includeBuckets = true, includeModelDetail = true, sessionHash: selectedHash } = {}) {
   const context = { timeZone, offsetMinutes };
   const filtered = annotateThreadUsage(mergeSessionFragments(sessions)
     // Only sessions that actually spent tokens are worth listing. This drops
@@ -3048,6 +3056,7 @@ function listSessionsForBrowser(sessions, { from = "", to = "", limit = 0, timeZ
     // the model replied. Both render as "unknown · 0 tokens · $0.00" rows with
     // no model, no cost and nothing to analyze.
     .filter((row) => finite(row.total_tokens) > 0)
+    .filter((row) => !selectedHash || row.session_hash === selectedHash)
     .filter((row) => withinDayRange(row, from, to, context))
     .map((row) => scopeSessionUsage(row, from, to, context))
     .filter((row) => !Array.isArray(row.usage_buckets) || finite(row.total_tokens) > 0));
@@ -3059,7 +3068,12 @@ function listSessionsForBrowser(sessions, { from = "", to = "", limit = 0, timeZ
     session_count: filtered.length,
     returned_count: limited.length,
     skipped_files: finite(sessions?.skippedFiles),
-    sessions: limited.map(toSessionBrowserRow),
+    sessions: limited.map(row => {
+      const value = toSessionBrowserRow(row);
+      if (!includeBuckets) delete value.usage_buckets;
+      if (!includeModelDetail) { value.model_summary = value.model_usage.map(row => ({ model: row.model, total_tokens: row.total_tokens, cost_usd: row.cost_usd })); delete value.model_usage; }
+      return value;
+    }),
     provenance: {
       source: "local-session-log",
       confidence: "observed",

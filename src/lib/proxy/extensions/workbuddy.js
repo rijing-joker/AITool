@@ -12,6 +12,7 @@ const gzipAsync = promisify(gzip);
 const { withFileLock } = require("../../fs");
 const state = require("../managed-upstream");
 const direct = require("./http");
+const freeLimits = require("./workbuddy-free-limits");
 const { events } = require("../opencode-free/server");
 const SITES = { workbuddy: "https://copilot.tencent.com", "workbuddy-ai": "https://www.workbuddy.ai" };
 function site(kind) { if (!SITES[kind]) throw new Error("Unknown WorkBuddy site"); return SITES[kind]; }
@@ -244,33 +245,38 @@ async function catalog(kind, options = {}) {
       effort: defaultEffort(row) }];
   });
 }
-function quotaOf(sum) {
-  let used = 0, total = 0, balance = 0, wallets = 0;
-  const capacity = value => { const number = Number(value); if (!Number.isFinite(number) || number < 0) throw new Error("Invalid WorkBuddy quota"); return number; };
-  for (const row of sum?.Packages || []) {
-    if (row.CycleTotalCapacity != null && row.CycleTotalCapacity !== "") {
-      total += capacity(row.CycleTotalCapacity); used += capacity(row.CycleUsedCapacity ?? 0);
-    } else if (row.CycleRemainCapacity != null && row.CycleRemainCapacity !== "") {
-      balance += capacity(row.CycleRemainCapacity); wallets++;
-    }
+function quotaOf(sum, kind = "workbuddy") {
+  const snapshot = require("../../workbuddy-limits").workbuddyQuotaSnapshot(sum, { variantId: kind === "workbuddy-ai" ? "workbuddyAi" : "workbuddy" });
+  let window = snapshot.primary_window;
+  // Older resource summaries omit package IDs. A sole unidentified row is
+  // useful as an unclassified balance; never merge it with identified rewards.
+  const legacyRows = sum?.data?.Packages || sum?.Packages;
+  if (!window && Array.isArray(legacyRows) && legacyRows.length === 1 && !legacyRows[0].PackageCode) {
+    const row = legacyRows[0], total = Number(row.CycleTotalCapacity), used = Number(row.CycleUsedCapacity);
+    if (Number.isFinite(total) && Number.isFinite(used) && total >= 0 && used >= 0) return { used, total, unit: "credits" };
   }
-  return total > 0 ? { used, total, unit: "credits", ...(wallets ? { balance } : {}) }
-    : wallets ? { balance, used: null, total: null, unit: "credits" } : null;
+  if (!window && !snapshot.extra_credits && !snapshot.wallet_balance) return null;
+  return { used: window?.used_credits ?? null, total: window?.limit_credits ?? null, unit: "credits",
+    plan: window || null, extraCredits: snapshot.extra_credits, balance: snapshot.wallet_balance,
+    expiresAt: window?.expires_at || snapshot.extra_credits?.expires_at || null,
+    expiringCredits: window?.expiring_credits || snapshot.extra_credits?.expiring_credits || null };
 }
 async function quota(kind, options = {}) {
   const account = await current(kind, options);
   const sum = await authorizedCall(kind, "/billing/meter/get-user-resource-summary", { account }, options);
-  const personal = quotaOf(sum); if (personal) return personal;
+  const freeModelWindows = await freeLimits.windows(kind, account, options);
+  const extra = freeModelWindows.length ? { freeModelWindows } : {};
+  const personal = quotaOf(sum, kind); if (personal) return { ...personal, ...extra };
   if (account.enterpriseId) {
     const value = await authorizedCall(kind, "/billing/meter/get-enterprise-user-usage", { account }, options);
     const total = Number(value.limitNum), used = Number(value.credit);
-    if (Number.isFinite(total) && total > 0 && Number.isFinite(used) && used >= 0) return { used, total, unit: "credits" };
+    if (Number.isFinite(total) && total > 0 && Number.isFinite(used) && used >= 0) return { used, total, unit: "credits", ...extra };
   }
-  return { used: null, total: null, unit: "credits" };
+  return { used: null, total: null, unit: "credits", ...extra };
 }
 async function status(kind, options = {}) {
   site(kind); const config = await state.settings(options), account = await state.read(file(kind, options));
-  return { enabled: config.enabled[kind] === true, signedIn: !!account, source: account?.source || null, models: config[kind]?.models || [], freeOnly: config[kind]?.freeOnly === true, instructionPolicy: "preserve" };
+  return { enabled: config.enabled[kind] === true, signedIn: !!account, source: account?.source || null, models: config[kind]?.models || [], freeOnly: config[kind]?.freeOnly === true, instructionPolicy: "preserve", freeModelWindows: await freeLimits.windows(kind, account, options) };
 }
 async function configure(kind, input, options = {}) {
   site(kind); if (typeof input.enabled !== "boolean") throw new Error("enabled must be boolean");
@@ -531,7 +537,7 @@ async function pipeMessagesStream(response, res, model) {
   write({ id: state.id, object: "chat.completion.chunk", created: state.created, model: state.model,
     choices: [{ index: 0, delta: {}, finish_reason: stopReason(state.stop) }], ...(usage ? { usage } : {}) });
   res.end("data: [DONE]\n\n");
-  return true;
+  return usage;
 }
 async function forward({ kind, req, res, body, signal, options, pipeline }) {
   const config = await state.settings(options);
@@ -544,17 +550,21 @@ async function forward({ kind, req, res, body, signal, options, pipeline }) {
   if (config[kind]?.freeOnly && model?.free !== true) throw new Error("WorkBuddy free price is unavailable or has changed; refresh model selection");
   body = { ...body, messages: body.messages.map(row => ({ ...row })) };
   asReasoning(body.messages);
-  if (body.reasoning_effort === undefined && body.reasoning?.effort === undefined && model?.effort) body.reasoning_effort = model.effort;
+  const outputBudget = Number(body.max_tokens ?? body.max_completion_tokens);
+  const shortOutput = Number.isFinite(outputBudget) && outputBudget > 0 && outputBudget <= 1024;
+  if (!shortOutput && body.reasoning_effort === undefined && body.reasoning?.effort === undefined && model?.effort) body.reasoning_effort = model.effort;
   // Serialize and compress once; renewal resends the same bytes.
   const chatBytes = await gzipAsync(JSON.stringify({ ...body, stream: true, stream_options: { ...body.stream_options, include_usage: true } }));
   const messagesBytes = isMessagesModel(kind, body.model) ? JSON.stringify(chatToMessages(body)) : null;
   const session = req.headers["x-magpie-session"] || req.headers["session_id"];
   const conversation = typeof session === "string" && session.length <= 128 ? session : JSON.stringify(body.messages.find(row => row.role === "user")?.content || crypto.randomUUID());
   const turn = body.messages.map((row, index) => row.role === "user" ? index : -1).filter(index => index >= 0).at(-1);
-  const refusal = (statusCode) => {
+  const refused = async (response, current) => { const reset = response.statusCode === 429 ? await freeLimits.refusal(kind, current, body.model, response, options) : (response.resume(), null); refusal(response.statusCode, reset); };
+  const observe = (current, usage) => freeLimits.update(kind, current, body.model, { usage }, options).catch(() => {});
+  const refusal = (statusCode, reset) => {
     // Refusals often echo system text. Fixed errors keep bodies out of logs.
     res.writeHead(statusCode, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: { type: statusCode === 429 ? "insufficient_quota" : "upstream_error", code: `workbuddy_http_${statusCode}`, message: "WorkBuddy refused this request; instructions were preserved. Check login, quota or choose another provider." } }));
+    res.end(JSON.stringify({ error: { type: statusCode === 429 ? "insufficient_quota" : "upstream_error", code: `workbuddy_http_${statusCode}`, message: "WorkBuddy refused this request; instructions were preserved. Check login, quota or choose another provider.", ...(reset ? { reset_at: new Date(reset).toISOString() } : {}) } }));
   };
   // Chat and Messages sign per-request headers, so the 401 renewal cannot
   // reuse authorizedCall directly: one renewal under the same account-file
@@ -575,17 +585,18 @@ async function forward({ kind, req, res, body, signal, options, pipeline }) {
     const upstream = (options.streamRequest || https.request)(site(kind) + "/v2/chat/completions", { method: "POST", signal, headers: { ...signedHeaders(current), "content-encoding": "gzip" }, agent: false }, response => {
       if (response.statusCode >= 300 && response.statusCode < 400) { response.resume(); return reject(new Error("WorkBuddy redirect refused")); }
       if (response.statusCode >= 400) {
-        response.resume();
         if (allowRenew && response.statusCode === 401 && current.source !== "desktop" && current.refresh) {
+          response.resume();
           const error = new Error(`WorkBuddy HTTP ${response.statusCode}`); error.status = response.statusCode; return reject(error);
         }
-        refusal(response.statusCode); resolve(); return;
+        void refused(response, current).then(resolve, reject); return;
       }
       if (body.stream === true) {
         res.writeHead(response.statusCode, { "content-type": response.headers["content-type"] || "text/event-stream" });
-        pipeline(response, res, { signal }).then(resolve, reject);
+        pipeline(response, freeLimits.usageTap(usage => observe(current, usage)), res, { signal }).then(resolve, reject);
       } else {
-        collectCompletion(response, body.model).then(completion => {
+        collectCompletion(response, body.model).then(async completion => {
+          await observe(current, completion.usage);
           res.writeHead(response.statusCode, { "content-type": "application/json" });
           res.end(JSON.stringify(completion)); resolve();
         }, reject);
@@ -600,23 +611,24 @@ async function forward({ kind, req, res, body, signal, options, pipeline }) {
     const upstream = (options.streamRequest || https.request)(site(kind) + "/v1/messages", { method: "POST", signal, headers: signed, agent: false }, response => {
       if (response.statusCode >= 300 && response.statusCode < 400) { response.resume(); return reject(new Error("WorkBuddy redirect refused")); }
       if (response.statusCode >= 400) {
-        response.resume();
         if (allowRenew && response.statusCode === 401 && current.source !== "desktop" && current.refresh) {
+          response.resume();
           const error = new Error(`WorkBuddy HTTP ${response.statusCode}`); error.status = response.statusCode; return reject(error);
         }
         // Only a missing route means this build/account cannot serve Messages.
         // Quota, rate-limit and upstream failures must surface instead of
         // silently spending a second full chat request.
-        if ([404, 405, 415, 501].includes(response.statusCode)) { resolve({ fallback: true }); return; }
-        refusal(response.statusCode); resolve({ fallback: false }); return;
+        if ([404, 405, 415, 501].includes(response.statusCode)) { response.resume(); resolve({ fallback: true }); return; }
+        void refused(response, current).then(() => resolve({ fallback: false }), reject); return;
       }
       const done = body.stream === true
         ? pipeMessagesStream(response, res, body.model)
-        : collectMessagesCompletion(response, body.model).then(completion => {
+        : collectMessagesCompletion(response, body.model).then(async completion => {
+            await observe(current, completion.usage);
             res.writeHead(response.statusCode, { "content-type": "application/json" });
             res.end(JSON.stringify(completion));
           });
-      done.then(() => resolve({ fallback: false }), error => {
+      done.then(async usage => { if (body.stream === true) await observe(current, usage); resolve({ fallback: false }); }, error => {
         // The Messages protocol failed before any bytes were written; chat can
         // still answer this request. Once headers are out, a retry would splice
         // two responses together, so the error propagates to the proxy layer.

@@ -126,6 +126,11 @@ async function verifiedUserIdFromJwt(authHeader: string | null): Promise<string 
 // to fix dashboard cost under-reporting (e.g. mimo-v2.5-pro → $0, gpt-5.5 → fallback gpt-5).
 // TODO: extract to a shared edge-pricing module; tracked in feedback_model_pricing_sync.
 const MODEL_PRICING: Record<string, { input: number; output: number; cache_read: number; cache_write?: number }> = {
+  "claude-opus-4-5": { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 },
+  "gpt-6-luna": { input: 0.1, output: 0.5, cache_read: 0.01, cache_write: 0.125 },
+  "gpt-5.3-codex-spark": { input: 1.75, output: 14, cache_read: 0.175 },
+  "muse-spark-1.2-contributor": { input: 0.1, output: 0.2, cache_read: 0.002 },
+  "muse-spark-1.3-contributor": { input: 0.1, output: 0.2, cache_read: 0.002 },
   "big-pickle": { input: 0, output: 0, cache_read: 0, cache_write: 0 },
   "beam-free": { input: 0, output: 0, cache_read: 0, cache_write: 0 },
   "cat-jam-free": { input: 0, output: 0, cache_read: 0, cache_write: 0 },

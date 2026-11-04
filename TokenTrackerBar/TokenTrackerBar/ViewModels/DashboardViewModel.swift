@@ -105,13 +105,18 @@ class DashboardViewModel: ObservableObject {
     /// only to Devin transitions even though `.nativeSettingsChanged` fires for
     /// every preference change.
     private var lastDevinSelection: Bool
+    private var lastWorkbuddySelection = [false, false]
+    private var lastHiddenProviders: [String] = []
+    private var hiddenLimitProviders: [String] { LimitsSettingsStore.allProviders.filter { !LimitsSettingsStore.shared.isVisible($0) }.sorted() }
 
     init() {
         let selected = LimitsSettingsStore.shared.isVisible("devin")
         lastDevinSelection = selected
+        lastHiddenProviders = hiddenLimitProviders
+        lastWorkbuddySelection = [LimitsSettingsStore.shared.isVisible("workbuddy"), LimitsSettingsStore.shared.isVisible("workbuddyAi")]
         // A cache written while Devin was enabled must not reappear once the
         // user switched it off — strip retained rows before first publish.
-        usageLimits = UsageLimitsCache.load()?.applyingDevinSelection(selected)
+        usageLimits = UsageLimitsCache.load()?.applyingDevinSelection(selected).applyingWorkbuddySelections(cn: lastWorkbuddySelection[0], ai: lastWorkbuddySelection[1]).applyingHiddenProviders(lastHiddenProviders)
         if let usageLimits, !selected {
             UsageLimitsCache.save(usageLimits, devinSelected: false)
         }
@@ -952,11 +957,14 @@ class DashboardViewModel: ObservableObject {
     /// either direction re-reads the server under the new selection.
     private func handleDevinSelectionChanged() {
         let selected = LimitsSettingsStore.shared.isVisible("devin")
-        guard selected != lastDevinSelection else { return }
+        let workbuddy = [LimitsSettingsStore.shared.isVisible("workbuddy"), LimitsSettingsStore.shared.isVisible("workbuddyAi")]
+        guard selected != lastDevinSelection || workbuddy != lastWorkbuddySelection || hiddenLimitProviders != lastHiddenProviders else { return }
+        lastHiddenProviders = hiddenLimitProviders
+        lastWorkbuddySelection = workbuddy
         lastDevinSelection = selected
         limitsPublicationAuthority.invalidateForSelectionChange()
         if let current = usageLimits {
-            let adjusted = current.applyingDevinSelection(selected)
+            let adjusted = current.applyingDevinSelection(selected).applyingWorkbuddySelections(cn: workbuddy[0], ai: workbuddy[1]).applyingHiddenProviders(hiddenLimitProviders)
             if adjusted != current {
                 usageLimits = adjusted
                 UsageLimitsCache.save(adjusted, devinSelected: selected)
@@ -976,7 +984,7 @@ class DashboardViewModel: ObservableObject {
         let issued = limitsPublicationAuthority.beginRequest()
         do {
             let selected = LimitsSettingsStore.shared.isVisible("devin")
-            let fetched = try await APIClient.shared.fetchUsageLimits(devinEnabled: selected)
+            let fetched = try await APIClient.shared.fetchUsageLimits(devinEnabled: selected, workbuddyEnabled: LimitsSettingsStore.shared.isVisible("workbuddy"), workbuddyAiEnabled: LimitsSettingsStore.shared.isVisible("workbuddyAi"), hiddenProviders: hiddenLimitProviders)
             // Only the newest request may publish. A response fetched under a
             // superseded Devin selection is dropped here — before it can reach
             // the display record, the disk cache or reset detection — and its
@@ -987,8 +995,9 @@ class DashboardViewModel: ObservableObject {
                 devinSelected: LimitsSettingsStore.shared.isVisible("devin"),
                 current: self.usageLimits
             ) else { return }
-            self.usageLimits = published
-            UsageLimitsCache.save(published, devinSelected: LimitsSettingsStore.shared.isVisible("devin"))
+            let sanitized = published.applyingWorkbuddySelections(cn: LimitsSettingsStore.shared.isVisible("workbuddy"), ai: LimitsSettingsStore.shared.isVisible("workbuddyAi")).applyingHiddenProviders(hiddenLimitProviders)
+            self.usageLimits = sanitized
+            UsageLimitsCache.save(sanitized, devinSelected: LimitsSettingsStore.shared.isVisible("devin"))
             self.detectLimitResets(in: self.usageLimits)
         } catch {
             // Non-fatal: usage limits are best-effort, don't replace the last good record.

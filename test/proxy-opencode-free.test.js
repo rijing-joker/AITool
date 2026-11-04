@@ -248,3 +248,25 @@ test('dashboard control endpoints require local mutation auth and status never e
   assert.equal((await fetch(url, { method: 'POST', headers: { 'x-test-local': 'yes' }, body: '{"enabled":false}' })).status, 200);
   assert.equal(writes, 1);
 });
+
+test('refused tool aliases round-trip through chat and Responses JSON/SSE with current client headers', async t => {
+  for (const model of models) for (const stream of [false, true]) {
+    const { send } = await adapter(t, async (_url, init) => {
+      assert.equal(init.headers['user-agent'], 'opencode/latest/2.2.5/cli');
+      assert.match(init.headers.traceparent, /^00-[a-f0-9]{32}-[a-f0-9]{16}-01$/);
+      assert.match(init.headers['x-opencode-project'], /^[a-f0-9]{40}$/);
+      const payload = JSON.parse(init.body);
+      const name = model.protocol === 'responses' ? payload.tools[0].name : payload.tools[0].function.name;
+      assert.equal(name, 'findings_report');
+      if (model.protocol === 'chat') return sse(chatEvents({ tool_calls: [{ index: 0, id: 'call-fixture', type: 'function', function: { name, arguments: '{}' } }] }, 'tool_calls'));
+      return sse([
+        {type:'response.output_item.added',output_index:0,item:{id:'fc',type:'function_call',call_id:'call-fixture',name,arguments:''}},
+        {type:'response.function_call_arguments.delta',item_id:'fc',output_index:0,delta:'{}'},
+        {type:'response.completed',response:{status:'completed',output:[{type:'function_call',call_id:'call-fixture',name,arguments:'{}'}],usage:{input_tokens:5,output_tokens:1,total_tokens:6}}}
+      ]);
+    });
+    const response = await send({...input,model:model.id,stream,tools:[{type:'function',function:{name:'ReportFindings',parameters:{type:'object'}}},{type:'function',function:{name:'ScheduleWakeup',parameters:{type:'object'}}}],tool_choice:{type:'function',function:{name:'ReportFindings'}}});
+    assert.equal(response.status,200,await response.clone().text());
+    const text=await response.text();assert.match(text, /ReportFindings/);assert.doesNotMatch(text,/findings_report/);
+  }
+});

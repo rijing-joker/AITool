@@ -13,6 +13,8 @@ const DEFAULT_REPOS = [
 ];
 
 const TARGETS = {
+  kimi: { id: "kimi", label: "Kimi Code", dir: () => path.join(require("./provider-switch/paths").kimiHome(), "skills") },
+  pi: { id: "pi", label: "Pi", dir: () => path.join(process.env.PI_CODING_AGENT_DIR?.trim() || path.join(os.homedir(), ".pi", "agent"), "skills") },
   dsh: { id: "dsh", label: "DeepSeek Harness", dir: () => path.join(process.env.DSH_HOME?.trim() || path.join(os.homedir(), ".dsh"), "skills") },
   omp: { id: "omp", label: "oh-my-pi", dir: () => path.join(require("./provider-switch/omp").agentDir(process.env), "skills") },
   claude: { id: "claude", label: "Claude", dir: () => path.join(os.homedir(), ".claude", "skills") },
@@ -479,7 +481,7 @@ function hashDirectory(dir) {
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (HASH_IGNORE.has(entry.name)) continue;
+      if (HASH_IGNORE.has(entry.name) || (entry.isDirectory() && require("./skill-dependencies").RUNTIME.has(entry.name))) continue;
       const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         walk(rel);
@@ -615,7 +617,7 @@ function sourceSignatureFromTree(tree, sourceDir) {
       (entry) =>
         entry?.type === "blob" &&
         entry.sha &&
-        (entry.path === sourceDir || String(entry.path || "").startsWith(prefix)),
+        (sourceDir === "." || entry.path === sourceDir || String(entry.path || "").startsWith(prefix)),
     )
     .map((entry) => `${entry.path}:${entry.sha}`)
     .sort();
@@ -860,6 +862,21 @@ function classifyTargetSkill(directory, targetId) {
   return state;
 }
 
+function runtimeDependencies(directory) {
+  const result = []; let visited = 0;
+  const walk = (dir, relative = "") => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (++visited > 10000) return;
+      if (!entry.isDirectory() || HASH_IGNORE.has(entry.name)) continue;
+      const key = relative ? `${relative}/${entry.name}` : entry.name;
+      if (require("./skill-dependencies").RUNTIME.has(entry.name)) result.push(key);
+      else walk(path.join(dir, entry.name), key);
+    }
+  };
+  try { walk(directory); } catch { /* unavailable sources retain inventory */ }
+  return result;
+}
+
 function listInstalledSkills() {
   purgeExpiredTrash();
   const registry = readRegistry();
@@ -876,7 +893,7 @@ function listInstalledSkills() {
         targetStates[id] = state;
         if (state === "synced") targets.push(id);
       }
-      return { ...skill, managed: true, targets, targetStates, shared: require("./shared-skills").sharedInfo(skill.directory) };
+      return { ...skill, managed: true, targets, targetStates, runtimeDependencies: runtimeDependencies(managedSkillPath(skill.directory)), shared: require("./shared-skills").sharedInfo(skill.directory) };
     });
 
   const managedDirs = new Set(managed.map((skill) => skill.directory.toLowerCase()));
@@ -917,7 +934,11 @@ function listInstalledSkills() {
     }
   }
 
-  return [...managed, ...[...unmanaged.values()].map(skill => ({ ...skill, shared: require("./shared-skills").sharedInfo(skill.directory) })), ...listInventorySkills()].sort((a, b) => {
+  return [...managed, ...[...unmanaged.values()].map(skill => {
+    const shared = require("./shared-skills").sharedInfo(skill.directory);
+    const origin = shared ? require("./external-skill-origin").externalOrigin(skill.directory, fs.realpathSync(shared.path)) : null;
+    return { ...skill, shared, ...(origin ? { origin: `https://github.com/${origin.repoOwner}/${origin.repoName}`, originVerified: true } : {}) };
+  }), ...listInventorySkills()].sort((a, b) => {
     const byName = a.name.localeCompare(b.name);
     if (byName !== 0) return byName;
     return String(a.id || a.key || "").localeCompare(String(b.id || b.key || ""));
@@ -941,12 +962,16 @@ async function installSkill(
     repoBranch: String(skillInput?.repoBranch || "main") || "main",
   };
   if (!skill.repoOwner || !skill.repoName) throw new Error("Missing GitHub repository information");
-  const sourceDir = sanitizeRelativePath(skill.directory);
+  const sourceDir = skill.directory === "." && expectExistingId ? "." : sanitizeRelativePath(skill.directory);
   // GitHub-sourced skills keep the historical flat install name even when
   // sourceDirectory is nested; local nested-skill support uses importLocalSkill().
-  const installName = installNameFromDirectory(sourceDir);
+  const previous = expectExistingId ? readRegistry().skills.find(row => row.id === expectExistingId) : null;
+  const installName = previous?.externalOrigin || previous?.sharedHandover ? sanitizeLocalSkillPath(previous.directory) : installNameFromDirectory(sourceDir);
   if (!sourceDir || !installName) throw new Error("Invalid skill directory");
 
+  const existingDirectory = managedSkillPath(installName);
+  if (expectExistingId) { const current = readRegistry().skills.find(row => row.id === expectExistingId); if (current) require("./external-skill-origin").verifyOrigin(current, existingDirectory); }
+  const sourceBefore = expectExistingId && fs.existsSync(existingDirectory) ? require("./skill-dependencies").inspect(existingDirectory) : null;
   const registry = readRegistry();
   const existingConflict = registry.skills.find(
     (entry) =>
@@ -967,7 +992,7 @@ async function installSkill(
     branch: skill.repoBranch,
   });
   const files = tree.filter(
-    (entry) => entry?.type === "blob" && (entry.path === sourceDir || String(entry.path || "").startsWith(`${sourceDir}/`)),
+    (entry) => entry?.type === "blob" && (sourceDir === "." || entry.path === sourceDir || String(entry.path || "").startsWith(`${sourceDir}/`)),
   );
   if (!files.some((entry) => /(^|\/)SKILL\.md$/i.test(entry.path))) throw new Error("SKILL.md not found in selected directory");
 
@@ -978,7 +1003,7 @@ async function installSkill(
   const temp = fs.mkdtempSync(path.join(tempRoot, `${installName}-`));
   try {
     for (const entry of files) {
-      const relative = entry.path === sourceDir ? path.basename(entry.path) : entry.path.slice(sourceDir.length + 1);
+      const relative = sourceDir === "." ? entry.path : entry.path === sourceDir ? path.basename(entry.path) : entry.path.slice(sourceDir.length + 1);
       const safeRelative = sanitizeRelativePath(relative);
       if (!safeRelative) continue;
       const out = path.join(temp, safeRelative);
@@ -993,12 +1018,26 @@ async function installSkill(
     if (expectExistingId) {
       const current = readRegistry().skills.find((entry) => !entry.trashedAt && entry.id === expectExistingId);
       if (!current) throw new Error("Skill is no longer installed");
+      require("./external-skill-origin").verifyOrigin(current, dest);
       // Another page or API caller may have changed target intent during a download.
       selectedTargets = (current.targets || []).filter((id) => TARGETS[id]);
     }
-    removePath(dest);
-    ensureDir(path.dirname(dest));
-    fs.renameSync(temp, dest);
+    const dependencies = require("./skill-dependencies");
+    let moved = [], previousCopy = null;
+    if (expectExistingId && sourceBefore) moved = dependencies.preserve(dest, temp, sourceBefore);
+    try {
+      ensureDir(path.dirname(dest));
+      if (fs.existsSync(dest)) {
+        const recoveryRoot = path.join(dataDir(), "update-recovery"); ensureDir(recoveryRoot);
+        previousCopy = path.join(recoveryRoot, `${installName}-${require("node:crypto").randomUUID()}`);
+        fs.renameSync(dest, previousCopy);
+      }
+      fs.renameSync(temp, dest);
+    } catch (error) {
+      if (previousCopy && !fs.existsSync(dest)) fs.renameSync(previousCopy, dest);
+      if (moved.length) dependencies.restore(dest, temp, moved);
+      throw error;
+    }
   } catch (error) {
     removePath(temp);
     throw error;
@@ -1007,20 +1046,23 @@ async function installSkill(
   const skillMarker = findSkillMarker(dest);
   const skillMd = skillMarker ? fs.readFileSync(skillMarker, "utf8") : "";
   const metadata = readSkillMetadata(skillMd, skill.name || installName);
+  const priorManaged = expectExistingId ? readRegistry().skills.find(row => row.id === expectExistingId) : null;
   const installed = {
-    id: `${skill.repoOwner}/${skill.repoName}:${sourceDir}`,
-    key: `${skill.repoOwner}/${skill.repoName}:${sourceDir}`,
+    ...(priorManaged?.sharedHandover ? { sharedHandover: priorManaged.sharedHandover } : {}),
+    id: priorManaged?.id || `${skill.repoOwner}/${skill.repoName}:${sourceDir}`,
+    key: priorManaged?.key || `${skill.repoOwner}/${skill.repoName}:${sourceDir}`,
     name: metadata.name,
     description: metadata.description || skill.description,
     directory: installName,
     sourceDirectory: sourceDir,
-    readmeUrl: githubDocUrl(skill.repoOwner, skill.repoName, branch, `${sourceDir}/SKILL.md`),
+    readmeUrl: githubDocUrl(skill.repoOwner, skill.repoName, branch, sourceDir === "." ? "SKILL.md" : `${sourceDir}/SKILL.md`),
     repoOwner: skill.repoOwner,
     repoName: skill.repoName,
     repoBranch: branch,
     installedAt: Date.now(),
     // Fingerprints power idempotent reinstall + the "update available" badge.
     contentHash: hashDirectory(dest),
+    sourceFingerprint: require("./skill-dependencies").inspect(dest),
     sourceSignature: sourceSignatureFromTree(tree, sourceDir),
     targets: selectedTargets,
   };
@@ -1165,6 +1207,7 @@ function importLocalSkill(directory, targetIds = []) {
 
   const source = findLocalSkillSource(sourceDir);
   if (!source) throw new Error("Local skill not found");
+  const origin = require("./external-skill-origin").externalOrigin(sourceDir, fs.realpathSync(source.path));
 
   const dest = managedSkillPath(sourceDir);
   copyDir(source.path, dest);
@@ -1186,6 +1229,7 @@ function importLocalSkill(directory, targetIds = []) {
     installedAt: Date.now(),
     contentHash: hashDirectory(dest),
     targets: selectedTargets,
+    ...(origin || {}),
   };
 
   registry.skills.push(skill);

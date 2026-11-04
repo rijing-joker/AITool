@@ -658,7 +658,9 @@ describe("ZCode login-scoped extras", () => {
   });
 
   it("withholds login-scoped extras for a config key no account credential vouches for", async () => {
-    await withZcode314LoginHome(loginCredentials(), async (home, v2) => {
+    await withZcode314LoginHome(loginCredentials({
+      [accountKeyName("bigmodel", LOGIN_ID)]: "current-account-key",
+    }), async (home, v2) => {
       fs.writeFileSync(path.join(v2, "config.json"), JSON.stringify({
         provider: { "builtin:bigmodel-coding-plan": { enabled: true, options: { apiKey: "orphan-config-key" } } },
       }));

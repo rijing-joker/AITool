@@ -287,11 +287,20 @@ async function resolveBinaryPath(binary, { commandRunner, home, platform = proce
   } catch (_error) {
     resolved = null;
   }
-  if (resolved) return resolved;
+  const resolveShim = async candidate => {
+    if (!candidate || platform === "win32" || path.basename(path.dirname(candidate)) !== "shims") return candidate;
+    let real; try { real = fs.realpathSync(candidate); } catch { return candidate; }
+    if (path.basename(real) !== "mise") return candidate;
+    const result = await runCommand(commandRunner, real, ["which", binary], { cwd: home || os.homedir(), signal, timeout: 5000, maxBuffer: 8192, killProcessGroup: true });
+    const target = String(result.stdout || "").split(/\r?\n/).map(line => line.trim()).find(line => path.isAbsolute(line));
+    if (result.status === 0 && target) try { if (fs.statSync(target).isFile() && fs.realpathSync(target) !== real) return target; } catch {}
+    return candidate;
+  };
+  if (resolved) return resolveShim(resolved);
   const searchDirs = Array.isArray(globalBinDirs)
     ? globalBinDirs
     : commonGlobalBinDirectories({ home, platform });
-  return statBinaryInDirs(binary, searchDirs, platform);
+  return resolveShim(statBinaryInDirs(binary, searchDirs, platform));
 }
 
 // Resolving an npm CLI's absolute path does not resolve its /usr/bin/env node

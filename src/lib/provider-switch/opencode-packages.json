@@ -1,0 +1,10 @@
+{
+  "@ai-sdk/openai": "https://api.openai.com/v1",
+  "@opencode/ai/providers/openai": "https://api.openai.com/v1",
+  "@opencode/ai/providers/openai/chat": "https://api.openai.com/v1",
+  "@opencode/ai/providers/openai/responses": "https://api.openai.com/v1",
+  "@ai-sdk/anthropic": "https://api.anthropic.com",
+  "@opencode/ai/providers/anthropic": "https://api.anthropic.com",
+  "@ai-sdk/google": "https://generativelanguage.googleapis.com",
+  "@opencode/ai/providers/google": "https://generativelanguage.googleapis.com"
+}

@@ -149,7 +149,7 @@ function createManager({
   // Account flows rewrite the whole config.toml document; holding the same
   // lock as the provider-switch layer's switch/save/delete (api.js) keeps an
   // interleaved card write from being last-writer-wins over a login commit.
-  const projectionLock = (action) => withFileLock(path.join(paths.providerSwitchRoot(), "kimi.projection"), action);
+  const projectionLock = (action) => withFileLock(path.join(root, "kimi.projection"), action);
   let pending = Promise.resolve();
   let identification = null;
   let flow = null;
@@ -945,7 +945,13 @@ function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-let manager;
+const managers = new Map();
+function manager() {
+  const root = paths.providerSwitchRoot(), home = kimi.homeOf();
+  const key = JSON.stringify([root, home]);
+  if (!managers.has(key)) managers.set(key, createManager({ root, home }));
+  return managers.get(key);
+}
 module.exports = {
   REGIONS,
   CLIENT_ID,
@@ -953,5 +959,5 @@ module.exports = {
   credentialPathFor,
   officialRegionOf,
   createManager,
-  manager: () => manager ||= createManager(),
+  manager,
 };

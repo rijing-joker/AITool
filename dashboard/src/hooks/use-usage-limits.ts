@@ -6,9 +6,11 @@ import { LIMIT_ALERTS_PREF_KEY } from "./use-limit-alert-prefs";
 import { sendPredictiveLimitAlerts } from "../lib/limit-alerts.js";
 import { useLatestRequestGuard } from "./use-latest-request-guard";
 import {
+  hiddenLimitsProviders,
   isDevinProviderSelected,
   isLimitsPrefsStorageKey,
   isWorkbuddyProviderSelected,
+  isWorkbuddyAiProviderSelected,
   LIMITS_PREFS_CHANGED_EVENT,
 } from "./use-limits-display-prefs.js";
 
@@ -21,10 +23,11 @@ function withoutUnselectedOptIns(
   value: UsageLimitsData | null,
   devinSelected: boolean,
   workbuddySelected: boolean,
+  aiSelected = isWorkbuddyAiProviderSelected(),
 ): UsageLimitsData | null {
   if (!value) return value;
   let next = value;
-  const disabledShape = (key: "devin" | "workbuddy") => {
+  const disabledShape = (key: Exclude<keyof UsageLimitsData, "fetched_at">) => {
     const row = next[key];
     // Preserve identity only for the exact empty sentinel, never a disabled
     // payload that still carries quota windows or provider metadata.
@@ -33,6 +36,8 @@ function withoutUnselectedOptIns(
   };
   if (!devinSelected) disabledShape("devin");
   if (!workbuddySelected) disabledShape("workbuddy");
+  if (!aiSelected) disabledShape("workbuddyAi");
+  for (const id of hiddenLimitsProviders()) disabledShape(id as Exclude<keyof UsageLimitsData, "fetched_at">);
   return next;
 }
 
@@ -135,6 +140,7 @@ interface UsageLimitsData {
     stale?: boolean;
     cached_at?: string | null;
   };
+  workbuddyAi?: UsageLimitsData["workbuddy"];
   workbuddy: {
     configured: boolean;
     error?: string | null;
@@ -162,8 +168,10 @@ export function useUsageLimits(options?: UseUsageLimitsOptions) {
   // The saved provider selection — the opt-in fact forwarded on every request.
   // Kept in state so a toggle invalidates in-flight work via the
   // latest-request guard below and re-renders with the new selection.
+  const [hiddenSelection, setHiddenSelection] = useState(() => hiddenLimitsProviders().join(","));
   const [devinSelected, setDevinSelected] = useState(isDevinProviderSelected);
   const [workbuddySelected, setWorkbuddySelected] = useState(isWorkbuddyProviderSelected);
+  const [aiSelected, setAiSelected] = useState(isWorkbuddyAiProviderSelected);
   const [data, setData] = useState<UsageLimitsData | null>(() => (
     hasInitialState
       ? withoutUnselectedOptIns(
@@ -186,7 +194,7 @@ export function useUsageLimits(options?: UseUsageLimitsOptions) {
   // The selection is a guard dependency: flipping the Devin switch
   // invalidates every request issued under the previous selection, so a late
   // response fetched while it was enabled can never republish Devin rows.
-  const beginRequest = useLatestRequestGuard([devinSelected, workbuddySelected, localEnabled]);
+  const beginRequest = useLatestRequestGuard([devinSelected, workbuddySelected, aiSelected, hiddenSelection, localEnabled]);
 
   // Re-read the saved selection when limits preferences change. Same-window
   // toggles and native-mirror writes arrive via LIMITS_PREFS_CHANGED_EVENT;
@@ -194,8 +202,10 @@ export function useUsageLimits(options?: UseUsageLimitsOptions) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const syncSelection = () => {
+      setHiddenSelection(hiddenLimitsProviders().join(","));
       setDevinSelected(isDevinProviderSelected());
       setWorkbuddySelected(isWorkbuddyProviderSelected());
+      setAiSelected(isWorkbuddyAiProviderSelected());
     };
     const onStorage = (event: StorageEvent) => {
       if (isLimitsPrefsStorageKey(event.key)) syncSelection();
@@ -245,6 +255,7 @@ export function useUsageLimits(options?: UseUsageLimitsOptions) {
         refresh: true,
         devinEnabled: isDevinProviderSelected(),
         workbuddyEnabled: isWorkbuddyProviderSelected(),
+        workbuddyAiEnabled: isWorkbuddyAiProviderSelected(),
       });
       if (!isCurrent()) return null;
       const nextData = res && typeof res === "object" ? res as UsageLimitsData : null;
@@ -276,6 +287,7 @@ export function useUsageLimits(options?: UseUsageLimitsOptions) {
       const res = await getUsageLimits({
         devinEnabled: isDevinProviderSelected(),
         workbuddyEnabled: isWorkbuddyProviderSelected(),
+        workbuddyAiEnabled: isWorkbuddyAiProviderSelected(),
       });
       if (!isCurrent()) return;
       const nextData = res && typeof res === "object" ? res as UsageLimitsData : null;
@@ -324,17 +336,17 @@ export function useUsageLimits(options?: UseUsageLimitsOptions) {
   // A selection change invalidates in-flight work via the guard dependency,
   // drops retained opt-in rows immediately when a provider was turned off,
   // and re-reads the server cache under the new selection.
-  const previousSelection = useRef({ devin: devinSelected, workbuddy: workbuddySelected });
+  const previousSelection = useRef({ hiddenSelection, devin: devinSelected, workbuddy: workbuddySelected, ai: aiSelected });
   useEffect(() => {
     const previous = previousSelection.current;
-    if (previous.devin === devinSelected && previous.workbuddy === workbuddySelected) return;
-    previousSelection.current = { devin: devinSelected, workbuddy: workbuddySelected };
+    if (previous.devin === devinSelected && previous.workbuddy === workbuddySelected && previous.ai === aiSelected && previous.hiddenSelection === hiddenSelection) return;
+    previousSelection.current = { hiddenSelection, devin: devinSelected, workbuddy: workbuddySelected, ai: aiSelected };
     if (!localEnabled) return;
-    if (!devinSelected || !workbuddySelected) {
-      setData((current) => withoutUnselectedOptIns(current, devinSelected, workbuddySelected));
+    if (hiddenSelection || !devinSelected || !workbuddySelected || !aiSelected) {
+      setData((current) => withoutUnselectedOptIns(current, devinSelected, workbuddySelected, aiSelected));
     }
     void refreshFromServerCache();
-  }, [devinSelected, workbuddySelected, localEnabled, refreshFromServerCache]);
+  }, [devinSelected, workbuddySelected, aiSelected, hiddenSelection, localEnabled, refreshFromServerCache]);
 
   useEffect(() => {
     if (!localEnabled) {
@@ -353,6 +365,7 @@ export function useUsageLimits(options?: UseUsageLimitsOptions) {
         const res = await getUsageLimits({
           devinEnabled: isDevinProviderSelected(),
           workbuddyEnabled: isWorkbuddyProviderSelected(),
+        workbuddyAiEnabled: isWorkbuddyAiProviderSelected(),
         });
         if (!isCurrent()) return;
         const nextData = res && typeof res === "object" ? res as UsageLimitsData : null;

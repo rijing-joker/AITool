@@ -37,6 +37,7 @@ const metadataCache = new Map();
 const titleIndexCache = new Map();
 const transcriptCache = new TranscriptCache();
 const codexLineageCache = new Map();
+const pendingSessionLists = new Map();
 
 async function codexTranscriptFiles(resolved, realPath, roots) {
   const candidates = [];
@@ -86,9 +87,9 @@ async function transcriptRevision(app, files) {
 }
 
 async function cachedMetadata(filePath, app) {
-  const stat = await fsp.stat(filePath).catch(() => null);
+  const stat = await fsp.stat(filePath, { bigint: true }).catch(() => null);
   if (!stat) return null;
-  const signature = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+  const signature = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
   const cached = metadataCache.get(filePath);
   if (cached?.signature === signature) return cached.value ? { ...cached.value } : null;
   const value = app === "claude" ? await claudeParseSession(filePath) : await codexParseSession(filePath);
@@ -980,7 +981,7 @@ async function codexReadMessages(filePaths, { resolveForkReplay } = {}) {
     const { parseCodexRolloutFile } = require("./codex-rollout-parser");
     try {
       await parseCodexRolloutFile(paths, {
-        collectBreakdowns: false, resolveForkReplay, allowUndatedUsage: true,
+        collectBreakdowns: false, resolveForkReplay, allowUndatedUsage: true, ledgerUsage: true, seenTokenEvents: new Set(),
         onUsage(event) {
           if (!event.delta) return;
           const delta = event.delta;
@@ -1284,6 +1285,21 @@ async function listSessions({ app, home, env = process.env } = {}) {
       file => resolveSessionPath(path.resolve(file), roots, { directory: true })));
   }
 
+  // Share only in-flight scans, scoped to the app and its home. Completed
+  // lists are not cached: the next read must see file edits/removals and
+  // revalidate roots, including a symlink swapped since the previous scan.
+  const key = JSON.stringify([app, resolvedHome]);
+  let pending = pendingSessionLists.get(key);
+  if (!pending) {
+    pending = listNativeSessions(app, resolvedHome).finally(() => {
+      if (pendingSessionLists.get(key) === pending) pendingSessionLists.delete(key);
+    });
+    pendingSessionLists.set(key, pending);
+  }
+  return structuredClone(await pending);
+}
+
+async function listNativeSessions(app, resolvedHome) {
   if (app === "gemini") {
     const sessions = [];
     for (const { filePath, projectRoot } of await geminiSessionFiles(resolvedHome)) {
@@ -1294,15 +1310,11 @@ async function listSessions({ app, home, env = process.env } = {}) {
   }
 
   const files = [];
-  for (const root of rootsForApp(app, resolvedHome)) {
+  const roots = rootsForApp(app, resolvedHome);
+  for (const root of roots) {
     await collectJsonlFiles(root, files, { compressed: app === "codex" });
   }
-  const sessions = [];
-  for (const filePath of codexFiles.dedupeSiblings(files)) {
-    try { await resolveSessionPath(filePath, rootsForApp(app, resolvedHome)); } catch { continue; }
-    const meta = await cachedMetadata(filePath, app);
-    if (meta) sessions.push(meta);
-  }
+  const sessions = await readSessionMetadata(codexFiles.dedupeSiblings(files), app, roots);
   if (app !== "codex") return sortByRecency(sessions);
   const grouped = new Map();
   for (const row of sessions.sort((a, b) => path.basename(a.sourcePath).localeCompare(path.basename(b.sourcePath)))) {
@@ -1320,6 +1332,22 @@ async function listSessions({ app, home, env = process.env } = {}) {
     if (titles.has(row.sessionId)) row.title = titles.get(row.sessionId);
   }
   return sortByRecency([...grouped.values()]);
+}
+
+async function readSessionMetadata(files, app, roots) {
+  const rows = new Array(files.length);
+  let next = 0;
+  // Bound simultaneous metadata/decompression reads, while retaining file
+  // order for paginated Codex threads and root-checking every selected file.
+  await Promise.all(Array.from({ length: Math.min(4, files.length) }, async () => {
+    while (next < files.length) {
+      const index = next++;
+      const filePath = files[index];
+      try { await resolveSessionPath(filePath, roots); } catch { continue; }
+      rows[index] = await cachedMetadata(filePath, app);
+    }
+  }));
+  return rows.filter(Boolean);
 }
 
 function sortByRecency(sessions) {
@@ -1445,12 +1473,36 @@ function listSessionApps({ home, env = process.env } = {}) {
   }));
 }
 
+async function readSessionActivity({ app, sourcePath, home, env = process.env }) {
+  const resolvedHome = resolveHome({ home, env });
+  if (!resolvedHome || !SESSION_APPS.includes(app) || typeof sourcePath !== "string") throw new Error("Invalid activity source");
+  const file = await resolveSessionPath(path.resolve(sourcePath), rootsForApp(app, resolvedHome, env));
+  if (!/\.(?:jsonl|json)$/i.test(file)) throw new Error("Activity source has no bounded text view");
+  const handle = await fsp.open(file, "r");
+  try {
+    const before = await handle.stat();
+    if (!before.isFile()) throw new Error("Invalid activity source");
+    const length = Math.min(before.size, 65536), start = before.size - length, bytes = Buffer.alloc(length);
+    await handle.read(bytes, 0, length, start);
+    const after = await handle.stat();
+    if (before.ino !== after.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new Error("Activity source changed while reading");
+    await resolveSessionPath(file, rootsForApp(app, resolvedHome, env));
+    const current = await fsp.stat(file);
+    if (current.ino !== before.ino || current.dev !== before.dev || current.size !== before.size || current.mtimeMs !== before.mtimeMs) throw new Error("Activity source changed while reading");
+    let text = bytes.toString("utf8"), rows;
+    if (/\.jsonl$/i.test(file)) { if (start) text = text.slice(text.indexOf("\n") + 1); rows = text.split("\n").map(parseJsonLine).filter(Boolean); }
+    else { if (start) throw new Error("Activity JSON exceeds the scan bound"); const data = JSON.parse(text); rows = data.messages || data.history || (Array.isArray(data) ? data : [data]); }
+    return { rows: rows.slice(-256), lastSeenAt: before.mtime.toISOString() };
+  } finally { await handle.close(); }
+}
+
 module.exports = {
   SESSION_APPS,
   listSessionApps,
   listSessions,
   readSession,
   readSessionContent,
+  readSessionActivity,
   // exposed for tests
   extractText,
   parseTimestampToMs,

@@ -75,6 +75,7 @@ function createController(runtime) {
     const shared = sharedInfo(name); if (!shared) throw new Error("Shared skill is missing");
     privateParents(root()); privateParents(ssotDir()); privateParents(receiptRoot());
     const source = fs.realpathSync(shared.path), expected = treeHash(source);
+    const origin = require("./external-skill-origin").externalOrigin(name, source);
     const registry = readRegistry(), existing = registry.skills.find(row => row.directory.toLowerCase() === name.toLowerCase());
     const destination = path.join(ssotDir(), name);
     if (stat(destination) && treeHash(fs.realpathSync(destination)) !== expected) throw new Error("Shared and managed skills have different contents; both were kept");
@@ -117,7 +118,7 @@ function createController(runtime) {
       // Never carry a pre-download registry snapshot into this checkpoint.
       if (!equal(row || null, existing || null)) throw new Error("Skill registry changed during handover");
       const details = metadata(fs.readFileSync(path.join(destination, "SKILL.md"), "utf8"), name);
-      const value = { ...row, id: row?.id || `local:${name}`, key: row?.key || `local:${name}`, directory: name, name: details.name, description: details.description, targets: [...selected], installedAt: row?.installedAt || Date.now(), sharedHandover: recovery };
+      const value = { ...row, id: row?.id || `local:${name}`, key: row?.key || `local:${name}`, directory: name, name: details.name, description: details.description, targets: [...selected], installedAt: row?.installedAt || Date.now(), sharedHandover: recovery, ...(origin ? { ...origin, sourceSignature: `external:${expected}`, sourceFingerprint: require("./skill-dependencies").inspect(destination) } : {}) };
       manifest.desiredSkill = value; write(manifestFile, manifest);
       fresh.skills = [...fresh.skills.filter(item => item.id !== value.id), value]; saveRegistry(fresh);
       manifest.status = "complete"; write(manifestFile, manifest);
@@ -227,4 +228,4 @@ function createController(runtime) {
   };
   return { handOver, handBack, recover, listRecovery, ownsTarget };
 }
-module.exports = { createController, sharedInfo, treeHash };
+module.exports = { createController, sharedInfo, treeHash, sourceFingerprint: directory => require("./skill-dependencies").inspect(directory) };

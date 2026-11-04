@@ -36,7 +36,7 @@ final class LimitsSettingsStore: ObservableObject {
     static let shared = LimitsSettingsStore(userDefaults: .standard)
 
     /// All known provider identifiers, in default display order.
-    static let allProviders: [String] = ["claude", "codex", "cursor", "gemini", "kimi", "kiro", "grok", "copilot", "antigravity", "zcode", "opencodeGo", "commandCode", "qoder", "qoderCn", "codingPlan", "agentPlan", "devin"]
+    static let allProviders: [String] = ["claude", "codex", "cursor", "gemini", "kimi", "kiro", "grok", "copilot", "antigravity", "zcode", "opencodeGo", "commandCode", "qoder", "qoderCn", "codingPlan", "agentPlan", "devin", "workbuddy", "workbuddyAi"]
 
     static let displayNames: [String: String] = [
         "claude": "Claude",
@@ -56,12 +56,14 @@ final class LimitsSettingsStore: ObservableObject {
         "codingPlan": "Ark Coding Plan",
         "agentPlan": "Ark Agent Plan",
         "devin": "Devin",
+        "workbuddy": "WorkBuddy",
+        "workbuddyAi": "WorkBuddy AI",
     ]
 
     /// Providers whose visibility switch is also the consent to fetch them.
     /// They default OFF: only an explicit stored `true` may enable the
     /// credential-reading quota request.
-    static let optInProviders: Set<String> = ["devin"]
+    static let optInProviders: Set<String> = ["devin", "workbuddy", "workbuddyAi"]
 
     static let iconNames: [String: String] = [
         "claude": "ClaudeLogo",
@@ -357,13 +359,13 @@ final class LimitsSettingsStore: ObservableObject {
 
     private static func normalizeProviderVisibility(_ raw: [String: Any]?) -> [String: Bool] {
         Dictionary(uniqueKeysWithValues: allProviders.map { id in
-            (id, rawBool(raw?[id]) ?? defaultVisibility(forProvider: id))
+            (id, rawBool(raw?[id]) ?? (id == "workbuddyAi" ? rawBool(raw?["workbuddy"]) : nil) ?? defaultVisibility(forProvider: id))
         })
     }
 
     private static func normalizeProviderVisibility(_ raw: [String: Bool]) -> [String: Bool] {
         Dictionary(uniqueKeysWithValues: allProviders.map { id in
-            (id, raw[id] ?? defaultVisibility(forProvider: id))
+            (id, raw[id] ?? (id == "workbuddyAi" ? raw["workbuddy"] : nil) ?? defaultVisibility(forProvider: id))
         })
     }
 

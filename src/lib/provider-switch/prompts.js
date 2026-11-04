@@ -46,7 +46,8 @@ const MCODE_CONTENT_LIMIT_BYTES = 32 * 1024;
 
 const PROMPT_APPS = ["claude", "codex", "gemini", "agy", "grokbuild", "opencode", "openclaw", "hermes", "pi", "mcode", "kimi", "omp", "dsh"];
 
-function promptFilePath(app) {
+function promptFilePath(app) { const file = defaultpromptFilePath(app); return file ? paths.remapFile(app, file) : file; }
+function defaultpromptFilePath(app) {
   const home = os.homedir();
   switch (app) {
     case "claude":

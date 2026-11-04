@@ -24,7 +24,7 @@ function serialize(text, config) {
   if (!require("node:util").isDeepStrictEqual(YAML.parse(result, { logLevel: "silent" }), [...before, row])) throw new Error("Use block-style YAML for this DSH profile");
   return result;
 }
-function stage(profileText, credentialsText, config, previous) {
+function stage(profileText, credentialsText, config, previous, { deferCredentialCleanup = false } = {}) {
   const next = structuredClone(config);
   const credentials = credentialDocument(credentialsText);
   const native = parse(profileText);
@@ -41,11 +41,14 @@ function stage(profileText, credentialsText, config, previous) {
     if (credentials.refs[ref] && credentials.refs[ref] !== key && credentials.refs[ref] !== previousKey) throw new Error("DSH credential reference changed outside AiTool; it was kept");
     credentials.refs[ref] = key; provider.apiKeyEnv = ref;
   }
+  if (!deferCredentialCleanup) removeUnusedPreviousRef(credentials, Object.values(next.providers || {}), previous);
+  return { profileText: serialize(profileText, next), credentialsText: require("./yaml-text").patch(credentialsText || "", credentials) };
+}
+function removeUnusedPreviousRef(credentials, providers, previous) {
   const slot = previous?.settingsConfig?.slotKey;
   const ref = slot && `AITOOL_DSH_${slot.replaceAll("-", "_").toUpperCase()}`;
   const oldKey = previous?.settingsConfig?.provider?.apiKey;
-  if (ref && oldKey && credentials.refs[ref] === oldKey && !Object.values(next.providers || {}).some(provider => provider.apiKeyEnv === ref)) delete credentials.refs[ref];
-  return { profileText: serialize(profileText, next), credentialsText: require("./yaml-text").patch(credentialsText || "", credentials) };
+  if (ref && oldKey && credentials.refs?.[ref] === oldKey && !providers.some(provider => provider.apiKeyEnv === ref)) delete credentials.refs[ref];
 }
 function credentialDocument(text) {
   if (!text.trim()) return { version: 1, refs: {}, records: {} };
@@ -101,15 +104,43 @@ function projectMcp(text, id, spec) {
   return require("./yaml-text").patch(text, next);
 }
 async function mcp(id, spec) {
-  const file = require("./paths").targetFiles("dsh")[0].path;
-  return require("../fs").withFileLock(file, async () => {
-    const fs = require("node:fs/promises");
-    const text = await fs.readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return "[]\n"; throw error; });
-    const result = projectMcp(text, id, spec);
-    if (result === text) return;
-    await require("./backup").createBackup("dsh", file);
-    await require("../fs").ensureDir(require("node:path").dirname(file));
-    await require("../fs").writeFileAtomic(file, result, { mode: 0o600 });
-  });
+  const fs = require("node:fs/promises"), files = require("./paths").targetFiles("dsh").filter(file => file.id !== "credentials"), writes = [];
+  for (const file of files) {
+    const before = await fs.readFile(file.path, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; });
+    const content = projectMcp(before || "[]\n", id, spec);
+    if (content !== before && (spec || before !== null)) writes.push({ file, before, content });
+  }
+  return require("./native-transaction").apply("dsh-mcp", writes);
 }
-module.exports = { parse, serialize, stage, hydrate, sameProvider, credentialDocument, mcp, entries, mcpEntries, projectMcp };
+
+function targetFiles(root) {
+  const fs = require("node:fs"), path = require("node:path");
+  const profiles = ["web", "desktop", ...["headless", "acp"].filter(id => fs.existsSync(path.join(root, "profiles", id, "cordis.patch.yml")))];
+  return require("./native-file-identity").uniqueFiles([...profiles.map(id => ({ id: id === "web" ? "config" : `config_${id}`, labelKey: "pswitch.live.file.dsh_config", path: path.join(root, "profiles", id, "cordis.patch.yml"), format: "yaml", private: true })),
+    { id: "credentials", labelKey: "pswitch.live.file.dsh_credentials", path: path.join(root, ".credentials.yaml"), format: "yaml", private: true }]);
+}
+function stageProfiles(files, lives, previous, target, disconnect = false) {
+  const originalCredentials = lives.credentials?.content || "";
+  let credentials = originalCredentials;
+  const writes = [], additive = require("./additive");
+  for (const file of files.filter(file => file.id !== "credentials")) {
+    // Ownership must use the same original refs even after another profile
+    // stages a key replacement or removes its old provider slot.
+    const before = lives[file.id]?.content || "", native = hydrate(parse(before), originalCredentials);
+    const wrapper = additive.wrapperOf(target);
+    if (!disconnect && wrapper.slotKey && native.providers?.[wrapper.slotKey]
+      && !sameProvider(native.providers[wrapper.slotKey], wrapper.provider)
+      && !(previous?.settingsConfig?.slotKey === wrapper.slotKey && sameProvider(native.providers[wrapper.slotKey], previous.settingsConfig.provider))) throw new Error(`DSH ${file.id}: provider slot changed outside AiTool; all profiles were kept`);
+    const next = disconnect ? additive.disconnectAdditive("dsh", { prev: previous, live: native }) : additive.projectAdditive("dsh", { prev: previous, target, live: native });
+    const result = stage(before, credentials, next, previous, { deferCredentialCleanup: true });
+    credentials = result.credentialsText;
+    writes.push({ file, content: result.profileText, before: lives[file.id]?.content ?? null });
+  }
+  const document = credentialDocument(credentials);
+  const providers = writes.flatMap(row => Object.values(parse(row.content).providers || {}));
+  removeUnusedPreviousRef(document, providers, previous);
+  credentials = require("./yaml-text").patch(credentials, document);
+  writes.push({ file: files.find(file => file.id === "credentials"), content: credentials, before: lives.credentials?.content ?? null });
+  return writes;
+}
+module.exports = { targetFiles, stageProfiles, parse, serialize, stage, hydrate, sameProvider, credentialDocument, mcp, entries, mcpEntries, projectMcp };

@@ -920,19 +920,12 @@ function scanClaudeProjects(projectMap) {
 // JSON response helper
 // ---------------------------------------------------------------------------
 
+const responseRequests = new WeakMap();
+const responseWrites = new WeakMap();
 function json(res, data, status) {
-  // Usage and cost payloads change on every sync, and cost is re-priced on
-  // every read (pricing is applied per request, never stored in the queue) —
-  // so a cached response can pin stale costs on screen indefinitely. WebView2
-  // caches responses that carry no freshness directive, and the dashboard's
-  // local fetch path omits `cache: "no-store"` (only the cloud path sets it).
-  // Endpoints that care already set this header by hand; do it once here so
-  // every JSON response is covered.
-  res.writeHead(status || 200, {
-    "Content-Type": "application/json",
-    "Cache-Control": "no-store",
-  });
-  res.end(JSON.stringify(data));
+  const pending = Promise.resolve(require("./json-response").sendJson(res, data, status || 200, responseRequests.get(res)));
+  responseWrites.set(res, pending);
+  return pending;
 }
 
 // ---------------------------------------------------------------------------
@@ -1013,8 +1006,9 @@ function buildProxyHeaders(headers) {
 // Main handler factory
 // ---------------------------------------------------------------------------
 
-function createLocalApiHandler({ queuePath, serverVersion = null }) {
+function createLocalApiHandler({ queuePath, serverVersion = null, initialization = { phase: "ready" } }) {
   const qp = queuePath || resolveQueuePath();
+  const sessionResponseCache = require("./bounded-response-cache").createResponseCache();
   const normalizedServerVersion = typeof serverVersion === "string" ? serverVersion.trim() : "";
 
   // Server-side cookie relay: captures auth cookies from InsForge cloud responses
@@ -1586,14 +1580,24 @@ function createLocalApiHandler({ queuePath, serverVersion = null }) {
     return hasAllowedLoopbackOrigin(req?.headers || {});
   }
 
-  return async function handleLocalApi(req, res, url) {
+  async function handleLocalApiRoute(req, res, url) {
     const p = url.pathname;
+    if (initialization.phase !== "ready" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+      json(res, { ok: false, error: "Server initialization is incomplete", initialization: initialization.phase }, 503);
+      return true;
+    }
+    if (["/api/deepseek-status", "/api/opencode-status"].includes(p)) {
+      if (!["GET", "HEAD"].includes(req.method)) { json(res, { error: "Method Not Allowed" }, 405); return true; }
+      const reading = await require("./provider-status").fetchProviderServiceStatus(p.includes("deepseek") ? "deepseek" : "opencode");
+      json(res, reading ? { page: { updated_at: reading.updated_at }, status: { indicator: reading.indicator, description: reading.description || "" } } : { error: "Provider status unavailable" }, reading ? 200 : 502);
+      return true;
+    }
     if (p.startsWith("/api/mcp/hub/") && await require("./provider-switch/mcp-hub-http").handle(req, res, url)) return;
 
     // Container liveness should not spawn the proxy binary or authenticate
     // against the management API. Proxy readiness remains in /api/proxy/status.
     if (p === "/api/health" && req.method === "GET") {
-      json(res, { ok: true });
+      json(res, { ok: true, initialization: { ...initialization } });
       return true;
     }
 
@@ -1616,6 +1620,11 @@ function createLocalApiHandler({ queuePath, serverVersion = null }) {
     // --- CLI session history (cc-switch session_manager port, read-only) ---
     if (p === "/api/cli-sessions" || p.startsWith("/api/cli-sessions/")) {
       const sessions = require("./sessions");
+      if (p === "/api/cli-sessions/activity" && req.method === "GET") {
+        try { json(res, { ok: true, ...await require("./session-activity").scan({ home: os.homedir(), env: process.env }) }); }
+        catch { json(res, { ok: false, error: "Activity sources could not be read" }, 500); }
+        return true;
+      }
       if (p === "/api/cli-sessions" && req.method === "GET") {
         json(res, { ok: true, apps: sessions.listSessionApps() });
         return;
@@ -2391,7 +2400,18 @@ function createLocalApiHandler({ queuePath, serverVersion = null }) {
       try {
         const { buildSessionAnalytics, listSessionsForBrowser } = require("./session-analytics");
         const sessions = await buildSessionAnalytics({ force: refresh });
-        const result = listSessionsForBrowser(sessions, { from, to, limit, ...getTimeZoneContext(url) });
+        const options = { from, to, limit, ...getTimeZoneContext(url),
+          includeBuckets: url.searchParams.get("include_buckets") !== "0",
+          includeModelDetail: url.searchParams.get("include_model_detail") !== "0", sessionHash: url.searchParams.get("session_hash") || undefined };
+        const sidecar = require("./session-analytics").resolveSessionSidecarPath();
+        const stat = fs.statSync(sidecar, { throwIfNoEntry: false });
+        const revision = `${stat?.mtimeMs}:${stat?.size}:${require("./pricing").getPricingRevision() || ""}`;
+        const cacheKey = JSON.stringify([revision, options]);
+        let result = !refresh && sessionResponseCache.get(cacheKey);
+        if (!result) {
+          result = listSessionsForBrowser(sessions, options);
+          if (!sessions.skippedFiles && !sessions.incompleteDirs?.length) sessionResponseCache.set(cacheKey, result);
+        }
         json(res, { from, to, ...result });
       } catch (error) {
         // Node fs errors embed the absolute path ("EACCES ... open '/Users/…'").
@@ -2490,8 +2510,9 @@ function createLocalApiHandler({ queuePath, serverVersion = null }) {
         const src = row.source || "unknown";
         const mdl = row.model || "unknown";
         if (!bySource.has(src))
-          bySource.set(src, { source: src, source_scope: getSourceScope(src), totals: { total_tokens: 0, billable_total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_cost_usd: "0" }, models: new Map() });
+          bySource.set(src, { source: src, source_scope: getSourceScope(src), totals: { total_tokens: 0, billable_total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, conversation_count: 0, total_cost_usd: "0" }, models: new Map() });
         const sa = bySource.get(src);
+        sa.totals.conversation_count += Number(row.conversation_count) || 0;
         sa.totals.total_tokens += row.total_tokens || 0;
         sa.totals.billable_total_tokens += row.billable_total_tokens ?? row.total_tokens ?? 0;
         sa.totals.input_tokens += row.input_tokens || 0;
@@ -2501,8 +2522,10 @@ function createLocalApiHandler({ queuePath, serverVersion = null }) {
         addCacheSubset(sa.totals, row);
         sa.totals.reasoning_output_tokens += row.reasoning_output_tokens || 0;
         if (!sa.models.has(mdl))
-          sa.models.set(mdl, { model: mdl, model_id: mdl, pricing: getModelPricingInfo(mdl, { source: src }), totals: { total_tokens: 0, billable_total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_cost_usd: "0" } });
+          sa.models.set(mdl, { model: mdl, model_id: mdl, pricing: getModelPricingInfo(mdl, { source: src }), totals: { total_tokens: 0, billable_total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, conversation_count: 0, total_cost_usd: "0" } });
         const ma = sa.models.get(mdl);
+        ma.totals.conversation_count += Number(row.conversation_count) || 0;
+        require("./model-speed-breakdown").addSpeedBreakdown(ma, row);
         const reportedCost = ["grok", "cline"].includes(src) && Number(row.total_cost_usd) > 0;
         const costSource = reportedCost ? "provider_reported" : "model_pricing";
         ma.cost_source = ma.cost_source && ma.cost_source !== costSource ? "mixed" : costSource;
@@ -3415,7 +3438,9 @@ function createLocalApiHandler({ queuePath, serverVersion = null }) {
         const devinEnabled = devinParam === "1" || devinParam === "true";
         const workbuddyParam = url.searchParams.get("workbuddy");
         const workbuddyEnabled = workbuddyParam === "1" || workbuddyParam === "true";
-        if ((devinEnabled || workbuddyEnabled) && !localAuthorized) {
+        const aiParam = url.searchParams.get("workbuddyAi");
+        const workbuddyAiEnabled = aiParam === null ? workbuddyEnabled : aiParam === "1" || aiParam === "true";
+        if ((devinEnabled || workbuddyEnabled || workbuddyAiEnabled) && !localAuthorized) {
           json(res, { error: "Unauthorized" }, 401);
           return true;
         }
@@ -3433,6 +3458,8 @@ function createLocalApiHandler({ queuePath, serverVersion = null }) {
           forceRefresh,
           devinEnabled,
           workbuddyEnabled,
+          workbuddyAiEnabled,
+          hiddenProviders: require("./limits-selection").normalizeHiddenProviders(url.searchParams.get("hidden")),
         });
         json(res, data);
       } catch (e) {
@@ -3442,6 +3469,21 @@ function createLocalApiHandler({ queuePath, serverVersion = null }) {
     }
 
     return false;
+  }
+
+  return async function handleLocalApi(req, res, url) {
+    responseRequests.set(res, req);
+    try {
+      const handled = await handleLocalApiRoute(req, res, url);
+      const pending = responseWrites.get(res);
+      // Compression may still be running when a route returns. Complete the
+      // response before serve/Vite can fall through to their next handler.
+      if (pending) await pending;
+      return Boolean(handled || pending || res.headersSent || res.writableEnded);
+    } finally {
+      responseRequests.delete(res);
+      responseWrites.delete(res);
+    }
   };
 }
 

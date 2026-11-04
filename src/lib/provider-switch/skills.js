@@ -23,7 +23,8 @@ const COPY_STAMP_FILE = ".aitool-skill-copy";
 // Per-app skills directories (cc-switch get_app_skills_dir defaults; AiTool
 // has no per-app override settings yet). Hermes honors HERMES_HOME and mcode
 // MINIMAX_DATA_DIR/MAVIS_DATA_DIR like the upstream configs do.
-function appSkillsDir(app) {
+function appSkillsDir(app) { const file = defaultappSkillsDir(app); return file ? paths.remapFile(app, file) : file; }
+function defaultappSkillsDir(app) {
   const home = os.homedir();
   switch (app) {
     case "claude": return path.join(home, ".claude", "skills");

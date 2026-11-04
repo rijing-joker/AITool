@@ -415,7 +415,7 @@
   "nav.ip_check": "Claude IP 檢查",
   "nav.service_status": "服務狀態",
   "status.page.subtitle": "來自各 AI 提供商官方狀態頁的即時事故狀態。",
-  "status.page.source_note": "由瀏覽器直接讀取各提供商的公開狀態頁，每分鐘自動重新整理。",
+  "status.page.source_note": "公开的供应商状态源。DeepSeek 和 OpenCode 通过本地服务读取；每分钟自动刷新。",
   "status.state.checking": "檢查中…",
   "status.state.none": "運作正常",
   "status.state.minor": "輕微事故",

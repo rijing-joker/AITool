@@ -399,7 +399,8 @@ it("saves a Kimi row as its wrapper and blocks an invalid alias table", async ()
   const keyField = screen.getAllByLabelText("pswitch.field.api_key")[0];
   expect(keyField).toHaveValue("before-fixture-key");
   expect(screen.getByLabelText("pswitch.field.endpoint")).toHaveValue("https://api.moonshot.cn/v1");
-  const wrapper = JSON.parse(screen.getByRole("textbox", { name: "pswitch.provider.config" }).value);
+  const doc = parseToml(screen.getByRole("textbox", { name: "pswitch.provider.config" }).value);
+  const wrapper = { slotKey: "kimi", provider: doc.providers.kimi, models: Object.fromEntries(Object.entries(doc.models).filter(([, model]) => model.provider === "kimi")) };
   expect(wrapper.slotKey).toBe("kimi");
   expect(wrapper.provider).toMatchObject({ type: "openai", api_key: "before-fixture-key" });
   expect(wrapper.models).toEqual(callbacks.editing.settingsConfig.models);
@@ -431,8 +432,40 @@ it("repopulates the config editor when the dialog switches from Claude to Kimi",
   providerSwitchApi.getEditorView.mockResolvedValue(kimiEditorView(kimi.editing.settingsConfig));
   rerender(<ProviderEditDialog {...kimi} />);
   await waitFor(() => {
-    const wrapper = JSON.parse(screen.getByRole("textbox", { name: "pswitch.provider.config" }).value);
+    const doc = parseToml(screen.getByRole("textbox", { name: "pswitch.provider.config" }).value);
+  const wrapper = { slotKey: "kimi", provider: doc.providers.kimi, models: Object.fromEntries(Object.entries(doc.models).filter(([, model]) => model.provider === "kimi")) };
     expect(wrapper).toMatchObject({ slotKey: "kimi", provider: { api_key: "before-fixture-key" } });
   });
   expect(screen.getAllByLabelText("pswitch.field.api_key")[0]).toHaveValue("before-fixture-key");
+});
+
+it.each(["v2", "v1"])("edits mixed OpenCode declarations using explicit %s metadata, discovers models and preserves the alternate entry", async format => {
+  const callbacks = additiveProps("opencode");
+  const entry = callbacks.editing.settingsConfig.provider;
+  entry.package = "@opencode/ai/providers/openai-compatible";
+  entry.settings = { baseURL: "https://v2.example.test/v1", apiKey: "v2-fixture-key" };
+  callbacks.editing.meta = { opencodeConfigFormat: format };
+  const baseConfig = projectAdditive("opencode", { target: callbacks.editing, live: { provider: { other: { keep: true } } } });
+  providerSwitchApi.getEditorView.mockResolvedValue({ configText: serializeLive("opencode", baseConfig), slotKey: "saved-relay", inactive: [] });
+  providerSwitchApi.updateProvider.mockResolvedValue({ provider: { name: "Saved relay" } });
+  providerSwitchApi.fetchModels.mockResolvedValue({ models: [] });
+  render(<ProviderEditDialog {...callbacks} />);
+  const save = screen.getByRole("button", { name: "pswitch.action.save" });
+  await waitFor(() => expect(save).toBeEnabled());
+  const endpoint = screen.getByLabelText("pswitch.field.endpoint"), key = screen.getByLabelText("pswitch.field.api_key");
+  expect(endpoint).toHaveValue(format === "v2" ? entry.settings.baseURL : entry.options.baseURL);
+  expect(key).toHaveValue(format === "v2" ? entry.settings.apiKey : entry.options.apiKey);
+  fireEvent.change(endpoint, { target: { value: "https://after.example.test/v1" } });
+  fireEvent.change(key, { target: { value: "after-fixture-key" } });
+  fireEvent.click(screen.getByRole("button", { name: "pswitch.models.fetch" }));
+  await waitFor(() => expect(providerSwitchApi.fetchModels).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: "https://after.example.test/v1", apiKey: "after-fixture-key" })));
+  fireEvent.click(save);
+  await waitFor(() => expect(providerSwitchApi.updateProvider).toHaveBeenCalledTimes(1));
+  const payload = providerSwitchApi.updateProvider.mock.calls[0][2], provider = payload.settingsConfig.provider["saved-relay"];
+  const section = format === "v2" ? "settings" : "options", alternate = format === "v2" ? "options" : "settings";
+  expect(provider[section]).toEqual({ baseURL: "https://after.example.test/v1", apiKey: "after-fixture-key" });
+  expect(provider[alternate]).toEqual(entry[alternate]);
+  expect(payload.settingsConfig.provider.other).toEqual({ keep: true });
+  expect(payload.meta.opencodeConfigFormat).toBe(format);
+  expect(planSaveAdditive("opencode", callbacks.editing, payload.settingsConfig, payload.editor.base, payload.editor.slotKey).rowSettings.provider).toEqual(provider);
 });

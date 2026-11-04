@@ -263,6 +263,9 @@ describe("buildAllModels", () => {
         tokens: { input: 100, output: 20, cached: 170, cacheCreate: 5, reasoning: 5 },
         pricing: null,
         costSource: null,
+        requests: 0,
+        speedTiers: [],
+        unpriced: false,
       },
     ]);
   });

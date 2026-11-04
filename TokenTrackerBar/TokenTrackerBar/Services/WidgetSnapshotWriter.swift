@@ -454,6 +454,11 @@ enum WidgetSnapshotWriter {
             }
         }
 
+        for (source, name, item) in [("workbuddy", "WorkBuddy", limits.workbuddy), ("workbuddyAi", "WorkBuddy AI", limits.workbuddyAi)] {
+            if let item, item.configured, item.error == nil, let window = item.primaryWindow {
+                out.append(LimitProvider(source: source, label: name, fraction: window.usedPercent / 100.0, resetsAt: parseISO(window.resetAt)))
+            }
+        }
         // Devin
         if let devin = limits.devin, devin.configured {
             if let w = devin.primaryWindow {

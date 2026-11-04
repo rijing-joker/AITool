@@ -20,6 +20,7 @@ export const LIMIT_PROVIDER_IDS = [
   "agentPlan",
   "devin",
   "workbuddy",
+  "workbuddyAi",
 ];
 
 /** Keys for ProviderIcon — mono logos use inline SVG; colored logos use /brand-logos/. */
@@ -52,6 +53,7 @@ export const LIMIT_PROVIDER_ICON_KEYS = {
   devin: "DEVIN",
   // WorkBuddy uses one product row for either regional edition.
   workbuddy: "WORKBUDDY",
+  workbuddyAi: "WORKBUDDY",
 };
 
 export function limitProviderIconKey(id) {
@@ -94,6 +96,8 @@ export function limitProviderName(id) {
       return copy("limits.provider.ark_agent_plan");
     case "devin":
       return copy("limits.provider.devin");
+    case "workbuddyAi":
+      return copy("limits.provider.workbuddy_ai");
     case "workbuddy":
       return copy("limits.provider.workbuddy");
     default:

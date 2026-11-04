@@ -225,6 +225,23 @@ function readSubscriptionIdentity(payload) {
   };
 }
 
+function workbuddyQuotaSnapshot(payload, { variantId = "workbuddy", nowMs = Date.now(), detailRows = [] } = {}) {
+  const rows = [...collectPackageRows(payload), ...detailRows];
+  const quota = selectWorkbuddyPlanQuota(rows, readSubscriptionIdentity(payload), variantId, nowMs);
+  const unique = new Map();
+  for (const row of rows) unique.set(JSON.stringify([row.code, row.cycleEnd, row.total, row.remain, row.used]), row);
+  const extra = [...unique.values()].filter(row => isRewardCode(row.code) && cycleActive(row, nowMs));
+  const total = extra.reduce((sum, row) => sum + (row.total || 0), 0);
+  const remaining = extra.reduce((sum, row) => sum + (row.remain ?? Math.max(0, (row.total || 0) - (row.used || 0))), 0);
+  const dated = extra.map(row => ({ at: normalizeResetAt(row.cycleEnd), remaining: row.remain ?? Math.max(0, (row.total || 0) - (row.used || 0)) })).filter(row => row.at && row.remaining > 0).sort((a, b) => a.at.localeCompare(b.at));
+  const expiresAt = dated[0]?.at || null;
+  const expiring = dated.filter(row => row.at === expiresAt).reduce((sum, row) => sum + row.remaining, 0);
+  const extraCredits = total > 0 ? { used_percent: clampPercent((total - remaining) / total * 100), limit_credits: total, used_credits: Math.max(0, total - remaining), remaining_credits: remaining, reset_at: expiresAt, expires_at: expiresAt, expiring_credits: expiring } : null;
+  const wallets = [...unique.values()].filter(row => !isRewardCode(row.code) && row.total == null && row.remain != null && cycleActive(row, nowMs));
+  return { ...(quota || {}), extra_credits: extraCredits, wallet_balance: wallets.reduce((sum, row) => sum + row.remain, 0),
+    ...(quota?.primary_window && expiresAt ? { primary_window: { ...quota.primary_window, expires_at: expiresAt, expiring_credits: expiring } } : {}) };
+}
+
 function mergePackageRows(rows) {
   const byCode = new Map();
   for (const row of rows) {
@@ -368,6 +385,7 @@ function authSearchDirs(env, workbuddyHome) {
 function readAuthFile(filePath) {
   let parsed;
   try {
+    if (fs.statSync(filePath).size > 256 * 1024) return null;
     parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
   } catch {
     return null;
@@ -376,9 +394,9 @@ function readAuthFile(filePath) {
   if (!auth || typeof auth !== "object") return null;
   const domain = isNonEmptyString(auth.domain) ? auth.domain.trim() : "";
   const token = auth.accessToken;
-  if (isNonEmptyString(token)) return { token: token.trim(), domain, encrypted: false };
+  if (isNonEmptyString(token)) return { token: token.trim(), domain, encrypted: false, scopeHash: require("./scoped-limits-cache").digest(auth) };
   if (token && typeof token === "object" && token.$wbEncrypted === 1) {
-    return { token: null, domain, encrypted: true };
+    return { token: null, domain, encrypted: true, scopeHash: require("./scoped-limits-cache").digest(auth) };
   }
   return { token: null, domain, encrypted: false };
 }
@@ -387,16 +405,16 @@ function resolveSession(variant, { env, authFiles, workbuddyHome }) {
   const files = Array.isArray(authFiles)
     ? authFiles
     : authSearchDirs(env, workbuddyHome).flatMap((dir) => variant.authFileNames.map((name) => path.join(dir, name)));
-  let encryptedForVariant = false;
+  let encryptedForVariant = false, scopeHash = null;
   for (const filePath of files) {
     if (!filePath) continue;
     const session = readAuthFile(filePath);
     if (!session) continue;
     if (!hostAllowed(hostOf(session.domain), variant.allowedHostSuffixes)) continue;
-    if (session.token) return { token: session.token, encrypted: false, matched: true };
-    if (session.encrypted) encryptedForVariant = true;
+    if (session.token) return { token: session.token, encrypted: false, matched: true, scopeHash: session.scopeHash };
+    if (session.encrypted) { encryptedForVariant = true; scopeHash = session.scopeHash; }
   }
-  return { token: null, encrypted: encryptedForVariant, matched: encryptedForVariant };
+  return { token: null, encrypted: encryptedForVariant, matched: encryptedForVariant, scopeHash };
 }
 
 function readProductEndpoint(workbuddyHome) {
@@ -485,13 +503,13 @@ async function fetchPlanQuota(post, variantId) {
     }
     throw new Error("WorkBuddy quota package list was incomplete.");
   }));
-  const quota = selectWorkbuddyPlanQuota([
-    ...collectPackageRows(summary), ...packageRows.flat(),
-  ], identity, variantId);
+  const quota = workbuddyQuotaSnapshot(summary, { variantId, detailRows: packageRows.flat() });
   return {
     configured: true, error: null,
     plan_label: quota?.plan_label || englishPlanLabel({ code: identity.code }, identity, variantId),
     primary_window: quota?.primary_window || null,
+    extra_credits: quota.extra_credits,
+    wallet_balance: quota.wallet_balance,
   };
 }
 
@@ -513,6 +531,11 @@ async function fetchVariant(variantId, opts = {}) {
   const env = scopedEnv(opts.env || process.env, opts.home);
   const workbuddyHome = opts.workbuddyHome || resolveWorkbuddyHome(env, variant.source);
   const installed = directoryExists(workbuddyHome);
+  const explicitToken = resolveToken(variant, env);
+  const session = explicitToken
+    ? { token: explicitToken, encrypted: false, matched: true, scopeHash: require("./scoped-limits-cache").digest(explicitToken) }
+    : resolveSession(variant, { env, authFiles: opts.authFiles, workbuddyHome });
+  return require("./scoped-limits-cache").withScopedLimitsCache({ provider: variantId, home: opts.home || env.HOME, nowMs: opts.nowMs, scope: session.scopeHash ? [variantId, session.scopeHash] : null }, async () => {
   const discovery = readWorkbuddyIpcDiscovery(workbuddyHome);
   if (discovery) {
     // Discovery is edition-local. Never fall back to the other edition's
@@ -530,10 +553,7 @@ async function fetchVariant(variantId, opts = {}) {
       client.close();
     }
   }
-  const explicitToken = resolveToken(variant, env);
-  const session = explicitToken
-    ? { token: explicitToken, encrypted: false, matched: true }
-    : resolveSession(variant, { env, authFiles: opts.authFiles, workbuddyHome });
+
   if (!session.token) {
     if (session.encrypted || installed) return { configured: true, error: UNAVAILABLE };
     if (!installed) return { configured: false };
@@ -552,6 +572,7 @@ async function fetchVariant(variantId, opts = {}) {
   }
   return { ...await fetchPlanQuota((apiPath, body) => postBilling(fetchImpl,
     `${origin}${apiPath}`, session.token, body, opts.signal), variantId), source: "api" };
+  });
 }
 
 function fetchWorkbuddyLimits(opts) {
@@ -563,6 +584,7 @@ function fetchWorkbuddyAiLimits(opts) {
 }
 
 module.exports = {
+  workbuddyQuotaSnapshot,
   PLAN_PRIORITY,
   REWARD_CODES,
   VARIANTS,

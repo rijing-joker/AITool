@@ -21,7 +21,7 @@ const UPDATED_AT_KEY = "tt.limits.updatedAt";
 // local credentials.
 function defaultVisibility() {
   return Object.fromEntries(
-    LIMIT_PROVIDER_IDS.map((id) => [id, !["devin", "workbuddy"].includes(id)]),
+    LIMIT_PROVIDER_IDS.map((id) => [id, !["devin", "workbuddy", "workbuddyAi"].includes(id)]),
   );
 }
 
@@ -136,6 +136,7 @@ describe("useLimitsDisplayPrefs", () => {
         "qoder",
         "qoderCn",
         "workbuddy",
+        "workbuddyAi",
         "zcode",
       ].sort(),
     );
@@ -895,7 +896,7 @@ describe("Devin opt-in selection", () => {
     expect(result.current.visibility.devin).toBe(false);
     expect(result.current.visibility.workbuddy).toBe(false);
     for (const id of LIMIT_PROVIDER_IDS) {
-      if (["devin", "workbuddy"].includes(id)) continue;
+      if (["devin", "workbuddy", "workbuddyAi"].includes(id)) continue;
       expect(result.current.visibility[id]).toBe(true, `${id} must stay on`);
     }
     expect(isDevinProviderSelected()).toBe(false);
@@ -956,5 +957,24 @@ describe("Devin opt-in selection", () => {
     expect(isLimitsPrefsStorageKey(VISIBILITY_KEY)).toBe(true);
     expect(isLimitsPrefsStorageKey("unrelated")).toBe(false);
     expect(isLimitsPrefsStorageKey(null)).toBe(true);
+  });
+});
+
+describe("WorkBuddy CN and AI compatibility", () => {
+  beforeEach(() => { window.localStorage.clear(); delete window.webkit; });
+  it("migrates an old explicit opt-in and then allows separate selections", () => {
+    setStoredSnapshot({ providerVisibility: { workbuddy: true } });
+    const { result } = renderHook(() => useLimitsDisplayPrefs());
+    expect(result.current.visibility.workbuddyAi).toBe(true);
+    act(() => result.current.toggle("workbuddyAi"));
+    expect(result.current.visibility.workbuddyAi).toBe(false);
+    expect(result.current.visibility.workbuddy).toBe(true);
+  });
+  it("accepts both explicit native selections and preserves them independently", () => {
+    installNativeBridge();
+    const { result } = renderHook(() => useLimitsDisplayPrefs());
+    act(() => window.dispatchEvent(new CustomEvent("native:settings", { detail: { limitsPreferences: { providerVisibility: { workbuddy: false, workbuddyAi: true }, updatedAt: 9999999999999 } } })));
+    expect(result.current.visibility.workbuddy).toBe(false);
+    expect(result.current.visibility.workbuddyAi).toBe(true);
   });
 });

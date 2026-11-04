@@ -37,6 +37,7 @@ const { readCodexServiceTier, isPriorityServiceTier, isUltrafastServiceTier } = 
 const {
   createUsageRecordState,
   extractTokenUsageRecord,
+  isCodexTotalOnlyResetSentinel,
   noteLineAfterUsageRecord,
   noteTokenCount,
   noteUsageRecord,
@@ -437,8 +438,8 @@ function formatToolDisplayName(name) {
 // Usage normalization
 // ---------------------------------------------------------------------------
 
-function normalizeUsage(u) {
-  return normalizeCodexUsage(u);
+function normalizeUsage(u, preserveTotal = false) {
+  return normalizeCodexUsage(u, { preserveTotal });
 }
 
 function pickDelta(lastUsage, totalUsage, prevTotals) {
@@ -552,6 +553,7 @@ async function parseCodexRolloutFile(filePath, {
   sourceHandle = null,
   collectBreakdowns = true,
   collectModelUsage = false,
+  ledgerUsage = false,
   onObject = null,
   onUsage = null,
   resolveForkReplay = null,
@@ -1083,7 +1085,7 @@ async function parseCodexRolloutFile(filePath, {
     }
 
     if (usageRecord) {
-      const delta = normalizeUsage(usageRecord.usage);
+      const delta = normalizeUsage(usageRecord.usage, ledgerUsage);
       noteUsageRecord(
         usageRecordState,
         // Without a response_id a compaction cannot be deduplicated.
@@ -1118,14 +1120,14 @@ async function parseCodexRolloutFile(filePath, {
       }
       const rawDelta = consumeUsageDelta(usageDeltaState, lastUsage, totalUsage);
       const replayed = forkReplay?.skip(info) === true;
-      const delta = rawDelta ? normalizeUsage(rawDelta) : null;
+      const delta = rawDelta && !(ledgerUsage && isCodexTotalOnlyResetSentinel(lastUsage, totalUsage)) ? normalizeUsage(rawDelta, ledgerUsage) : null;
       // Timing consumers receive canonical, deduplicated usage below. A null
       // delta is a snapshot, not another model response.
       if (compaction && !forkReplay?.hasUsageRecord?.(compaction.responseId)) countCompactionRecord(compaction);
       const isNewResumeEvent = noteTokenEvent(ts, lastUsage, totalUsage);
       if (inRequestedRange) {
         const eventSessionId = sessionId || rolloutSessionIdFromPath(primaryFilePath) || primaryFilePath;
-        const eventKey = `${eventSessionId}:${ts}:${usageEventSignature(lastUsage, totalUsage)}`;
+        const eventKey = ledgerUsage && ts ? `${eventSessionId}:${ts}` : `${eventSessionId}:${ts}:${usageEventSignature(lastUsage, totalUsage)}`;
         if (replayed || !isNewResumeEvent || (seenTokenEvents && seenTokenEvents.has(eventKey))) {
           if (typeof onUsage === "function") onUsage({ timestamp: ts, delta: null, rawUsage: lastUsage, model: attributedModel });
           attributeTurn(null);

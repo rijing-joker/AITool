@@ -122,7 +122,7 @@ test("CN CLI keeps add-on credits separate from plan credits for both API shapes
     assert.equal(result.tertiary_window.reset_at, null);
     const cached = await fetchQoderCnLimits({ home, env: {}, rpcRequest: unavailableRpc,
       fetchImpl: async () => ({ ok: false, status: 401 }) });
-    assert.equal(cached.source, "disk-cache");
+    assert.equal(cached.source, "cli-api");
     assert.deepEqual(cached.tertiary_window, result.tertiary_window);
   }
 });
@@ -164,7 +164,7 @@ test("CN CLI unauthorized responses prompt reauthentication and preserve a bound
   assert.doesNotMatch(result.error, /fixture-secret/);
   await fetchQoderCnLimits({ ...options, fetchImpl: async () => response(USAGE) });
   const cached = await fetchQoderCnLimits({ ...options, fetchImpl: expired });
-  assert.equal(cached.source, "disk-cache");
-  assert.equal(cached.stale, true);
+  assert.equal(cached.source, "cli-api");
+  assert.equal(cached.stale, false, "a fresh snapshot keeps its freshness and original source");
   assert.equal(cached.primary_window.used_percent, 25);
 });

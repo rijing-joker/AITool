@@ -35,6 +35,11 @@ function ownedFields(app, fileId, content, slotKey) {
   if (app === "claude") return targets.extractClaudeConfig(JSON.parse(content || "{}"));
   if (app === "codex") return targets.extractCodexConfig(content || "");
   if (app === "gemini") return targets.extractGeminiConfig(content || "");
+  if (app === "dsh" && fileId === "credentials") {
+    const refs = require("./dsh").credentialDocument(content || "").refs || {};
+    const ref = slotKey && `AITOOL_DSH_${slotKey.replaceAll("-", "_").toUpperCase()}`;
+    return ref && Object.hasOwn(refs, ref) ? { [ref]: refs[ref] } : {};
+  }
   if (additive.isAdditiveApp(app)) return additive.diagnosticFields(app, additive.parseLive(app, content || "{}"), slotKey);
   return {};
 }
@@ -83,10 +88,11 @@ async function inspect(app) {
 function endpointOf(app, provider) {
   const spec = provider?.settingsConfig;
   if (!spec) return null;
+  if (app === "opencode") return require("./opencode-provider").resolve(spec.provider || spec, provider.meta).baseURL || null;
   if (app === "claude") return spec.env?.ANTHROPIC_BASE_URL || spec.apiBaseUrl || null;
   if (app === "codex") return spec.config?.model_providers?.[spec.config?.model_provider]?.base_url || null;
   if (app === "gemini") return spec.env?.GOOGLE_GEMINI_BASE_URL || spec.GOOGLE_GEMINI_BASE_URL || spec.env?.CODE_ASSIST_ENDPOINT || spec.CODE_ASSIST_ENDPOINT || null;
-  return spec.provider?.baseUrl || spec.provider?.baseURL || spec.provider?.base_url || spec.provider?.options?.baseURL || spec.baseUrl || spec.baseURL || spec.base_url || spec.options?.baseURL || null;
+  return spec.provider?.baseUrl || spec.provider?.baseURL || spec.provider?.base_url || spec.provider?.options?.baseURL || spec.provider?.settings?.baseURL || spec.baseUrl || spec.baseURL || spec.base_url || spec.options?.baseURL || spec.settings?.baseURL || null;
 }
 
 async function probeEndpoint(app, { signal, fetchImpl = fetch } = {}) {
@@ -110,4 +116,4 @@ async function probeEndpoint(app, { signal, fetchImpl = fetch } = {}) {
   return { revision: before.revision, ...result };
 }
 
-module.exports = { record, inspect, readFiles, revisionOf, probeEndpoint, digestFields };
+module.exports = { endpointOf, record, inspect, readFiles, revisionOf, probeEndpoint, digestFields };

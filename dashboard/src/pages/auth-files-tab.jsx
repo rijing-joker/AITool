@@ -1061,6 +1061,8 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
   const [vertexFileName, setVertexFileName] = useState("");
   const [vertexBusy, setVertexBusy] = useState(false);
 
+  const [tagFilter, setTagFilter] = useState("");
+  const [batchTags, setBatchTags] = useState("");
   const { files, receivedAtMs, observedAt } = snapshot;
   const identities = useMemo(() => files.flatMap(authFileIdentities), [files]);
   const display = usePrivacyText(identities);
@@ -1119,9 +1121,9 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
           .join(" ")
           .toLowerCase()
           .includes(query);
-      return providerMatch && runtimeMatch && searchMatch;
+      return providerMatch && runtimeMatch && searchMatch && (!tagFilter || file.tags?.includes(tagFilter));
     });
-  }, [files, filter, providerFilter, statusFilter]);
+  }, [files, filter, providerFilter, statusFilter, tagFilter]);
 
   const batchLock = useRef(false);
   const runBatch = async (action, singleFile) => {
@@ -1139,6 +1141,18 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
       setBatchResults(results); await loadFiles(false); onDirty?.();
     } catch (error) { setError(String(error)); }
     finally { batchLock.current = false; setBusy(false); setBatchDeleteOpen(false); }
+  };
+
+  const saveTags = async (picked, text) => {
+    if (batchLock.current) return;
+    batchLock.current = true; setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/proxy/credential-tags", { method: "PUT", headers: { ...await getLocalApiAuthHeaders(), "content-type": "application/json" },
+        body: JSON.stringify({ selections: picked.map(file => ({ authIndex: authFileCooldownResetIndex(file), identity: file.tagIdentity })), tags: text.split(",").map(value => value.trim()).filter(Boolean) }) });
+      const value = await response.json(); if (!response.ok || !value.ok) throw new Error(value.error || copy("proxy.creds.tags.failed"));
+      await loadFiles(false);
+    } catch (reason) { setError(reason.message); }
+    finally { batchLock.current = false; setBusy(false); }
   };
 
   const handleUpload = async (event) => {
@@ -1326,11 +1340,16 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
     <PrivacyIdentities.Provider value={identities}>
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => setSelectedNames(new Set(visibleFiles.filter(isOAuthCredentialFile).map(credentialIdentity)))}>{copy("proxy.creds.batch.selectVisible")}</Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelectedNames(new Set())}>{copy("proxy.creds.batch.clear")}</Button>
-        {["refresh", "enable", "disable"].map(action => <Button key={action} size="sm" variant="secondary" disabled={busy || !selectedNames.size} onClick={() => void runBatch(action)}>{copy(`proxy.creds.batch.${action}`)}</Button>)}
-        <Button size="sm" variant="secondary" disabled={busy || !selectedNames.size} onClick={() => setBatchDeleteOpen(true)}>{copy("proxy.creds.batch.delete")}</Button>
-        <Button size="sm" variant="secondary" disabled={busy || loading} onClick={() => void runBatch("all")}>{copy("proxy.creds.batch.all")}</Button>
+        <Button variant="secondary" disabled={busy || loading} onClick={() => setSelectedNames(new Set(visibleFiles.filter(isOAuthCredentialFile).map(credentialIdentity)))}>{copy("proxy.creds.batch.selectVisible")}</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => setSelectedNames(new Set())}>{copy("proxy.creds.batch.clear")}</Button>
+        {["refresh", "enable", "disable"].map(action => <Button key={action} variant="secondary" disabled={busy || !selectedNames.size} onClick={() => void runBatch(action)}>{copy(`proxy.creds.batch.${action}`)}</Button>)}
+        <Button variant="secondary" disabled={busy || !selectedNames.size} onClick={() => setBatchDeleteOpen(true)}>{copy("proxy.creds.batch.delete")}</Button>
+        <Button variant="secondary" disabled={busy || loading} onClick={() => void runBatch("all")}>{copy("proxy.creds.batch.all")}</Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-xs">{copy("proxy.creds.tags.filter")} <select aria-label={copy("proxy.creds.tags.filter")} className={inputClass.replace("h-9", "h-10")} value={tagFilter} onChange={event => setTagFilter(event.target.value)}><option value="">{copy("proxy.creds.tags.all")}</option>{[...new Set(files.flatMap(file => file.tags || []))].sort().map(tag => <option key={tag} value={tag}>{display(tag)}</option>)}</select></label>
+        <label className="text-xs flex-1 min-w-40">{copy("proxy.creds.tags.edit")}<input className={inputClass.replace("h-9", "h-10")} value={batchTags} disabled={busy} onChange={event => setBatchTags(event.target.value)} /></label>
+        <Button variant="secondary" disabled={busy || !selectedNames.size} onClick={() => void saveTags(files.filter(file => selectedNames.has(credentialIdentity(file))), batchTags)}>{copy("proxy.creds.tags.apply")}</Button>
       </div>
       {batchResults.length ? <ul aria-live="polite" className="text-xs space-y-1">
         {batchResults.map((result, index) => <li key={`${result.id}-${index}`} className={result.success ? "text-oai-brand-600" : "text-red-600"}>{display(result.id)} · {copy(result.success ? "proxy.creds.batch.success" : "proxy.creds.batch.failure")}{result.error ? ` · ${result.error}` : ""}</li>)}
@@ -1480,6 +1499,7 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
                   {identity ? (
                     <p className="mt-1 truncate font-mono text-xs text-oai-gray-400 dark:text-oai-gray-500" title={display(name)}>{display(name)}</p>
                   ) : null}
+                  {file.tags?.length ? <p className="mt-2 text-xs text-oai-gray-500 dark:text-oai-gray-400">{copy("proxy.creds.tags.label")}: {display(file.tags.join(" · "))}</p> : null}
                   <div className="mt-2.5">
                     <CredentialHealthStatus
                       file={file}

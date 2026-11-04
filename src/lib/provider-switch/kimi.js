@@ -42,15 +42,14 @@ function mergeOfficialModel(prior, model) {
   return { ...merged, ...structuredClone(model) };
 }
 
-// The kimi home is KIMI_CODE_HOME when set; an explicit `home` option (as
-// passed by kimi-accounts and tests) is already the kimi home itself, never
+// The selected configuration directory takes precedence over KIMI_CODE_HOME;
+// an explicit `home` option (passed by kimi-accounts and tests) is already
+// the kimi home itself, never
 // re-suffixed; the default is ~/.kimi-code.
 function homeOf({ env = process.env, home } = {}) {
   if (typeof home === "string" && home.trim()) return home;
   if (typeof home === "function") return home();
-  const override = String(env.KIMI_CODE_HOME || "").trim();
-  if (override) return override;
-  return path.join(require("node:os").homedir(), ".kimi-code");
+  return require("./paths").kimiHome({ env });
 }
 
 function configPathOf(options = {}) {

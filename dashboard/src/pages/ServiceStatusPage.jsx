@@ -13,12 +13,13 @@ import { ProviderIcon } from "../ui/dashboard/components/ProviderIcon.jsx";
 //   google     — Google's incidents.json feed, filtered by service name
 //                (covers Gemini; Google products share one feed)
 //
-// Providers deliberately absent: Grok + DeepSeek front their status pages
-// with bot checks (browser fetch gets 403/HTML), and z.ai / Kiro / Qoder /
-// OpenCode expose no public status API at all. Only providers TokenTracker
+// DeepSeek and OpenCode use the local relay for their public status feeds.
+// Grok / z.ai / Kiro / Qoder have no usable public feed here. Only providers TokenTracker
 // actually tracks belong here — this page explains "why is MY provider's
 // data red", it is not a general status aggregator.
 export const STATUS_PROVIDERS = [
+  { id: "deepseek", name: "DeepSeek", icon: "DEEPSEEK", apiUrl: "/api/deepseek-status", pageUrl: "https://status.deepseek.com" },
+  { id: "opencode", name: "OpenCode", icon: "OPENCODE", apiUrl: "/api/opencode-status", pageUrl: "https://status.opencode.ai" },
   {
     id: "claude",
     name: "Claude",
@@ -79,6 +80,8 @@ export const STATUS_PROVIDERS = [
     apiUrl: "https://status.zed.dev/summary.json",
     pageUrl: "https://status.zed.dev",
   },
+  { id: "devin", name: "Devin / Cognition", icon: "DEVIN", apiUrl: "https://www.devinstatus.com/api/v2/status.json", pageUrl: "https://www.devinstatus.com" },
+  { id: "factory", name: "Factory / Droid", icon: "DROID", apiUrl: "https://status.factory.ai/api/v2/status.json", pageUrl: "https://status.factory.ai" },
 ];
 
 const REFRESH_INTERVAL_MS = 60_000;

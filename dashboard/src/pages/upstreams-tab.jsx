@@ -1,3 +1,6 @@
+import { RoutingLadder } from "./routing-ladder.jsx";
+import { ConnectionPoolEditor } from "./connection-pool-editor";
+import { validConnectionPool } from "../lib/easy-providers";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OpenCodeFreePanel } from "./opencode-free-panel";
 import { IntegrationsPanel } from "./integrations-panel";
@@ -280,6 +283,9 @@ function SortableUpstreamRow({ row, disabled, dragLabel, isDragOver, children })
 }
 
 export function UpstreamsTab({ onEditorStateChange } = {}) {
+  const [ladderState, setLadderState] = useState({ dirty: false, busy: false });
+  const [dialogState, setDialogState] = useState({ dirty: false, busy: false });
+  useEffect(() => { onEditorStateChange?.({ dirty: ladderState.dirty || dialogState.dirty, busy: ladderState.busy || dialogState.busy }); }, [ladderState, dialogState, onEditorStateChange]);
   const display = usePrivacyText();
   const [records, setRecords] = useState(emptyRecords);
   const [activeCategory, setActiveCategory] = useState("codex-api-key");
@@ -488,6 +494,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
       ...preparedDraft,
       models: preparedDraft.models.filter((model) => model.name.trim()),
     };
+    if (!validConnectionPool(preparedDraft.connectionPool)) return { saved: false, target: "form", error: copy("proxy.upstream.groups.invalidKey", { field: copy("proxy.pool.title") }) };
     const baseUrlRequired = definition.openAi || definition.section === "codex-api-key";
     const remarkRequired = definition.openAi && activeCategory !== "deepseek" && !grouped;
     const parsedApiKeys = grouped
@@ -761,6 +768,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
 
   return (
     <div className="flex flex-col gap-4">
+      <RoutingLadder key={activeSection} section={activeSection} groups={records[activeSection] || []} onEditorStateChange={setLadderState} onSaved={() => loadProviders(false)} onReloaded={latest => setRecords(current => ({ ...current, [activeSection]: latest }))} />
       <p className="text-sm text-oai-gray-500 dark:text-oai-gray-400">{copy("proxy.upstreams.subtitle")}</p>
       <OpenCodeFreePanel onChanged={() => loadProviders(false)} />
       <IntegrationsPanel onChanged={() => loadProviders(false)} />
@@ -775,8 +783,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
                 <button
                   type="button"
                   key={definition.id}
-                  onClick={() => setActiveCategory(definition.id)}
-                  disabled={busy}
+                  disabled={busy || ladderState.dirty || ladderState.busy} onClick={() => setActiveCategory(definition.id)}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 disabled:opacity-60 ${
                     active
                       ? "bg-oai-black text-white dark:bg-oai-white dark:text-oai-black"
@@ -1024,7 +1031,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
 
       {dialogOpen ? (
         <UpstreamFormDialog
-          onEditorStateChange={onEditorStateChange}
+          onEditorStateChange={setDialogState}
           activeCategory={activeCategory}
           editingRow={editingRow}
           initialDraft={dialogDraft}
@@ -1643,12 +1650,14 @@ function UpstreamFormDialog({
                 </button>
               ) : null}
             </div>
+            <ConnectionPoolEditor value={draft.connectionPool} disabled={busy} onChange={connectionPool => setDraft(current => ({ ...current, connectionPool }))} />
             {draft.groupKeys ? (
               <ProviderGroupKeysEditor
                 keys={draft.groupKeys}
                 section={activeSection}
                 disabled={busy}
                 shared={{
+                  "connection-pool": draft.connectionPool,
                   models: draft.models,
                   priority: draft.priority ? Number(draft.priority) : undefined,
                   prefix: draft.prefix,

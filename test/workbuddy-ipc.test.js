@@ -86,7 +86,7 @@ test("the limits aggregation retains Free and cancels IPC when the provider budg
   const result = await getUsageLimits(options);
   assert.equal(result.workbuddy.plan_label, "Free");
   assert.equal(result.workbuddy.source, "ipc");
-  assert.equal(Object.hasOwn(result, "workbuddyAi"), false);
+  assert.equal(result.workbuddyAi.configured, false);
   assert.equal(result.workbuddy.primary_window.limit_credits, 500);
 
   // Without the opt-in the aggregate never opens the local proxy or reads its
@@ -106,7 +106,10 @@ test("the limits aggregation retains Free and cancels IPC when the provider budg
   const timeout = await getUsageLimits({ ...options,
     env: { HOME: broker.root, WORKBUDDY_HOME: stalled.home }, providerTimeoutMs: 60,
   });
+  // This broker has no provable account credentials, so it must not reuse
+  // another broker's successful quota. Scoped fallback is tested separately.
   assert.match(timeout.workbuddy.error, /timed out/);
+  assert.equal(timeout.workbuddy.stale, undefined);
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(stalled.sockets.size, 0);
 });
@@ -194,4 +197,21 @@ test("discovery files must be private regular files on Unix", { skip: process.pl
   fs.renameSync(broker.discoveryPath, original);
   fs.symlinkSync(original, broker.discoveryPath);
   assert.throws(() => readWorkbuddyIpcDiscovery(broker.home), /connection information is unavailable/);
+});
+
+test("a verified credential retains IPC last-good data only in its own scope", async t => {
+  let unavailable = false;
+  const broker = await createWorkbuddyBroker(t, { respond: apiPath => {
+    if (unavailable) return { code: 503, msg: 'unavailable' };
+    const body = quotaResponse(apiPath);
+    if (body.data.Accounts) for (const row of body.data.Accounts) row.CycleEndTime = '2099-01-01 00:00:00';
+    return body;
+  } });
+  const auth = path.join(broker.root, 'auth.info');
+  fs.writeFileSync(auth, JSON.stringify({ auth: { domain: 'www.workbuddy.cn', accessToken: { $wbEncrypted: 1, envelope: 'account-A' } } }));
+  const options = { home: broker.root, workbuddyHome: broker.home, env: { HOME: broker.root }, authFiles: [auth], nowMs: Date.parse('2026-11-03T01:00:00Z') };
+  assert.equal((await fetchWorkbuddyLimits(options)).source, 'ipc'); unavailable = true;
+  assert.equal((await fetchWorkbuddyLimits(options)).stale, true);
+  fs.writeFileSync(auth, JSON.stringify({ auth: { domain: 'www.workbuddy.cn', accessToken: { $wbEncrypted: 1, envelope: 'account-B' } } }));
+  assert.match((await fetchWorkbuddyLimits(options)).error, /quota.*rejected/);
 });

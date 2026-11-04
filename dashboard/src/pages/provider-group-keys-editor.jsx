@@ -1,3 +1,4 @@
+import { ConnectionPoolEditor } from "./connection-pool-editor";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { copy } from "../lib/copy";
@@ -231,6 +232,7 @@ export function ProviderGroupKeysEditor({ keys, shared, section, disabled, onCha
                     </div>
                   ) : null}
                 </div>
+                <ConnectionPoolEditor value={key["connection-pool"]} inherited={shared["connection-pool"] || {}} disabled={disabled} onChange={value => set(draft.id, "connection-pool", value)} />
                 {section === "codex-api-key" ? (
                   <label className="rounded-md border border-oai-gray-100 p-2 text-xs font-medium text-oai-gray-700 dark:border-oai-gray-800 dark:text-oai-gray-300">
                     <span>WebSocket</span>

@@ -981,3 +981,21 @@ html.native-windows-app .tt-native-glass-shell aside[data-native-sidebar] {
     background: linear-gradient(180deg, oklch(28% 0.004 145) 0%, oklch(24% 0.003 145) 100%);
   }
 }
+
+/* Optional local appearance preferences; default tokens stay unchanged. */
+:root[data-aitool-accent="blue"] {
+  --brand-primary: #2563eb; --brand-primary-dark: #1d4ed8; --brand-primary-light: #3b82f6;
+  --brand-50: #eff6ff; --brand-100: #dbeafe; --brand-200: #bfdbfe; --brand-300: #93c5fd;
+  --brand-400: #60a5fa; --brand-500: #3b82f6; --brand-600: #2563eb; --brand-700: #1d4ed8;
+  --brand-800: #1e40af; --brand-900: #1e3a8a; --brand-950: #172554;
+}
+:root[data-aitool-accent="copper"] {
+  --brand-primary: #b45309; --brand-primary-dark: #92400e; --brand-primary-light: #d97706;
+  --brand-50: #fffbeb; --brand-100: #fef3c7; --brand-200: #fde68a; --brand-300: #fcd34d;
+  --brand-400: #fbbf24; --brand-500: #d97706; --brand-600: #b45309; --brand-700: #92400e;
+  --brand-800: #78350f; --brand-900: #451a03; --brand-950: #271000;
+}
+.aitool-wallpaper-shell { background-position: center; background-size: cover; background-repeat: no-repeat; }
+.aitool-wallpaper-shell::before { content: ""; position: absolute; inset: 0; background: rgb(246 249 246 / 75%); pointer-events: none; }
+.dark .aitool-wallpaper-shell::before { background: rgb(5 6 5 / 75%); }
+.aitool-wallpaper-shell > * { position: relative; }

@@ -107,12 +107,12 @@ actor APIClient {
     /// `devinEnabled` is the user's Settings provider selection. Only when it is
     /// true does the request carry `devin=1` plus the local-auth header that
     /// lets the server read the Devin CLI credentials; omitted means off.
-    func fetchUsageLimits(devinEnabled: Bool = false) async throws -> UsageLimitsResponse {
+    func fetchUsageLimits(devinEnabled: Bool = false, workbuddyEnabled: Bool = false, workbuddyAiEnabled: Bool = false, hiddenProviders: [String] = []) async throws -> UsageLimitsResponse {
         try await fetch(
             "/functions/tokentracker-usage-limits",
-            queryItems: devinEnabled ? [URLQueryItem(name: "devin", value: "1")] : [],
+            queryItems: (devinEnabled ? [URLQueryItem(name: "devin", value: "1")] : []) + (workbuddyEnabled ? [URLQueryItem(name: "workbuddy", value: "1")] : []) + [URLQueryItem(name: "workbuddyAi", value: workbuddyAiEnabled ? "1" : "0"), URLQueryItem(name: "hidden", value: hiddenProviders.sorted().joined(separator: ","))],
             requestTimeout: Self.usageLimitsRequestTimeout,
-            requiresLocalAuth: devinEnabled
+            requiresLocalAuth: devinEnabled || workbuddyEnabled || workbuddyAiEnabled
         )
     }
 

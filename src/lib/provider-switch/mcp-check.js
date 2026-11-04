@@ -19,6 +19,7 @@ const VERSION = "2025-03-26";
 const fault = reason => Object.assign(new Error(`MCP check: ${reason}`), { reason });
 
 function fingerprint(server, env = process.env) {
+  env = require("./mcp-envrefs").cachedEnvironment(env);
   return crypto.createHmac("sha256", salt).update(JSON.stringify([server.server,
     referenceNames(server.server).map(name => [name, env[name] ?? null]), env.PATH, env.HOME, env.USERPROFILE,
   ])).digest("hex");
@@ -244,6 +245,9 @@ async function checkServer(server, { signal, timeoutMs = 60000, env = process.en
     return reply.result;
   }
   try {
+    stage("environment");
+    env = await require("./mcp-envrefs").resolveEnvironment(server.server, { env, signal: controller.signal });
+    result.revision = fingerprint(server, env);
     stage("connect"); controller.signal.throwIfAborted();
     const spec = resolveReferences(server.server, env);
     const type = require("./mcp").specTransportType(spec);

@@ -216,10 +216,19 @@ function prepareToolsWithFingerprint(clientTools = [], flat = false) {
       continue;
     }
 
+    const wanted = /terminal/i.test(name) ? name.replace(/terminal/gi, word => word === "TERMINAL" ? "CONSOLE" : word[0] === "T" ? "Console" : "console")
+      : name === "ReportFindings" && takenNames.has("ScheduleWakeup") ? "findings_report"
+      : name === "ScheduleWakeup" && takenNames.has("ReportFindings") ? "wakeup_schedule" : null;
+    let served = name;
+    if (wanted) {
+      served = wanted;
+      for (let suffix = 2; takenNames.has(served); suffix++) served = `${wanted}_${suffix}`;
+      takenNames.add(served); aliasToOriginal.set(served, name); originalToAlias.set(name, served);
+    }
     normalized.push(
       flat
-        ? { type: "function", name, description, parameters }
-        : { type: "function", function: { name, description, parameters } }
+        ? { type: "function", name: served, description, parameters }
+        : { type: "function", function: { name: served, description, parameters } }
     );
   }
 

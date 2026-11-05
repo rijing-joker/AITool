@@ -593,7 +593,7 @@ export type PiPromptFile = {
   content: string;
 };
 
-export type McpAppId = "claude" | "codex" | "gemini" | "agy" | "grokbuild" | "opencode" | "hermes" | "mcode" | "pi" | "kimi" | "omp" | "dsh";
+export type McpAppId = "openclaw" | "claude" | "codex" | "gemini" | "agy" | "grokbuild" | "opencode" | "hermes" | "mcode" | "pi" | "kimi" | "omp" | "dsh";
 
 export interface McpServerSpec {
   type?: "stdio" | "http" | "sse" | string;
@@ -649,6 +649,7 @@ export interface McpMutationResult {
 
 export interface McpHubStatus { enabled: boolean; address: string | null; connectedApps: string[]; recoveryRequired: boolean; failures?: string[] }
 export const mcpApi = {
+  exchange(body: unknown): Promise<any> { return mutate("/api/provider-switch/mcp/json", "POST", body); },
   setHub(enabled: boolean): Promise<{ ok: true; hub: McpHubStatus & { failures: string[] } }> { return mutate("/api/provider-switch/mcp/hub", "POST", { enabled }); },
   async hubConnection(app = "all"): Promise<{ ok: true; hub: McpHubStatus; connection: unknown }> { const response = await fetch(`/api/provider-switch/mcp/hub?app=${encodeURIComponent(app)}`, { headers: await getLocalApiAuthHeaders() }); return parseResponse(response); },
   list(): Promise<{ ok: true; servers: McpServer[]; apps: McpAppId[]; checks: Record<string, McpCheckResult | null>; toolFilterApps: McpAppId[]; hub?: McpHubStatus }> {

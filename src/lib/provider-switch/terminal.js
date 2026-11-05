@@ -25,11 +25,13 @@ async function launch(binary, args = [], env = process.env, { resolve = resolveB
   return { launched: true };
 }
 async function launchNative(app, options = {}) {
-  if (!["dsh", "omp"].includes(app)) throw new Error("Unsupported CLI launch");
+  if (!["dsh", "omp", "claude", "codex"].includes(app)) throw new Error("Unsupported CLI launch");
   const binary = await (options.resolve || resolveBinaryPath)(app);
   if (!binary) throw new Error(`${app} CLI is not installed`);
   const env = { ...process.env };
   if (app === "omp") env.PI_CODING_AGENT_DIR = require("./omp").agentDir(env);
-  return launch(binary, [], env, options);
+  if (app === "claude") env.CLAUDE_CONFIG_DIR = require("./paths").appDirectory("claude");
+  if (app === "codex") env.CODEX_HOME = require("./paths").appDirectory("codex");
+  return launch(binary, await require("./client-options").launchArgs(app), env, options);
 }
 module.exports = { launch, launchNative };

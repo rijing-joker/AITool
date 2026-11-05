@@ -37,10 +37,10 @@ async function read() {
 const save = async value => { await directory(paths.providerSwitchRoot(), true); await privateFile(storePath()); await writeFileAtomic(storePath(), JSON.stringify(value, null, 2) + "\n", { mode: 0o600 }); };
 const address = (state, app = "all") => `http://127.0.0.1:${state.port}/api/mcp/hub/${app}`;
 const spec = (state, app) => ({ type: "http", url: address(state, app), headers: { Authorization: `Bearer ${state.token}` } });
-async function project(state, app, servers) {
+async function project(state, app, servers, options = {}) {
   const file = native.mcpLiveFiles()[app];
   if (!file) return;
-  await require("./native-save-lock").withNativeSaveLock(app, file.path, async () => {
+  const apply = async () => {
     await privateFile(file.path);
     const before = await contents(file.path), previous = state.entries[app];
     if (previous && hash(before) !== previous.hash) throw new Error(`${app}: MCP configuration changed outside AiTool; recovery copies were kept`);
@@ -105,9 +105,11 @@ async function project(state, app, servers) {
     }
     await native.upsertServerInFile(app, file, ID, spec(state, app));
     receipt.hash = hash(await contents(file.path)); await save(state);
-  });
+  };
+  if (options.alreadyLocked?.includes(file.path)) await apply();
+  else await require("./native-save-lock").withNativeSaveLock(app, file.path, apply);
 }
-async function projectDsh(state, servers) {
+async function projectDsh(state, servers, options = {}) {
   const dsh = require("./dsh"), selected = servers.filter(row => row.apps?.dsh), useHub = state.enabled && selected.some(row => row.hubMode !== "direct");
   const files = paths.targetFiles("dsh").filter(file => file.id !== "credentials"), writes = [], receipts = [];
   for (const file of files) {
@@ -136,7 +138,7 @@ async function projectDsh(state, servers) {
     state.entries[row.key] = { backup, beforeHash: hash(row.before), hash: hash(row.before), ids: selected.map(server => server.id) };
   }
   await save(state);
-  await require("./native-transaction").apply("dsh-hub", writes);
+  await require("./native-transaction").apply("dsh-hub", writes, { alreadyLocked: options.alreadyLocked });
   for (const row of receipts) {
     if (useHub) { state.entries[row.key].hash = hash(row.next); state.entries[row.key].ids = selected.map(server => server.id); }
     else delete state.entries[row.key];
@@ -150,16 +152,21 @@ async function setEnabled(enabled, port) {
   return withFileLock(storePath(), async () => {
     const state = await read(); state.enabled = enabled; state.port = port; state.token ||= crypto.randomBytes(32).toString("hex"); await save(state);
     const servers = await native.listServers(), failures = [];
-    for (const app of native.MCP_APPS) try { await (app === "dsh" ? projectDsh(state, servers) : project(state, app, servers)); } catch (error) { failures.push(error.message); }
+    for (const app of native.MCP_APPS.filter(app => app !== "openclaw")) try { await (app === "dsh" ? projectDsh(state, servers) : project(state, app, servers)); } catch (error) { failures.push(error.message); }
     await require("./mcp-hub").hub().prune();
     return { ...view(state), failures };
   });
 }
-async function syncApp(app) {
+async function withSyncLock(action) {
   await directory(paths.providerSwitchRoot(), true);
-  return withFileLock(storePath(), async () => { const state = await read(); const servers = await native.listServers(); await (app === "dsh" ? projectDsh(state, servers) : project(state, app, servers)); await require("./mcp-hub").hub().prune(); });
+  return withFileLock(storePath(), action);
+}
+async function syncApp(app, options = {}) {
+  if (app === "openclaw") return; // Native OpenClaw entries remain direct.
+  const apply = async () => { const state = await read(); const servers = await native.listServers(); await (app === "dsh" ? projectDsh(state, servers, options) : project(state, app, servers, options)); await require("./mcp-hub").hub().prune(); };
+  return options.hubLocked ? apply() : withSyncLock(apply);
 }
 function view(state) { return { enabled: state.enabled, address: state.port ? address(state) : null, connectedApps: [...new Set(Object.keys(state.entries).map(key => key.startsWith("dsh-") ? "dsh" : key))], recoveryRequired: !state.enabled && Object.keys(state.entries).length > 0 }; }
 async function status() { return view(await read()); }
-async function connection(app = "all") { const state = await read(); if (!state.enabled || (app !== "all" && !native.MCP_APPS.includes(app))) throw new Error("MCP Hub is disabled or this client is unsupported"); return { mcpServers: { [ID]: spec(state, app) } }; }
-module.exports = { ID, read, status, connection, setEnabled, syncApp };
+async function connection(app = "all") { const state = await read(); if (!state.enabled || app === "openclaw" || (app !== "all" && !native.MCP_APPS.includes(app))) throw new Error("MCP Hub is disabled or this client is unsupported"); return { mcpServers: { [ID]: spec(state, app) } }; }
+module.exports = { ID, read, status, connection, setEnabled, syncApp, withSyncLock };

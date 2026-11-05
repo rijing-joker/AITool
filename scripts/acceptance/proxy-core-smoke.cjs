@@ -45,7 +45,7 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
       response.writeHead(200, { 'content-type': 'application/json' });
       writer.end(JSON.stringify({ id: 'chatcmpl-fixture', object: 'chat.completion', created: Math.floor(Date.now()/1000), model: 'fixture-model',
         choices: [{ index: 0, message: { role: 'assistant', content: tool ? null : reply, ...(tool ? { tool_calls: [toolCall] } : {}) }, finish_reason: tool ? 'tool_calls' : 'stop' }],
-        usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 25 }, completion_tokens_details: { reasoning_tokens: 5 } } }));
+        usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 25, cached_tokens_details: { image_tokens: 8, audio_tokens: 4 } }, completion_tokens_details: { reasoning_tokens: 5 } } }));
       return;
     }
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -56,7 +56,7 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     } else event({ role: 'assistant', content: reply });
     if (truncated) { writer.end(); return; }
     if (canceled) { response.once("close", () => { cancellationObserved = true; }); return; }
-    event({}, tool ? 'tool_calls' : 'stop', { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 25 }, completion_tokens_details: { reasoning_tokens: 5 } });
+    event({}, tool ? 'tool_calls' : 'stop', { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 25, cached_tokens_details: { image_tokens: 8, audio_tokens: 4 } }, completion_tokens_details: { reasoning_tokens: 5 } });
     writer.end('data: [DONE]\n\n');
   });
   let child, bridge;
@@ -76,7 +76,9 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     await fsp.mkdir(config.oauth['auth-dir']);
     await fsp.writeFile(path.join(root, 'config.yaml'), YAML.stringify(config), { mode: 0o600 });
     const output = fs.openSync(path.join(root, 'core.log'), 'a');
-    child = cp.spawn(core, ['-config', path.join(root, 'config.yaml'), '-local-model'], { cwd: root, stdio: ['ignore', output, output] });
+    const launchDirectory = path.join(root, 'launch');
+    await fsp.mkdir(launchDirectory);
+    child = cp.spawn(core, ['-config', path.join(root, 'config.yaml'), '-local-model'], { cwd: launchDirectory, stdio: ['ignore', output, output] });
     fs.closeSync(output);
     const base = `http://127.0.0.1:${port}`;
     const fetchAt = (route, options = {}) => fetch(base + route, { ...options, signal: AbortSignal.timeout(15000) });
@@ -171,8 +173,17 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     checks.push('v8 canonical credential snapshot');
     const snapshot = await fetchAt('/v8/management/config.yaml', { headers: managementHeaders });
     assert.equal(snapshot.status, 200);
-    const revision = snapshot.headers.get('etag');
-    await snapshot.text();
+    let revision = snapshot.headers.get('etag');
+    const nativeBefore = YAML.parse(await snapshot.text());
+    const fieldPatch = { 'routing.session-affinity-ttl': '30m', 'upstream.codex.stream-bootstrap-timeout': '0', 'requests.streaming.send-keepalive-before-ft': false, 'routing.cooldown.transient-error-cooldown-seconds': -1, 'client.codex.web-search-result-cache.ttl': '24h' };
+    const nativeNext = req('./src/lib/proxy/config-fields').applyPatch(nativeBefore, fieldPatch);
+    const fieldSave = await fetchAt('/v8/management/config.yaml', { method: 'PUT', headers: { ...managementHeaders, 'if-match': revision, 'content-type': 'application/yaml' }, body: YAML.stringify(nativeNext) });
+    assert.equal(fieldSave.status, 200, await fieldSave.text());
+    const nativeAfter = await fetchAt('/v8/management/config.yaml', { headers: managementHeaders });
+    revision = nativeAfter.headers.get('etag');
+    const nativeFields = req('./src/lib/proxy/config-fields').readFields(YAML.parse(await nativeAfter.text()));
+    for (const [field, value] of Object.entries(fieldPatch)) assert.equal(nativeFields[field], value, field);
+    checks.push('native typed settings:duration/zero/streaming/cooldown round trip');
     assert.ok(revision);
     const nextKeys = [clientKey, 'fixture-extra-client'];
     const saved = await fetchAt('/v8/management/config/access/api-keys', { method: 'PUT', headers: { ...managementHeaders, 'if-match': revision, 'content-type': 'application/json' }, body: JSON.stringify(nextKeys) });
@@ -219,6 +230,11 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
       // limitation instead of claiming all truncations are detected.
       if (['claude', 'responses'].includes(result.format)) assert.equal(record.failed, true, `${result.format} clean EOF must fail`);
     }
+    const media = records.find(row => row.usage_details?.modalities || row.usageDetails?.modalities);
+    assert.ok(media, 'RESP did not retain cached media metadata');
+    const modalities = media.usage_details?.modalities || media.usageDetails.modalities;
+    assert.equal(modalities.cached_image_tokens, 8); assert.equal(modalities.cached_audio_tokens, 4);
+    checks.push('RESP cached image/audio subsets:metadata only');
     const rawRecords = JSON.stringify(records);
     assert.ok(!rawRecords.includes(clientKey));
     assert.ok(!rawRecords.includes('fixture-upstream-key'));
@@ -226,6 +242,21 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     const cancellationRecord = records.find(row => row.alias === "smoke-cancel");
     assert.ok(cancellationRecord);
     assert.equal(cancellationRecord.canceled, true);
+    if (process.env.AITOOL_SMOKE_PLUGIN) {
+      paths.proxyRoot = root;
+      const plugins = req('./src/lib/proxy/local-plugins');
+      const before = await plugins.status();
+      const installed = await plugins.install({ file: process.env.AITOOL_SMOKE_PLUGIN, etag: before.etag });
+      assert.equal(installed.configs[installed.installed.id].enabled, false);
+      const discovered = installed.plugins.find(row => row.id === installed.installed.id);
+      assert.ok(discovered?.path, 'core must discover the library, not just list its configured ID');
+      assert.equal(path.isAbsolute(discovered.path), true);
+      assert.ok((await fsp.stat(discovered.path)).isFile());
+      assert.match(installed.installed.sha256, /^[a-f0-9]{64}$/);
+      await assert.rejects(plugins.install({ file: process.env.AITOOL_SMOKE_PLUGIN, etag: before.etag }), /CONFLICT/);
+      await assert.rejects(plugins.install({ file: process.env.AITOOL_SMOKE_PLUGIN, etag: installed.etag }), /already installed/);
+      checks.push('native plugin management:discovered from another cwd/local install disabled/fresh revision/no overwrite');
+    }
     console.log(JSON.stringify({ checks, truncation, cancellation: { canceled: cancellationRecord.canceled, failureStatus: cancellationRecord.failure_status }, upstreamCalls: calls.length, records: records.length, uniqueRequests: new Set(records.map(row => row.request_id)).size, buckets: buckets.size, freshInput: sum(buckets, 'input_tokens'), cachedInput: sum(buckets, 'cached_input_tokens'), output: sum(buckets, 'output_tokens') }, null, 2));
   } finally {
     bridge?.stopBridge();

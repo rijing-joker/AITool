@@ -1,3 +1,4 @@
+import { UpstreamZaiQuota } from "./upstream-zai-quota";
 import { RoutingLadder } from "./routing-ladder.jsx";
 import { ConnectionPoolEditor } from "./connection-pool-editor";
 import { validConnectionPool } from "../lib/easy-providers";
@@ -258,7 +259,7 @@ function SortableUpstreamRow({ row, disabled, dragLabel, isDragOver, children })
     <div
       ref={setNodeRef}
       style={style}
-      className={`group relative flex items-center gap-3 rounded-xl border bg-white px-3 py-3 transition-colors dark:bg-oai-gray-900 ${
+      className={`group relative grid grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3 gap-y-2 rounded-xl border bg-white px-3 py-3 transition-colors sm:flex sm:items-center dark:bg-oai-gray-900 ${
         isDragging
           ? "border-oai-brand-400 shadow-lg dark:border-oai-brand-500"
           : isDragOver
@@ -268,7 +269,7 @@ function SortableUpstreamRow({ row, disabled, dragLabel, isDragOver, children })
     >
       <button
         type="button"
-        className="-ml-1 cursor-grab touch-none rounded-md p-1 text-oai-gray-300 transition-colors hover:bg-oai-gray-100 hover:text-oai-gray-500 active:cursor-grabbing disabled:opacity-40 dark:text-oai-gray-600 dark:hover:bg-oai-gray-800 dark:hover:text-oai-gray-300"
+        className="-ml-1 flex h-10 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-oai-gray-300 transition-colors hover:bg-oai-gray-100 hover:text-oai-gray-500 active:cursor-grabbing disabled:opacity-40 dark:text-oai-gray-600 dark:hover:bg-oai-gray-800 dark:hover:text-oai-gray-300"
         disabled={disabled}
         aria-label={dragLabel}
         title={dragLabel}
@@ -887,7 +888,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
                       isDragOver={dragOverId === providerDragId(row)}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <ProviderIcon className="h-4 w-4 shrink-0 text-oai-gray-400" />
                           <strong className="min-w-0 truncate text-sm font-medium text-oai-black dark:text-white" title={display(row.name)}>
                             {display(row.name)}
@@ -908,7 +909,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
                             </span>
                           ) : null}
                         </div>
-                        <div className="mt-1 flex min-w-0 items-center gap-3 text-xs text-oai-gray-500 dark:text-oai-gray-400">
+                        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-oai-gray-500 dark:text-oai-gray-400">
                           <code className="shrink-0 font-mono" title={copy("proxy.upstream.keys.count", { count: row.apiKeys.length })}>
                             {manyKeys
                               ? copy("proxy.upstream.keys.summary", { key: maskSecret(row.apiKey), count: row.apiKeys.length })
@@ -973,8 +974,9 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
                             </span>
                           ) : null}
                         </div>
+                        <UpstreamZaiQuota key={providerHealthIdentity(row)} row={row} />
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="col-start-2 flex shrink-0 flex-wrap items-center gap-1.5">
                         <Button
                           variant="secondary"
                           size="sm"

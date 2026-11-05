@@ -103,14 +103,14 @@ function projectMcp(text, id, spec) {
   if (!before.length) return (text.match(/^\s*(?:#[^\n]*\n)*/)?.[0] || "") + YAML.stringify(next);
   return require("./yaml-text").patch(text, next);
 }
-async function mcp(id, spec) {
+async function mcp(id, spec, { alreadyLocked } = {}) {
   const fs = require("node:fs/promises"), files = require("./paths").targetFiles("dsh").filter(file => file.id !== "credentials"), writes = [];
   for (const file of files) {
     const before = await fs.readFile(file.path, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; });
     const content = projectMcp(before || "[]\n", id, spec);
     if (content !== before && (spec || before !== null)) writes.push({ file, before, content });
   }
-  return require("./native-transaction").apply("dsh-mcp", writes);
+  return require("./native-transaction").apply("dsh-mcp", writes, { alreadyLocked });
 }
 
 function targetFiles(root) {

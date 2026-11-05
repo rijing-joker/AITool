@@ -23,6 +23,7 @@ const TIER_LABEL_KEYS = {
   five_hour: "pswitch.quota.tier.five_hour",
   weekly: "pswitch.quota.tier.weekly",
   monthly: "pswitch.quota.tier.monthly",
+  mcp: "proxy.zai.mcp",
 };
 
 function countdown(resetAt, now) {
@@ -190,7 +191,7 @@ export function ProviderQuotaLine({ app, provider }) {
               className="inline-flex items-center gap-1 tabular-nums text-oai-gray-500 dark:text-oai-gray-400"
               title={tier.reset_at ? `${copy("pswitch.quota.reset_in", { time: reset ?? "—" })} (${new Date(tier.reset_at).toLocaleString()})` : undefined}
             >
-              {copy(TIER_LABEL_KEYS[tier.id] ?? "pswitch.quota.tier.monthly")}
+              {copy(TIER_LABEL_KEYS[tier.id] ?? "proxy.zai.unknown")}
               <span className={tierTone(left)}>
                 {copy(showUsed ? "pswitch.quota.used" : "pswitch.quota.left", { value: shown })}
               </span>

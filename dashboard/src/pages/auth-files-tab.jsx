@@ -1,4 +1,5 @@
 const credentialIdentity = file => `${authFileName(file)}:${authFileCooldownResetIndex(file) || ""}`;
+import { CardLayoutControl, useCardLayout, cardLayoutClass } from "../ui/components/CardLayoutControl";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import {
@@ -550,7 +551,7 @@ function CredentialSettingsDialog({ name, provider, onClose, onSaved, onEditorSt
         className="flex min-h-0 flex-1 flex-col"
       >
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4" aria-busy={loading}>
-          {loading ? (
+        {loading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-sm text-oai-gray-400">
               <LoaderCircle className="h-5 w-5 animate-spin" />
               {copy("proxy.upstream.loading")}
@@ -1037,6 +1038,7 @@ function OauthModelsDialog({ target, onClose }) {
 // --- main tab ----------------------------------------------------------------
 
 export function AuthFilesTab({ onDirty, onEditorStateChange }) {
+  const [layout, setLayout] = useCardLayout("credentials");
   const [snapshot, setSnapshot] = useState({ files: [], receivedAtMs: 0, observedAt: undefined });
   const [filter, setFilter] = useState("");
   const [selectedNames, setSelectedNames] = useState(new Set());
@@ -1360,6 +1362,7 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
           {copy("proxy.creds.summary", { files: files.length, disabled: disabledCount })}
         </p>
         <div className="flex flex-wrap items-center gap-2">
+          <CardLayoutControl layout={layout} onChange={setLayout} />
           <Button
             variant="secondary"
             size="sm"
@@ -1454,7 +1457,7 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-2">
+          <div className={`${cardLayoutClass(layout)} p-3`}>
             {visibleFiles.map((file) => {
               const name = authFileName(file);
               const Icon = PROVIDER_ICONS[providerKeyForFile(file)] ?? Sparkles;
@@ -1496,6 +1499,10 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
                       <strong className="block truncate text-sm" title={display(identity || name)}>{display(identity || name)}</strong>
                     </div>
                   </header>
+                  {layout === "compact" ? <p className="mt-2 text-xs">{copy(disabled ? "proxy.creds.filter.disabled" : "proxy.creds.filter.enabled")} · {copy("proxy.creds.priority.button", { priority })}</p> : null}
+                  {file.plan_type || file.planType ? <p className="mt-2 text-xs text-oai-gray-500 dark:text-oai-gray-400">{file.plan_type || file.planType}</p> : null}
+                  <CredentialPluginQuota key={credentialIdentity(file)} file={file} compact={layout === "compact"} />
+                  <details key={layout} open={layout !== "compact"}><summary className={layout === "compact" ? "mt-2 min-h-10 cursor-pointer text-xs" : "hidden"}>{copy("shared.card_layout.details")}</summary>
                   {identity ? (
                     <p className="mt-1 truncate font-mono text-xs text-oai-gray-400 dark:text-oai-gray-500" title={display(name)}>{display(name)}</p>
                   ) : null}
@@ -1529,7 +1536,6 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
                     </div>
                   ) : null}
                   {!uniqueName ? <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{copy("proxy.creds.duplicateName")}</p> : null}
-                  <CredentialPluginQuota key={credentialIdentity(file)} file={file} />
                   <footer className="mt-3 flex flex-wrap items-center gap-1.5">
                     {isOauth ? <Button variant="secondary" size="sm" disabled={busy || disabled} onClick={() => void runBatch("refresh", file)}>{copy("proxy.creds.refreshOne")}</Button> : null}
                     <Button
@@ -1582,6 +1588,7 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </footer>
+                  </details>
                 </article>
               );
             })}

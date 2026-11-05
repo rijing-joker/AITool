@@ -28,6 +28,7 @@ function cache(value) {
 function normalizeDetails(record) {
   const old = object(record.usageDetails), out = {};
   const add = (key, value) => { if (Object.keys(value).length) out[key] = value; };
+  add("modalities", numbers({ ...old.modalities, ...record.tokens }, ["text_input_tokens", "image_input_tokens", "audio_input_tokens", "video_input_tokens", "file_input_tokens", "cached_text_tokens", "cached_image_tokens", "cached_audio_tokens", "text_output_tokens", "image_output_tokens", "audio_output_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens"]));
   add("cache", cache(record.cache_details ?? old.cache));
   add("tools", numbers(record.tool_usage_details ?? old.tools, TOOLS));
   add("media", numbers(record.media_counts ?? old.media, ["prompt_media", "completion_media", "prompt_audio", "audio_seconds"]));

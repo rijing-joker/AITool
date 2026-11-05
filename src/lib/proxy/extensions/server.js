@@ -21,8 +21,8 @@ function createServer(configOptions = options) {
       json(res, { ok: true }); for (const controller of active) controller.abort();
       setImmediate(() => { server.close(); server.closeAllConnections(); }); return;
     }
-    const match = /^\/(magpie|workbuddy|workbuddy-ai|routing)\/v1\/chat\/completions$/.exec(req.url || "");
-    if (req.method !== "POST" || !match || !config.enabled[match[1]]) { req.resume(); return json(res, { error: { code: "not_found" } }, 404); }
+    const match = /^\/(magpie|workbuddy|workbuddy-ai|routing)\/v1\/(chat\/completions|messages|responses)$/.exec(req.url || "");
+    if (req.method !== "POST" || !match || !config.enabled[match[1]] || (match[1] !== "routing" && match[2] !== "chat/completions")) { req.resume(); return json(res, { error: { code: "not_found" } }, 404); }
     if (active.size >= 12 || req.headers["x-aitool-extension-hop"]) { req.resume(); return json(res, { error: { code: "extension_loop_or_busy" } }, 503); }
     const controller = new AbortController(); active.add(controller);
     const timer = setTimeout(() => controller.abort(), 120000);
@@ -31,7 +31,7 @@ function createServer(configOptions = options) {
       const raw = await require("../opencode-free/protocol").readRequestBody(req, 8 * 1024 * 1024, controller.signal);
       let body; try { body = JSON.parse(raw); } catch { return json(res, { error: { code: "invalid_json" } }, 400); }
       const module = match[1] === "magpie" ? require("./magpie") : match[1] === "routing" ? require("./routing") : require("./workbuddy");
-      await module.forward({ kind: match[1], req, res, body, signal: controller.signal, options: configOptions, pipeline });
+      await module.forward({ kind: match[1], protocol: match[2], req, res, body, signal: controller.signal, options: configOptions, pipeline });
     } catch {
       if (!res.headersSent) json(res, { error: { code: controller.signal.aborted ? "canceled_or_timeout" : "extension_failed" } }, controller.signal.aborted ? 504 : 502); else res.destroy();
     } finally { clearTimeout(timer); active.delete(controller); res.off("close", close); }

@@ -81,6 +81,7 @@ function localPreset(app, server) {
           name: row.displayName, reasoning: row.reasoningLevels.some((level) => level !== "none"),
           limit: { context: Number(row.contextWindow), output: row.model.startsWith("qwen") || row.model.startsWith("Qwen/") ? 32768 : 65536 },
           modalities: { input: row.inputModalities, output: ["text"] },
+          ...(row.inputModalities.some(value => value !== "text") ? { attachment: true } : {}),
         }])),
       },
     },

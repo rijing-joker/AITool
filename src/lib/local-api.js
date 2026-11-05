@@ -3208,6 +3208,12 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
       try {
         if (method === "GET") {
           const mode = url.searchParams.get("mode") || "installed";
+          if (mode === "files" || mode === "file") {
+            if (!isAuthorizedLocalMutation(req)) { json(res, { ok: false, error: "Unauthorized" }, 401); return true; }
+            const id = url.searchParams.get("id"), target = url.searchParams.get("target");
+            const data = mode === "files" ? skills.skillFiles(id, target) : skills.readSkillFile(id, url.searchParams.get("path"), url.searchParams.get("revision"), target);
+            json(res, { ok: true, ...data }); return true;
+          }
           if (mode === "installed") {
             json(res, { targets: skills.targetList(), skills: skills.listInstalledSkills(), sharedRecovery: skills.listSharedSkillRecovery() });
             return true;

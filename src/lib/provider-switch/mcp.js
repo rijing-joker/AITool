@@ -35,8 +35,8 @@ const toolRules = require("./mcp-tool-rules");
 //                                             settings (timeout, exposure,
 //                                             oauth, …) survive round-trips
 //
-// openclaw has no MCP registry yet (cc-switch: support is WIP) and is
-// excluded, matching its additive spec.
+// OpenClaw 2026.10.10 uses mcp.servers with native transport names;
+// owned entries retain recovery receipts and remain direct when Hub is on.
 //
 // Codex's `[mcp_servers.*]` entries deliberately never get a `type` key —
 // Codex infers the transport from `command` (stdio) vs `url` (streamable
@@ -48,7 +48,7 @@ const toolRules = require("./mcp-tool-rules");
 // abort the batch — live files are independent, and the caller sees every
 // failure aggregated (cc-switch 81c0ff2).
 
-const MCP_APPS = ["claude", "codex", "gemini", "agy", "grokbuild", "opencode", "hermes", "mcode", "pi", "kimi", "dsh", "omp"];
+const MCP_APPS = ["claude", "codex", "gemini", "agy", "grokbuild", "opencode", "hermes", "mcode", "pi", "kimi", "dsh", "omp", "openclaw"];
 
 // The unified spec allows stdio/http/sse. Transport resolution follows
 // cc-switch's spec_transport_type: an explicit type wins, and a spec with a
@@ -151,6 +151,11 @@ function sanitizeServerInput(input) {
     homepage: String(input.homepage || "").slice(0, 300),
     docs: String(input.docs || "").slice(0, 300),
     tags: Array.isArray(input.tags) ? input.tags.map((tag) => String(tag).trim().slice(0, 32)).filter(Boolean).slice(0, 12) : [],
+    ...(input.disabledTools ? { disabledTools: Object.fromEntries(MCP_APPS.filter(app => input.disabledTools?.[app] != null).map(app => {
+      const tools = input.disabledTools[app];
+      if (!Array.isArray(tools) || tools.length > 512 || tools.some(tool => typeof tool !== "string" || !tool || tool.length > 128 || /[\x00-\x1f]/.test(tool))) throw new Error("Invalid disabled MCP tool list");
+      return [app, [...new Set(tools)]];
+    })) } : {}),
   };
 }
 
@@ -558,6 +563,7 @@ const HOME_SUBDIRS = {
   kimi: ".kimi-code",
   dsh: ".dsh",
   omp: ".omp",
+  openclaw: ".openclaw",
 };
 
 function mcpLiveFiles() {
@@ -567,6 +573,7 @@ function defaultMcpLiveFiles() {
   const os = require("node:os");
   const home = os.homedir();
   return {
+    openclaw: { path: paths.targetFiles("openclaw")[0].path, mapKey: "mcp.servers" },
     claude: { path: path.join(home, ".claude.json"), mapKey: "mcpServers" },
     codex: { path: path.join(home, ".codex", "config.toml"), mapKey: "mcp_servers" },
     agy: { path: path.join(home, ".gemini", "config", "mcp_config.json"), mapKey: "mcpServers" },
@@ -582,15 +589,18 @@ function defaultMcpLiveFiles() {
   };
 }
 
-async function upsertServerInApp(app, id, spec) {
+async function upsertServerInApp(app, id, spec, options = {}) {
   const hubState = await require("./mcp-hub-config").read();
-  if (hubState.enabled || hubState.entries[app]) return require("./mcp-hub-config").syncApp(app);
-  if (app === "dsh") { await require("./dsh").mcp(id, spec); return; }
+  if (app !== "openclaw" && (hubState.enabled || hubState.entries[app])) return require("./mcp-hub-config").syncApp(app, options);
+  if (app === "dsh") { await require("./dsh").mcp(id, spec, options); return; }
   const file = mcpLiveFiles()[app];
   if (!["mcode", "omp"].includes(app) && !shouldSyncDir(app)) return;
   const projected = envrefs.projectReferences(app, spec);
-  await require("./native-save-lock").withNativeSaveLock(app, file.path, () => upsertServerWithRules(app, file, id, projected));
-  await toolRules.projectExternal(app, id, true);
+  if (app === "openclaw") return require("./openclaw-mcp").project(file, id, projected, "off", options);
+  const write = () => upsertServerWithRules(app, file, id, projected);
+  if (options.alreadyLocked?.includes(file.path)) await write();
+  else await require("./native-save-lock").withNativeSaveLock(app, file.path, write);
+  await toolRules.projectExternal(app, id, true, { alreadyLocked: app === "opencode" && options.alreadyLocked?.includes(file.path) });
 }
 
 // Caller holds the native file lock; also used when restoring a Hub receipt.
@@ -605,6 +615,7 @@ async function upsertServerWithRules(app, file, id, projected) {
 }
 
 async function upsertServerInFile(app, file, id, spec) {
+  if (app === "openclaw") return require("./openclaw-mcp").project(file, id, spec);
   if (app === "dsh") {
     const text = (await readText(file.path)) ?? "[]\n";
     const next = require("./dsh").projectMcp(text, id, spec);
@@ -719,10 +730,11 @@ function stripInlineMcpEntry(text, id) {
 
 async function removeServerFromApp(app, id, { mode = "off" } = {}) {
   const hubState = await require("./mcp-hub-config").read();
-  if (hubState.enabled || hubState.entries[app]) return require("./mcp-hub-config").syncApp(app);
+  if (app !== "openclaw" && (hubState.enabled || hubState.entries[app])) return require("./mcp-hub-config").syncApp(app);
   if (app === "dsh") { await require("./dsh").mcp(id, null); return; }
   const file = mcpLiveFiles()[app];
   if (!["mcode", "omp"].includes(app) && !shouldSyncDir(app)) return;
+  if (app === "openclaw") return require("./openclaw-mcp").project(file, id, null, mode);
   await require("./native-save-lock").withNativeSaveLock(app, file.path, () => removeServerFromFile(app, file, id, { mode }));
   await toolRules.projectExternal(app, id, false);
   if (["codex", "gemini", "hermes"].includes(app)) await toolRules.commit(app, id, []);
@@ -733,6 +745,7 @@ async function removeServerFromApp(app, id, { mode = "off" } = {}) {
 // the app: pi keeps the entry (marked disabled) so re-enabling restores the
 // user's own settings, while a delete removes it outright.
 async function removeServerFromFile(app, file, id, { mode = "off" } = {}) {
+  if (app === "openclaw") return require("./openclaw-mcp").project(file, id, null, mode);
   if (app === "dsh") {
     const text = await readText(file.path);
     if (text === null) return;
@@ -816,7 +829,7 @@ async function removeServerFromFile(app, file, id, { mode = "off" } = {}) {
 // instead of aborting the batch.
 async function projectServersToApp(app, servers) {
   const hubState = await require("./mcp-hub-config").read();
-  if (hubState.enabled || hubState.entries[app]) { try { await require("./mcp-hub-config").syncApp(app); return []; } catch (error) { return [error.message]; } }
+  if (app !== "openclaw" && (hubState.enabled || hubState.entries[app])) { try { await require("./mcp-hub-config").syncApp(app); return []; } catch (error) { return [error.message]; } }
   const failures = [];
   for (const server of servers) {
     const enabled = server.apps?.[app] === true;
@@ -958,29 +971,41 @@ async function importFromApps(apps) {
   return { changed, skipped, servers: await listServers() };
 }
 
-async function readServersFromApp(app) {
-  const file = mcpLiveFiles()[app];
+async function readServersFromApp(app, { file = mcpLiveFiles()[app], strict = false } = {}) {
+  const loadText = strict ? async filePath => {
+    await require("./agy-fs").privateFile(filePath);
+    return fsp.readFile(filePath, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; });
+  } : readText;
+  const mapFrom = (doc, key) => {
+    if (strict && (doc === null || typeof doc !== "object" || Array.isArray(doc) || (doc[key] != null && !jsonMapGet(doc, key)))) throw new Error(`Invalid ${app} MCP configuration; the native file was kept`);
+    return doc ? jsonMapGet(doc, key) : null;
+  };
   let entries = null;
-  if (app === "dsh") {
-    const rows = require("./dsh").mcpEntries((await readText(file.path)) || "[]");
+  if (app === "openclaw") {
+    const { doc } = await require("./openclaw-mcp").read(file.path);
+    if (strict) { mapFrom(doc, "mcp"); if (doc.mcp) mapFrom(doc.mcp, "servers"); }
+    entries = Object.entries(doc.mcp?.servers || {}).map(([id, value]) => ({ id, value, enabled: value.enabled !== false }));
+  } else if (app === "dsh") {
+    const rows = require("./dsh").mcpEntries((await loadText(file.path)) || "[]");
     entries = rows.map(row => ({ id: row.config?.serverName, value: row.config, enabled: row.disabled !== true }));
   } else if (app === "agy" || app === "claude" || app === "gemini" || app === "opencode" || app === "mcode" || (app === "pi" || app === "omp") || app === "kimi") {
-    const doc = await readJsonDoc(file.path).catch(() => null);
-    const map = doc ? app === "opencode" ? opencodeServerMaps(doc).entries : jsonMapGet(doc, file.mapKey) : null;
+    const doc = strict ? JSON.parse((await loadText(file.path)) || "{}") : await readJsonDoc(file.path).catch(() => null);
+    const nativeMap = mapFrom(doc, file.mapKey);
+    const map = doc && app === "opencode" ? opencodeServerMaps(doc).entries : nativeMap;
     if (!map) return [];
     // mcode, opencode and pi entries carry their own `enabled` flag; claude
     // and gemini have none, so presence means enabled.
     const hasEnabledFlag = app === "mcode" || app === "opencode" || (app === "pi" || app === "omp");
     entries = Object.entries(map).map(([id, value]) => ({ id, value, enabled: app === "omp" ? !doc.disabledServers?.includes(id) && (value?.enabled !== false || doc.enabledServers?.includes(id)) : app === "agy" ? value?.disabled !== true : hasEnabledFlag ? value?.enabled !== false && value?.disabled !== true : true }));
   } else if (app === "hermes") {
-    const text = await readText(file.path);
+    const text = await loadText(file.path);
     if (text === null || !text.trim()) return [];
     const doc = YAML.parse(text);
-    const map = doc && typeof doc === "object" ? jsonMapGet(doc, "mcp_servers") : null;
+    const map = mapFrom(doc, "mcp_servers");
     if (!map) return [];
     entries = Object.entries(map).map(([id, value]) => ({ id, value, enabled: value?.enabled !== false }));
   } else {
-    const text = await readText(file.path);
+    const text = await loadText(file.path);
     if (text === null || !text.trim()) return [];
     let doc;
     try {
@@ -988,7 +1013,7 @@ async function readServersFromApp(app) {
     } catch (error) {
       throw new Error(`Parsing ${file.path} failed: ${error?.message || String(error)}`);
     }
-    const map = jsonMapGet(doc, "mcp_servers");
+    const map = mapFrom(doc, "mcp_servers");
     if (!map) return [];
     entries = Object.entries(map).map(([id, value]) => ({ id, value, enabled: value?.enabled !== false }));
   }
@@ -1005,7 +1030,8 @@ async function importFromApp(app) {
     if (id === "aitool-hub" && (await require("./mcp-hub-config").read()).entries[app]) continue;
     let spec = null;
     try {
-      if (app === "dsh") { spec = { ...value, type: value.transport === "stdio" ? "stdio" : "http" }; delete spec.serverName; delete spec.transport; }
+      if (app === "openclaw") spec = require("./openclaw-mcp").fromNative(value);
+      else if (app === "dsh") { spec = { ...value, type: value.transport === "stdio" ? "stdio" : "http" }; delete spec.serverName; delete spec.transport; }
       else if (app === "agy") { spec = { ...value }; delete spec.disabled; if (spec.serverUrl && !spec.url) spec.url = spec.serverUrl; delete spec.serverUrl; }
       else if (app === "claude" || app === "gemini") spec = value;
       else if (app === "opencode") spec = fromOpencodeSpec(id, value);
@@ -1092,7 +1118,100 @@ async function syncServers(apps) {
   return { failures };
 }
 
+function exchangeRevision(servers) { return require("node:crypto").createHash("sha256").update(JSON.stringify(servers)).digest("hex"); }
+function importNativeFiles(app) {
+  return app === "dsh" ? paths.targetFiles(app).filter(file => file.id !== "credentials") : [mcpLiveFiles()[app]];
+}
+async function nativeImportConflicts(servers) {
+  const conflicts = new Set(), hub = await require("./mcp-hub-config").read();
+  for (const app of MCP_APPS) {
+    const ids = servers.filter(row => row.apps[app]).map(row => row.id);
+    if (!ids.length) continue;
+    for (const file of importNativeFiles(app)) {
+      const receipt = hub.entries[app === "dsh" && file.id !== "config" ? `dsh-${file.id.slice(7)}` : app];
+      // Shared Hub entries can be absent from the live file but still exist
+      // in its recovery copy. Never claim those names through JSON import.
+      for (const source of [file, ...(receipt?.backup ? [{ ...file, path: receipt.backup }] : [])]) {
+        for (const row of await readServersFromApp(app, { file: source, strict: true })) if (ids.includes(row.id)) conflicts.add(`${app}/${row.id}`);
+      }
+    }
+  }
+  return [...conflicts];
+}
+async function withImportLocks(servers, action) {
+  // Use the Hub writer's existing lock order: Hub state, native files, then
+  // the short SSOT mutation. Keep native locks until projection completes.
+  return require("./mcp-hub-config").withSyncLock(async () => {
+    const hub = await require("./mcp-hub-config").read();
+    // Select installed targets before taking locks, which create parent
+    // directories. Import must retain the normal skip for absent clients.
+    const apps = MCP_APPS.filter(app => servers.some(row => row.apps[app]) && (
+      ["dsh", "mcode", "omp"].includes(app) || shouldSyncDir(app) || (app !== "openclaw" && (hub.enabled || hub.entries[app]))
+    ));
+    const files = apps.flatMap(app => importNativeFiles(app).map(file => ({ ...file, app })));
+    const unique = require("./native-file-identity").uniqueFiles(files).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    const lock = index => index === unique.length ? action({ apps, alreadyLocked: files.map(file => file.path), hubLocked: true })
+      : require("./native-save-lock").withNativeSaveLock(unique[index].app, unique[index].path, () => lock(index + 1));
+    return lock(0);
+  });
+}
+function redactExportUrl(value) {
+  if (/\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(value)) {
+    // Keep reference names without reading their values. Parse the template's
+    // structure so literal credentials beside a reference are still removed.
+    const base = value.match(/^(\$\{[A-Za-z_][A-Za-z0-9_]*\})(\/[^\\?#]*)?(?:[?#][\s\S]*)?$/);
+    if (base) return base[1] + (base[2] || "");
+    const url = value.match(/^((?:https?|\$\{[A-Za-z_][A-Za-z0-9_]*\}):\/\/)([^/\\?#]+)([^\\?#]*)(?:[?#][\s\S]*)?$/i);
+    if (url) return url[1] + url[2].slice(url[2].lastIndexOf("@") + 1) + url[3];
+    return "<redacted>";
+  }
+  try {
+    const url = new URL(value);
+    if (!url.username && !url.password && !url.search) return value;
+    url.username = ""; url.password = ""; url.search = "";
+    return url.toString();
+  } catch { return "<redacted>"; }
+}
+async function exportJson(includeSecrets = false) {
+  const servers = (await listServers()).map(row => sanitizeServerInput(row));
+  if (!includeSecrets) for (const row of servers) {
+    const spec = row.server;
+    // Literal env/header/argv values may contain secrets. Env references retain their names.
+    const safeReference = value => typeof value === "string" && /^(?:Bearer )?\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value);
+    for (const key of ["env", "headers"]) if (spec[key]) spec[key] = Object.fromEntries(Object.entries(spec[key]).map(([name, value]) => [name, safeReference(value) ? value : "<redacted>"]));
+    if (spec.args?.length) spec.args = spec.args.map(() => "<redacted>");
+    if (spec.url) spec.url = redactExportUrl(spec.url);
+  }
+  return { version: 1, redacted: !includeSecrets, servers };
+}
+async function importJson(document, revision) {
+  if (!document || document.version !== 1 || !Array.isArray(document.servers) || document.servers.length > 128 || JSON.stringify(document).length > 2 * 1024 * 1024) throw new Error("Use a version 1 MCP export with up to 128 servers");
+  const clean = document.servers.map(sanitizeServerInput), ids = clean.map(row => row.id);
+  if (new Set(ids).size !== ids.length) throw new Error("Duplicate MCP server IDs in import");
+  if (JSON.stringify(clean).includes("<redacted>")) throw new Error("Replace redacted credentials and arguments before importing");
+  const before = await listServers(), conflicts = [...clean.filter(row => before.some(existing => existing.id === row.id)).map(row => row.id), ...await nativeImportConflicts(clean)];
+  const currentRevision = exchangeRevision(before);
+  if (!revision) return { revision: currentRevision, conflicts, additions: clean.map(row => ({ id: row.id, name: row.name, transport: specTransportType(row.server), apps: Object.keys(row.apps).filter(app => row.apps[app]) })) };
+  if (conflicts.length) throw Object.assign(new Error("MCP import conflicts: " + conflicts.join(", ")), { statusCode: 409 });
+  for (const row of clean) if (row.apps.pi) { toPiSpec(row.server); validatePiName(row.id, [...before, ...clean.filter(other => other.id !== row.id)].filter(other => other.apps?.pi).map(other => other.id)); }
+  return withImportLocks(clean, async options => {
+    const nativeConflicts = await nativeImportConflicts(clean);
+    if (nativeConflicts.length) throw Object.assign(new Error("MCP import conflicts: " + nativeConflicts.join(", ")), { statusCode: 409 });
+    await mutateMcpStore(store => {
+      if (exchangeRevision(store.servers) !== revision) throw Object.assign(new Error("MCP store changed; preview the import again"), { statusCode: 409 });
+      const now = new Date().toISOString();
+      store.servers.push(...clean.map(row => ({ ...row, createdAt: now, updatedAt: now })));
+    });
+    const failures = [];
+    for (const row of clean) for (const app of options.apps) if (row.apps[app]) {
+      try { await upsertServerInApp(app, row.id, row.server, options); } catch (error) { failures.push(`${app}/${row.id}: ${error.message}`); }
+    }
+    return { servers: await listServers(), changed: clean.length, failures };
+  });
+}
+
 module.exports = {
+  exportJson, importJson,
   MCP_APPS,
   validateServerSpec,
   validatePiName,

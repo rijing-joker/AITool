@@ -206,7 +206,7 @@ function createManager(options = {}) {
     await switcher.isolate(id); await syncShared(row.localId);
     const { slot } = await accountSlot(id, store);
     if (!native.validLogin(await runtime.credentials.read(slot))) throw new Error("Claude account needs sign-in before launch");
-    return (options.launchTerminal || require("./terminal").launch)(binary, [], native.accountEnv(runtime.directory(row.localId)), options);
+    return (options.launchTerminal || require("./terminal").launch)(binary, await require("./client-options").launchArgs("claude"), native.accountEnv(runtime.directory(row.localId)), options);
   });
   const remove = id => serial(async () => {
     const store = await load(), row = store.accounts[id]; if (!row) return;

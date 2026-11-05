@@ -5,7 +5,7 @@ const host = "open.volcengineapi.com";
 const contentType = "application/json; charset=utf-8";
 const hash = value => crypto.createHash("sha256").update(value).digest("hex");
 const hmac = (key, value) => crypto.createHmac("sha256", key).update(value).digest();
-const numeric = value => value != null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
+const numeric = value => ["number", "string"].includes(typeof value) && String(value).trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
 const reset = value => { const n = numeric(value); const ms = n == null ? Date.parse(value) : n <= 0 ? NaN : n < 1e12 ? n * 1000 : n; return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
 function sign({ ak, sk, region, action, now = new Date() }) {
   const query = new URLSearchParams({ Action: action, Region: region, Version: "2024-01-01" }).toString();
@@ -55,19 +55,27 @@ async function volc({ baseUrl, provider, fetchImpl = fetch }) {
   throw new Error("No Volcengine plan usage was returned");
 }
 function parseZhipu(body) {
-  if (body.success === false) throw new Error("Zhipu quota query failed");
-  const candidates = (body.data?.limits || []).filter(row => ["tokens_limit", "credit_limit"].includes(String(row.type).toLowerCase()) && numeric(row.percentage) != null);
-  const selected = new Map(); const unclassified = [];
-  for (const row of candidates) { const id = row.unit === 3 ? "five_hour" : row.unit === 6 ? "weekly" : null; if (id && !selected.has(id)) selected.set(id, row); else unclassified.push(row); }
-  unclassified.sort((a,b) => (a.nextResetTime == null ? -Infinity : Number(a.nextResetTime)) - (b.nextResetTime == null ? -Infinity : Number(b.nextResetTime)));
-  for (const row of unclassified) { if (!selected.has("five_hour")) selected.set("five_hour", row); else if (!selected.has("weekly")) selected.set("weekly", row); }
-  const tiers = [...selected].map(([id,row]) => ({ id, label: id, usedPercent: Number(row.percentage), resetsAt: reset(row.nextResetTime) }));
+  if (!body || body.success === false || (body.code != null && numeric(body.code) !== 200)) throw new Error("Zhipu quota query failed");
+  const rows = Array.isArray(body.data?.limits) ? body.data.limits : Array.isArray(body.limits) ? body.limits : [];
+  const tiers = rows.slice(0, 128).flatMap((row, index) => {
+    if (!row || typeof row !== "object" || !["tokens_limit", "credit_limit", "time_limit"].includes(String(row.type).toLowerCase())) return [];
+    const allowance = numeric(row.usage), consumed = numeric(row.currentValue), remaining = numeric(row.remaining), percentage = numeric(row.percentage);
+    const usedPercent = allowance > 0 && (remaining != null || consumed != null)
+      ? (remaining != null ? allowance - remaining : consumed) / allowance * 100 : percentage;
+    if (usedPercent == null) return [];
+    const unit = numeric(row.unit), count = numeric(row.number);
+    const seconds = unit === 6 ? 604800 : unit === 3 ? (count > 0 ? count : 5) * 3600 : null;
+    const id = String(row.type).toLowerCase() === "time_limit" ? "mcp" : seconds === 18000 ? "five_hour" : seconds === 604800 ? "weekly" : `unknown_${index}`;
+    return [{ id, label: id, usedPercent: Math.max(0, Math.min(100, usedPercent)), resetsAt: reset(row.nextResetTime), ...(seconds ? { windowSeconds: seconds } : {}) }];
+  }).sort((a, b) => (a.windowSeconds ?? Infinity) - (b.windowSeconds ?? Infinity));
   if (!tiers.length) throw new Error("Unrecognized Zhipu quota");
   return { plan: body.data?.level || "Coding Plan", tiers };
 }
 async function zhipu({ baseUrl, apiKey, fetchImpl = fetch }) {
-  const cn = new URL(baseUrl).hostname.endsWith("bigmodel.cn");
-  const origin = cn ? "https://open.bigmodel.cn" : "https://api.z.ai";
+  const parsed = new URL(baseUrl), hostname = parsed.hostname.toLowerCase();
+  if (parsed.protocol !== "https:" || !["open.bigmodel.cn", "dev.bigmodel.cn", "api.z.ai"].includes(hostname) || parsed.username || parsed.password || (parsed.port && parsed.port !== "443")) throw new Error("Unsupported Zhipu quota origin");
+  const cn = hostname.endsWith("bigmodel.cn");
+  const origin = `https://${hostname}`;
   const options = { headers: { Authorization: apiKey, Accept: "application/json" } };
   const body = await request(`${origin}/api/monitor/usage/quota/limit`, options, fetchImpl);
   const msg = String(body.msg || "").toLowerCase();

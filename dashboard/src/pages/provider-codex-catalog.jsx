@@ -1,5 +1,5 @@
 import React from "react";
-import { ChevronDown, Download, GripVertical, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Download, GripVertical, Plus, Trash2 } from "lucide-react";
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -66,7 +66,7 @@ function RowInput({ value, onChange, placeholder, ariaLabel, numeric }) {
       autoComplete="off"
       spellCheck={false}
       aria-label={ariaLabel}
-      className="w-full rounded-md border border-oai-gray-200 bg-white px-2 py-1.5 font-mono text-xs text-oai-black focus:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 dark:border-oai-gray-800 dark:bg-oai-gray-950 dark:text-white"
+      className="h-10 w-full rounded-md border border-oai-gray-200 bg-white px-2 py-1.5 font-mono text-xs text-oai-black focus:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 dark:border-oai-gray-800 dark:bg-oai-gray-950 dark:text-white"
     />
   );
 }
@@ -91,7 +91,7 @@ function ReasoningLevelsPicker({ levels, defaultLevel, onLevelsChange, onDefault
   return (
     <details className="rounded-md border border-oai-gray-200 bg-white px-2 py-1.5 dark:border-oai-gray-800 dark:bg-oai-gray-950">
       <summary
-        className="flex cursor-pointer list-none items-center justify-between gap-1 text-xs text-oai-gray-600 dark:text-oai-gray-300"
+        className="flex min-h-6 cursor-pointer list-none items-center justify-between gap-1 text-xs text-oai-gray-600 dark:text-oai-gray-300"
         aria-label={copy("pswitch.catalog.col_reasoning")}
       >
         <span className="min-w-0 truncate">{summaryLabel}</span>
@@ -137,7 +137,7 @@ function ReasoningLevelsPicker({ levels, defaultLevel, onLevelsChange, onDefault
 function SortableCatalogRow({ id, label, children }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`flex items-start gap-2 ${isDragging ? "relative z-10 bg-white dark:bg-oai-gray-950" : ""}`}>
-    <button ref={setActivatorNodeRef} type="button" aria-label={label} {...attributes} {...listeners} className="flex h-10 w-7 shrink-0 touch-none items-center justify-center rounded-md text-oai-gray-500 hover:bg-oai-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 dark:hover:bg-oai-gray-800"><GripVertical className="h-4 w-4" /></button>
+    <button ref={setActivatorNodeRef} type="button" aria-label={label} {...attributes} {...listeners} className="flex h-10 w-10 shrink-0 touch-none items-center justify-center rounded-md text-oai-gray-500 hover:bg-oai-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 dark:hover:bg-oai-gray-800"><GripVertical className="h-4 w-4" /></button>
     <div className="min-w-0 flex-1">{children}</div>
   </div>;
 }
@@ -253,7 +253,7 @@ export function CodexCatalogEditor({ models, onChange, fetchedModels, fetchState
       {pickerOpen ? <FetchedModelPicker fetchedModels={fetchedModels} configuredIds={configuredIds} modelMetadata={modelMetadata} fetchState={fetchState} onFetch={onFetch} onApply={applyFetchedRows} onClose={() => setPickerOpen(false)} /> : null}
       {hasRows ? (
         <div className="mt-2 space-y-2">
-          <div className="hidden grid-cols-[1fr_1fr_110px_150px_28px] gap-2 px-0.5 text-[10px] font-medium uppercase tracking-wide text-oai-gray-400 md:grid">
+          <div className="ml-12 hidden grid-cols-[minmax(0,1fr)_minmax(0,1fr)_110px_150px_128px] gap-2 px-0.5 text-[10px] font-medium uppercase tracking-wide text-oai-gray-400 md:grid">
             <span>{copy("pswitch.catalog.col_display")}</span>
             <span>{copy("pswitch.catalog.col_model")}</span>
             <span>{copy("pswitch.catalog.col_context")}</span>
@@ -266,7 +266,7 @@ export function CodexCatalogEditor({ models, onChange, fetchedModels, fetchState
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
           {rows.map((row, index) => (
             <SortableCatalogRow key={ids[index]} id={ids[index]} label={copy("pswitch.provider.drag_handle", { name: row.displayName || row.model || String(index + 1) })}>
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_1fr_110px_150px_28px]">
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_110px_150px_128px]">
               <RowInput
                 value={row.displayName}
                 onChange={(value) => updateRow(index, { displayName: value })}
@@ -300,15 +300,19 @@ export function CodexCatalogEditor({ models, onChange, fetchedModels, fetchState
                 onLevelsChange={(levels) => updateRow(index, { reasoningLevels: levels })}
                 onDefaultLevelChange={(level) => updateRow(index, { defaultReasoningLevel: level })}
               />
+              <div className="flex items-start gap-1">
+                <button type="button" disabled={index === 0} onClick={() => onChange(arrayMove(rows, index, index - 1))} aria-label={copy("pswitch.catalog.move_up")} title={copy("pswitch.catalog.move_up")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-oai-gray-200 text-oai-gray-600 hover:bg-oai-gray-100 disabled:opacity-40 dark:border-oai-gray-700 dark:text-oai-gray-300 dark:hover:bg-oai-gray-800"><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>
+                <button type="button" disabled={index === rows.length - 1} onClick={() => onChange(arrayMove(rows, index, index + 1))} aria-label={copy("pswitch.catalog.move_down")} title={copy("pswitch.catalog.move_down")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-oai-gray-200 text-oai-gray-600 hover:bg-oai-gray-100 disabled:opacity-40 dark:border-oai-gray-700 dark:text-oai-gray-300 dark:hover:bg-oai-gray-800"><ArrowDown className="h-4 w-4" aria-hidden="true" /></button>
               <button
                 type="button"
                 onClick={() => removeRow(index)}
                 aria-label={copy("pswitch.action.delete")}
                 title={copy("pswitch.action.delete")}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-oai-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-oai-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:text-oai-gray-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
+              </div>
               <details className="md:col-span-5 rounded-md border border-oai-gray-200 bg-white px-2 py-1.5 dark:border-oai-gray-800 dark:bg-oai-gray-950">
                 <summary
                   className="flex cursor-pointer list-none items-center justify-between gap-1 text-xs text-oai-gray-600 dark:text-oai-gray-300"

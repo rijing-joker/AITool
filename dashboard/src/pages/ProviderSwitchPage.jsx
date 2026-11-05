@@ -55,6 +55,7 @@ import { ProviderEnvBanner } from "./provider-env-banner";
 import { ProviderSkillsPanel } from "./provider-skills-panel";
 import { ProviderAgyAccounts } from "./provider-agy-accounts";
 import { ProviderKimiAccounts } from "./provider-kimi-accounts";
+import { ClientOptionsPanel } from "./client-options-panel";
 import { ProviderCodexGlobals } from "./provider-codex-globals";
 import { ProviderCodexClient } from "./provider-codex-client";
 
@@ -506,6 +507,13 @@ export function ProviderSwitchPage() {
   const [dialogSaving, setDialogSaving] = useState(false);
   const [utilityEditor, setUtilityEditor] = useState({ open: false, dirty: false, busy: false });
   const [auxEditor, setAuxEditor] = useState({ dirty: false, busy: false });
+  const [clientOptionsEditor, setClientOptionsEditor] = useState({ dirty: false, busy: false });
+  const [pendingApp, setPendingApp] = useState(null);
+  const selectApp = (next) => {
+    if (next === activeApp || clientOptionsEditor.busy) return;
+    if (clientOptionsEditor.dirty) setPendingApp(next);
+    else setActiveApp(next);
+  };
   const onUtilityEditorState = useCallback((next) => setUtilityEditor(next), []);
   const onDialogDirty = useCallback((dirty, saving) => { setDialogDirty(dirty); setDialogSaving(saving); }, []);
   const [editingProvider, setEditingProvider] = useState(null);
@@ -576,10 +584,10 @@ export function ProviderSwitchPage() {
     // "mcp" and "prompts" are tool tabs — not apps, so the visible-apps
     // filter doesn't apply to them.
     if (activeApp === "mcp" || activeApp === "prompts" || activeApp === "skills") return;
-    if (!visibleApps.some(({ id }) => id === activeApp) && visibleApps.length > 0) {
+    if (!clientOptionsEditor.dirty && !clientOptionsEditor.busy && !visibleApps.some(({ id }) => id === activeApp) && visibleApps.length > 0) {
       setActiveApp(visibleApps[0].id);
     }
-  }, [visibleApps, activeApp]);
+  }, [visibleApps, activeApp, clientOptionsEditor.dirty, clientOptionsEditor.busy]);
 
   // Card presentation: provider record + preset-derived avatar styling.
   const providerRows = useMemo(() => {
@@ -877,7 +885,21 @@ export function ProviderSwitchPage() {
 
   return (
     <div className={`mx-auto w-full px-4 py-6 sm:px-6 sm:py-8 ${utilityEditor.open ? "flex flex-1 flex-col" : "max-w-6xl"}`}>
-      <UnsavedChangesGuard dirty={(dialogOpen && dialogDirty) || utilityEditor.dirty || auxEditor.dirty} busy={(dialogOpen && dialogSaving) || utilityEditor.busy || auxEditor.busy} />
+      <UnsavedChangesGuard dirty={(dialogOpen && dialogDirty) || utilityEditor.dirty || auxEditor.dirty || clientOptionsEditor.dirty} busy={(dialogOpen && dialogSaving) || utilityEditor.busy || auxEditor.busy || clientOptionsEditor.busy} />
+      <ConfirmModal
+        open={pendingApp !== null}
+        title={copy("shared.unsaved.title")}
+        description={copy("shared.unsaved.description")}
+        confirmLabel={copy("shared.unsaved.discard")}
+        cancelLabel={copy("shared.unsaved.keep_editing")}
+        busy={clientOptionsEditor.busy}
+        onCancel={() => setPendingApp(null)}
+        onConfirm={() => {
+          if (clientOptionsEditor.busy || pendingApp === null) return;
+          setActiveApp(pendingApp);
+          setPendingApp(null);
+        }}
+      />
       {!utilityEditor.open ? <PageHeader title={copy("pswitch.title")} description={copy("pswitch.subtitle")}
         actions={<Button variant="secondary" size="sm" onClick={() => void refreshStatus()} disabled={busy}>
           <RefreshCw className="h-4 w-4" />{copy("pswitch.action.refresh")}
@@ -917,7 +939,7 @@ export function ProviderSwitchPage() {
             { id: "skills", label: copy("pswitch.skills.tab") },
           ]}
           value={activeApp}
-          onChange={setActiveApp}
+          onChange={selectApp}
           label={copy("pswitch.title")}
           panelId="provider-panel"
         />
@@ -1037,6 +1059,7 @@ export function ProviderSwitchPage() {
         <FailoverBar settingsOnly failover={failover} activeApp={activeApp} busy={busy} onEdit={openFailoverEdit} />
         <ProviderProfilesBar activeApp={activeApp} onNotice={setNotice} onChanged={refreshStatus} />
       </div>
+      <ClientOptionsPanel key={`client-options:${activeApp}`} app={activeApp} onEditorStateChange={setClientOptionsEditor} />
       <section className="mb-8">
         <SectionTitle>{copy("pswitch.universal.section")}</SectionTitle>
         <ProviderUniversalPanel onNotice={setNotice} onChanged={refreshStatus} onEditorStateChange={setAuxEditor} />

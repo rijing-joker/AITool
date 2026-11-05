@@ -1,3 +1,4 @@
+import { CardLayoutControl, useCardLayout, cardLayoutClass } from "../../components/CardLayoutControl";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Gift, Clock as ClockIcon, Infinity as InfinityIcon } from "lucide-react";
 import { Card } from "../../components";
@@ -1169,6 +1170,7 @@ function useWidestLabelWidth(containerRef) {
 }
 
 export function UsageLimitsPanel({ claude, codex, cursor, gemini, kimi, kiro, grok, antigravity, copilot, zcode, opencodeGo, commandCode, qoder, qoderCn, codingPlan, agentPlan, devin, workbuddy, workbuddyAi, order, visibility, displayMode, subscriptions = [], showSubscriptions = true }) {
+  const [cardLayout, setCardLayout] = useCardLayout("limits");
   const dataById = { claude, codex, cursor, gemini, kimi, kiro, grok, antigravity, copilot, zcode, opencodeGo, commandCode, qoder, qoderCn, codingPlan, agentPlan, devin, workbuddy, workbuddyAi };
   const containerRef = useRef(null);
   const labelWidth = useWidestLabelWidth(containerRef);
@@ -1222,7 +1224,7 @@ export function UsageLimitsPanel({ claude, codex, cursor, gemini, kimi, kiro, gr
   const groups = effectiveOrder
     .filter((id) => !visibility || visibility[id] !== false || subscriptionByProvider.has(id))
     .map((id) => {
-      return renderProviderGroup(
+      const group = renderProviderGroup(
         id,
         dataById[id],
         effectiveMode,
@@ -1231,6 +1233,12 @@ export function UsageLimitsPanel({ claude, codex, cursor, gemini, kimi, kiro, gr
         subscriptionByProvider.get(id) || null,
         now,
       );
+      if (cardLayout !== "compact" || !group) return group;
+      const data = dataById[id];
+      const windows = data && PROVIDER_LIMIT_SPECS[id] ? PROVIDER_LIMIT_SPECS[id].windows(data) : [];
+      const known = windows.map(spec => { return readWindowPct(spec.window, spec.pctField); }).filter(Number.isFinite);
+      const remaining = known.length ? Math.max(0, Math.min(100, 100 - Math.max(...known))) : null;
+      return <details key={id} className="border-b border-oai-gray-200 py-2 dark:border-oai-gray-800"><summary className="flex min-h-10 cursor-pointer flex-wrap items-center justify-between gap-2 text-sm"><span>{limitProviderName(id)}{data?.plan_label ? ` · ${data.plan_label}` : ""}</span><span className="text-xs tabular-nums text-oai-gray-600 dark:text-oai-gray-400">{remaining == null ? copy("shared.card_layout.details") : copy("pswitch.agy.account.remaining", { value: Math.round(remaining) })}</span></summary><div className="mt-2">{group}</div></details>;
     })
     .filter(Boolean);
 
@@ -1246,7 +1254,8 @@ export function UsageLimitsPanel({ claude, codex, cursor, gemini, kimi, kiro, gr
           <h3 className="text-sm font-medium text-oai-gray-500 dark:text-oai-gray-300 uppercase tracking-wide">
             {copy("limits.panel.title")}{copy("limits.panel.mode_separator")}{modeLabel}
           </h3>
-          {groups.length > 0 ? groups : <StatusLine>{copy("limits.status.all_hidden")}</StatusLine>}
+          <CardLayoutControl layout={cardLayout} onChange={setCardLayout} />
+          {groups.length ? <div className={cardLayoutClass(cardLayout)}>{groups}</div> : <StatusLine>{copy("limits.status.all_hidden")}</StatusLine>}
         </div>
       </Card>
     </FadeIn>

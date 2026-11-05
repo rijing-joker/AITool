@@ -1035,6 +1035,25 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       json(res, { ok: true, ...result }); return true;
     }
 
+    if (p === "/api/proxy/upstream-quota" && method === "POST") {
+      if (!requireMutation()) return true;
+      const body = await readJsonBody(req); json(res, { ok: true, quota: await require("./upstream-quota").query(body.section, body.identity) }); return true;
+    }
+    if (p === "/api/proxy/local-plugins" && ["GET", "POST"].includes(method)) {
+      if (!requireMutation()) return true;
+      const plugins = require("./local-plugins");
+      if (method === "GET") json(res, { ok: true, plugins: await plugins.status() });
+      else { const body = await readJsonBody(req); json(res, { ok: true, plugins: body.action === "install" ? await plugins.install(body) : body.action === "remove" ? await plugins.remove(body.id) : await plugins.configure(body) }); }
+      return true;
+    }
+    if (p === "/api/proxy/tls" && ["GET", "POST"].includes(method)) {
+      if (!requireMutation()) return true;
+      const tls = require("./tls-proxy");
+      if (method === "GET") json(res, { ok: true, tls: await tls.status() });
+      else { const body = await readJsonBody(req); json(res, { ok: true, tls: await tls.configure(body.config, body.revision) }); }
+      return true;
+    }
+
     // --- management pass-through + provider remarks + health probes ---
     // The dashboard's port of EasyCLIProxyAPI's managementApi needs the core's
     // exact semantics: v8-style paths, JSON-or-string responses and the same
@@ -1169,37 +1188,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
     // checks If-Match under its config lock; no direct file write races reload.
     if (p === "/api/proxy/config-fields") {
       const YAML = require("yaml");
-      const readFields = (doc) => {
-        const get = (dotted) => {
-          let node = doc;
-          for (const part of dotted.split(".")) {
-            if (node === null || typeof node !== "object") return undefined;
-            node = node[part];
-          }
-          return node;
-        };
-        return {
-          "upstream.claude.header-defaults.native-entrypoints": get("upstream.claude.header-defaults.native-entrypoints"),
-          "server.port": get("server.port"),
-          "server.host": get("server.host"),
-          "proxy-url": get("proxy-url"),
-          "routing.strategy": get("routing.strategy"),
-          "routing.session-affinity": get("routing.session-affinity"),
-          "routing.session-affinity-ttl": get("routing.session-affinity-ttl"),
-          "routing.session-affinity-rebind-on": get("routing.session-affinity-rebind-on"),
-          "routing.cooldown.disable-cooling": get("routing.cooldown.disable-cooling"),
-          "routing.retry.request-retry": get("routing.retry.request-retry"),
-          "routing.retry.max-retry-credentials": get("routing.retry.max-retry-credentials"),
-          "routing.retry.max-retry-interval": get("routing.retry.max-retry-interval"),
-          "routing.retry.streaming-bootstrap-retries": get("routing.retry.streaming-bootstrap-retries"),
-          "debug": get("debug"),
-          "logging-to-file": get("logging-to-file"),
-          "client.codex.enable-apply-patch": get("client.codex.enable-apply-patch"),
-          "client.codex.optimize-multi-agent-v2": get("client.codex.optimize-multi-agent-v2"),
-          "observability.usage.usage-statistics-enabled": get("observability.usage.usage-statistics-enabled"),
-          "observability.usage.redis-usage-queue-retention-seconds": get("observability.usage.redis-usage-queue-retention-seconds"),
-        };
-      };
+      const { readFields, applyPatch, definitions } = require("./config-fields");
       if (method === "PUT" || method === "PATCH") {
         if (!requireMutation()) return true;
         const body = await readJsonBody(req);
@@ -1212,27 +1201,9 @@ async function handleProxyApiRequest(req, res, url, ctx) {
         const snapshot = await management.request("GET", "/v8/management/config.yaml");
         if (!snapshot.ok) { configResponse(res, snapshot); return true; }
         if (snapshot.etag !== body.etag) { configResponse(res, { ok: false, status: 412, etag: snapshot.etag }); return true; }
-        const doc = YAML.parse(snapshot.data) || {};
-        const allowed = readFields(doc);
-        for (const [dotted, supplied] of Object.entries(fields)) {
-          let value = supplied;
-          if (dotted === "upstream.claude.header-defaults.native-entrypoints" && value !== null) {
-            if (!Array.isArray(value) || value.length > 64 || value.some(item => typeof item !== "string" || item.length > 128 || /[\x00-\x1f]/.test(item))) { json(res, { ok: false, error: "Invalid native entrypoints" }, 400); return true; }
-            value = [...new Set(value.map(item => item.trim().toLowerCase()).filter(Boolean))];
-          }
-          if (!Object.hasOwn(allowed, dotted)) {
-            json(res, { ok: false, error: `Invalid config field: ${dotted}` }, 400);
-            return true;
-          }
-          const parts = dotted.split(".");
-          let node = doc;
-          for (let i = 0; i < parts.length - 1; i += 1) {
-            if (node[parts[i]] === null || typeof node[parts[i]] !== "object") node[parts[i]] = {};
-            node = node[parts[i]];
-          }
-          if (value === null) delete node[parts[parts.length - 1]];
-          else node[parts[parts.length - 1]] = value;
-        }
+        let doc;
+        try { doc = applyPatch(YAML.parse(snapshot.data) || {}, fields); }
+        catch (error) { json(res, { ok: false, error: error.code || error.message, field: error.field }, 400); return true; }
         const result = await management.request("PUT", "/v8/management/config.yaml", {
           body: YAML.stringify(doc), contentType: "application/yaml", ifMatch: body.etag,
         });
@@ -1240,7 +1211,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
         return true;
       }
       const result = await management.request("GET", "/v8/management/config.yaml");
-      configResponse(res, result, { fields: result.ok ? readFields(YAML.parse(result.data) || {}) : {} });
+      configResponse(res, result, { fields: result.ok ? readFields(YAML.parse(result.data) || {}) : {}, definitions });
       return true;
     }
 
@@ -1333,7 +1304,8 @@ async function handleProxyApiRequest(req, res, url, ctx) {
     json(res, { ok: false, error: "Not found" }, 404);
     return true;
   } catch (error) {
-    json(res, { ok: false, error: error?.message || String(error) }, error?.status >= 400 && error?.status < 600 ? error.status : 500);
+    const status = error?.statusCode ?? error?.status;
+    json(res, { ok: false, error: error?.message || String(error) }, status >= 400 && status < 600 ? status : 500);
     return true;
   }
 }

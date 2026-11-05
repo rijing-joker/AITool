@@ -75,6 +75,21 @@ it("per-row dropdown fills blank parameters and preserves manual values", () => 
   expect(onChange.mock.calls[0][0][0]).toMatchObject({ displayName: "Kept", contextWindow: "999", reasoningLevels: ["low", "medium"] });
 });
 
+it("move buttons preserve row metadata and disable movement past catalog boundaries", () => {
+  const rows = [{ model: "a", displayName: "Alpha", contextWindow: "999", baseInstructions: "keep", inputModalities: ["text", "image"] }, { model: "b", displayName: "Beta", reasoningLevels: ["high"], defaultReasoningLevel: "high" }];
+  const onChange = vi.fn();
+  const props = { ...baseProps, onChange };
+  const { rerender } = render(<CodexCatalogEditor {...props} models={rows} />);
+  expect(screen.getAllByRole("button", { name: "pswitch.catalog.move_up" })[0]).toBeDisabled();
+  expect(screen.getAllByRole("button", { name: "pswitch.catalog.move_down" })[1]).toBeDisabled();
+  fireEvent.click(screen.getAllByRole("button", { name: "pswitch.catalog.move_down" })[0]);
+  expect(onChange).toHaveBeenCalledWith([rows[1], rows[0]]);
+  expect(onChange.mock.calls[0][0][1]).toBe(rows[0]);
+  rerender(<CodexCatalogEditor {...props} models={onChange.mock.calls[0][0]} />);
+  fireEvent.click(screen.getAllByRole("button", { name: "pswitch.catalog.move_up" })[1]);
+  expect(onChange).toHaveBeenLastCalledWith(rows);
+});
+
 it("keyboard sorting reaches the sensor inside a modal and Escape cancels before closing", async () => {
   const rows = [{ model: "a", displayName: "Alpha", contextWindow: "999", baseInstructions: "keep" }, { model: "b", displayName: "Beta", reasoningLevels: ["high"] }];
   const onChange = vi.fn(), onClose = vi.fn();

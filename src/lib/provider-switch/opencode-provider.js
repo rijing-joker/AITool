@@ -13,15 +13,26 @@ function nativeVariant(id, options = {}) {
   for (const [key, value] of Object.entries(options)) (settingsKeys.has(key) ? settings : body)[key] = value;
   return { id, settings, ...(Object.keys(body).length ? { body } : {}) };
 }
+function withAttachments(entry = {}) {
+  const next = structuredClone(entry);
+  // v2 represents input abilities in capabilities; attachment is a v1 flag.
+  if (next.package != null || next.settings != null) return next;
+  for (const model of Object.values(next.models || {})) {
+    if (!model || typeof model !== "object" || Array.isArray(model)) continue;
+    const input = model.modalities?.input;
+    if (model.attachment === undefined && Array.isArray(input) && input.some(value => ["image", "pdf", "audio", "video"].includes(value))) model.attachment = true;
+  }
+  return next;
+}
 function toNative(entry = {}) {
   if (entry.package != null || entry.settings != null) return structuredClone(entry);
   const { npm, options, models, ...extra } = entry;
   return { ...extra, ...(npm ? { package: npm.startsWith("aisdk:") ? npm : `aisdk:${npm}` } : {}),
     ...(options ? { settings: structuredClone(options) } : {}), ...(models ? { models: Object.fromEntries(Object.entries(models).map(([id, model]) => {
-      const { modalities, reasoning, cost, variants, ...rest } = model;
-      return [id, { ...rest, ...(modalities ? { capabilities: { tools: true, ...modalities } } : {}),
+      const { modalities, reasoning, attachment, cost, variants, ...rest } = model;
+      return [id, { ...rest, ...(modalities ? { capabilities: { tools: true, ...modalities, ...rest.capabilities } } : {}),
         ...(cost ? { cost: Array.isArray(cost) ? cost : [{ input: cost.input, output: cost.output, cache: { read: cost.cache_read, write: cost.cache_write } }] } : {}),
         ...(variants ? { variants: Array.isArray(variants) ? variants : Object.entries(variants).map(([name, value]) => nativeVariant(name, value)) } : {}) }];
     })) } : {}) };
 }
-module.exports = { resolve, toNative, nativeVariant };
+module.exports = { resolve, toNative, nativeVariant, withAttachments };

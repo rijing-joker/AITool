@@ -32,6 +32,7 @@ const CACHE_TTL_MS = 60_000;
 // never pointed that row at.
 const QUOTA_PROVIDERS = [
   { id: "zhipu", label: "Zhipu GLM", apps: ["claude", "codex", "gemini"], hostname: "open.bigmodel.cn", pathPrefix: "/" },
+  { id: "zhipu_dev", label: "Zhipu GLM", apps: ["claude", "codex", "gemini"], hostname: "dev.bigmodel.cn", pathPrefix: "/" },
   { id: "zhipu_en", label: "Z.ai", apps: ["claude", "codex", "gemini"], hostname: "api.z.ai", pathPrefix: "/" },
   { id: "volcengine", label: "Volcengine", apps: ["claude", "codex", "gemini"], hostname: "volces.com", pathPrefix: "/" },
   {
@@ -326,7 +327,8 @@ async function queryProviderBalance({ app, provider, fetchImpl, bypassCache = fa
   if (!entry) return { ok: false, error: "no balance provider matches this base URL" };
   if (!credential.apiKey) return { ok: false, error: "provider row has no API key", provider: entry.id };
 
-  const cacheKey = `balance/${app}/${provider.id}`;
+  const cacheKey = credentialCacheKey("balance", app, provider, credential);
+  const generation = cacheGeneration;
   const cached = bypassCache ? null : cache.get(cacheKey);
   if (cached && now - cached.queriedAt < CACHE_TTL_MS) {
     return { ...cached.quota, cached: true };
@@ -346,7 +348,10 @@ async function queryProviderBalance({ app, provider, fetchImpl, bypassCache = fa
       error: error?.message || String(error),
     };
   }
-  if (quota.ok) cache.set(cacheKey, { queriedAt: now, quota });
+  if (quota.ok && generation === cacheGeneration) {
+    cache.set(cacheKey, { queriedAt: now, quota });
+    while (cache.size > 256) cache.delete(cache.keys().next().value);
+  }
   return quota;
 }
 
@@ -400,7 +405,7 @@ async function queryQuotaProvider({ provider: quotaProvider, baseUrl, apiKey, fe
   // /alpha calls below go to the fixed control-plane host.
   resolveCommandcodeOrigin(baseUrl);
   if (quotaProvider.id === "volcengine") return require("./plan-quota").volc({ baseUrl, provider: row, fetchImpl });
-  if (["zhipu", "zhipu_en"].includes(quotaProvider.id)) return require("./plan-quota").zhipu({ baseUrl, apiKey, fetchImpl });
+  if (["zhipu", "zhipu_dev", "zhipu_en"].includes(quotaProvider.id)) return require("./plan-quota").zhipu({ baseUrl, apiKey, fetchImpl });
   if (["kimi_coding", "kimi_coding_global"].includes(quotaProvider.id)) return require("./plan-quota").kimi({ baseUrl, apiKey, fetchImpl });
   // Resolve the org off the /alpha control plane, not the data-plane origin.
   const fetcher = async (path, params) => fetchCommandcodeJson({
@@ -453,6 +458,11 @@ async function queryQuotaProvider({ provider: quotaProvider, baseUrl, apiKey, fe
 // Small TTL cache so page re-renders and multiple cards don't re-query the
 // control plane (cc-switch shares one quota cache between tray and card).
 const cache = new Map();
+let cacheGeneration = 0;
+function credentialCacheKey(kind, app, provider, credential) {
+  const digest = require("node:crypto").createHash("sha256").update(JSON.stringify([credential, provider.meta?.quotaCredentials])).digest("hex");
+  return `${kind}/${app}/${provider.id}/${digest}`;
+}
 
 async function queryProviderQuota({ app, provider, fetchImpl, bypassCache = false, now = Date.now() } = {}) {
   const credential = resolveProviderCredential(app, provider);
@@ -461,7 +471,8 @@ async function queryProviderQuota({ app, provider, fetchImpl, bypassCache = fals
   if (!quotaProvider) return { ok: false, error: "no quota provider matches this base URL" };
   if (!credential.apiKey) return { ok: false, error: "provider row has no API key", provider: quotaProvider.id };
 
-  const cacheKey = `${app}/${provider.id}`;
+  const cacheKey = credentialCacheKey("quota", app, provider, credential);
+  const generation = cacheGeneration;
   const cached = bypassCache ? null : cache.get(cacheKey);
   if (cached && now - cached.queriedAt < CACHE_TTL_MS) {
     return { ...cached.quota, cached: true };
@@ -476,7 +487,8 @@ async function queryProviderQuota({ app, provider, fetchImpl, bypassCache = fals
       fetchImpl,
       row: provider,
     });
-    quota = { ok: true, provider: quotaProvider.id, credentialStatus: "valid", ...parsed };
+    quota = { ok: true, provider: quotaProvider.id, credentialStatus: "valid", ...parsed,
+      ...(parsed.tiers ? { tiers: parsed.tiers.map(tier => ({ ...tier, used_percent: tier.used_percent ?? tier.usedPercent, reset_at: tier.reset_at ?? tier.resetsAt })) } : {}) };
   } catch (error) {
     const expired = error?.code === "AUTH_EXPIRED";
     quota = {
@@ -486,11 +498,15 @@ async function queryProviderQuota({ app, provider, fetchImpl, bypassCache = fals
       error: error?.message || String(error),
     };
   }
-  if (quota.ok) cache.set(cacheKey, { queriedAt: now, quota });
+  if (quota.ok && generation === cacheGeneration) {
+    cache.set(cacheKey, { queriedAt: now, quota });
+    while (cache.size > 256) cache.delete(cache.keys().next().value);
+  }
   return quota;
 }
 
 function clearQuotaCache() {
+  cacheGeneration++;
   cache.clear();
 }
 

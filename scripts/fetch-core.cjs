@@ -19,6 +19,8 @@
 //   - lib:  require() → resolveRelease / downloadAndInstall / fetchCore /
 //           checkUpdate, used by src/lib/proxy/api.js + core-install.js.
 
+require("../src/lib/system-ca").installSystemCA();
+
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");

@@ -3,6 +3,8 @@ import { RefreshCw } from "lucide-react";
 import { copy } from "../lib/copy";
 import { proxyApi, configErrorMessage } from "../lib/proxy-api";
 import { Button, Card } from "../ui/components";
+import { ProxyOptionalSettings } from "./proxy-optional-settings";
+import { AdvancedProxySettings, validConfigDuration } from "./advanced-proxy-settings";
 import { UnsavedChangesGuard } from "../ui/components/UnsavedChangesGuard";
 
 // ---------------------------------------------------------------------------
@@ -15,7 +17,7 @@ import { UnsavedChangesGuard } from "../ui/components/UnsavedChangesGuard";
 // stays as the advanced escape hatch.
 // ---------------------------------------------------------------------------
 
-const inputClass = "h-9 w-full rounded-lg border border-oai-gray-200 bg-transparent px-3 text-sm placeholder:text-oai-gray-400 focus:outline-none focus:ring-2 focus:ring-oai-brand-500 dark:border-oai-gray-700";
+const inputClass = "h-10 w-full rounded-lg border border-oai-gray-200 bg-transparent px-3 text-sm placeholder:text-oai-gray-400 focus:outline-none focus:ring-2 focus:ring-oai-brand-500 dark:border-oai-gray-700";
 
 function Toggle({ checked, onChange, label, hint, disabled }) {
   return (
@@ -76,7 +78,7 @@ function normalizedDrafts(next) {
     network: {
       host: String(read("server.host", "127.0.0.1")),
       port: String(read("server.port", 8318)),
-      proxyUrl: String(read("proxy-url", "")),
+      proxyUrl: String(read("requests.proxy-url", "")),
     },
     routing: {
       strategy: String(read("routing.strategy", "round-robin")),
@@ -88,11 +90,11 @@ function normalizedDrafts(next) {
       requestRetry: String(read("routing.retry.request-retry", 0)),
       maxRetryCredentials: String(read("routing.retry.max-retry-credentials", 0)),
       maxRetryInterval: String(read("routing.retry.max-retry-interval", 30)),
-      streamingBootstrapRetries: String(read("routing.retry.streaming-bootstrap-retries", 0)),
+      streamingBootstrapRetries: String(read("requests.streaming.bootstrap-retries", 0)),
     },
     diagnostics: {
-      debug: Boolean(read("debug", false)),
-      loggingToFile: Boolean(read("logging-to-file", false)),
+      debug: Boolean(read("observability.logs.debug", false)),
+      loggingToFile: Boolean(read("observability.logs.logging-to-file", false)),
       usageStatistics: Boolean(read("observability.usage.usage-statistics-enabled", true)),
       redisRetention: String(read("observability.usage.redis-usage-queue-retention-seconds", 3600)),
     },
@@ -105,6 +107,8 @@ function normalizedDrafts(next) {
 
 export function SettingsTab({ status, onRefresh, onInstallCore }) {
   const [fields, setFields] = useState(null);
+  const [optionalDirty, setOptionalDirty] = useState(false);
+  const [advancedDirty, setAdvancedDirty] = useState(false);
   const [fieldsEtag, setFieldsEtag] = useState(null);
   const [yamlEtag, setYamlEtag] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -177,8 +181,9 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
     setters.sessionRebind = setSessionRebind; setters.nativeEntrypoints = setNativeEntrypoints;
     for (const [key, value] of Object.entries(savedDrafts[section])) setters[key](value);
   };
-  const applyFields = useCallback((next) => {
-    const normalized = normalizedDrafts(next);
+  const applyFields = useCallback((next, edits = {}) => {
+    const latest = normalizedDrafts(next);
+    const normalized = Object.fromEntries(Object.entries(latest).map(([section, values]) => [section, { ...values, ...edits[section] }]));
     setHost(normalized.network.host);
     setPort(normalized.network.port);
     setProxyUrl(normalized.network.proxyUrl);
@@ -198,8 +203,19 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
     setRedisRetention(normalized.diagnostics.redisRetention);
     setCodexApplyPatch(normalized.codex.codexApplyPatch);
     setCodexOptimizeMultiAgent(normalized.codex.codexOptimizeMultiAgent);
-    setSavedDrafts(normalized);
+    setSavedDrafts(latest);
   }, []);
+
+  const acceptAdvancedSnapshot = (data) => {
+    // Rebase other sections field by field so a refreshed shared ETag never
+    // pairs with stale untouched values or discards another section's edits.
+    const edits = Object.fromEntries(Object.entries(drafts).map(([section, values]) => [section,
+      Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== savedDrafts?.[section]?.[key])),
+    ]));
+    applyFields(data.fields, edits);
+    setFields(data.fields); setFieldsEtag(data.etag);
+    void loadYaml();
+  };
 
   const loadFields = useCallback(async () => {
     try {
@@ -333,14 +349,15 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
     return "";
   })();
 
+  const ttlError = sessionTtl.trim() && !validConfigDuration(sessionTtl.trim()) ? copy("proxy.settings.errors.duration") : "";
   const retryValues = [requestRetry, maxRetryCredentials, maxRetryInterval, streamingBootstrapRetries];
   const retryErrors = retryValues.map((value) => intField(value, { min: 0, max: 100000 }));
 
   return (
     <div className="flex flex-col gap-4">
-      <UnsavedChangesGuard dirty={structuredDirty || yamlDirty} busy={busyField !== ""} />
+      <UnsavedChangesGuard dirty={structuredDirty || advancedDirty || optionalDirty || yamlDirty} busy={busyField !== ""} />
       {loadError || error ? (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-sm text-amber-800 dark:text-amber-300">
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-sm text-amber-800 dark:text-amber-300">
           <span className="break-words">{error || loadError}</span>
           <button type="button" disabled={busyField !== ""} onClick={() => { void loadFields(); void loadYaml(); setError(null); }} className="shrink-0 underline">
             {copy("proxy.settings.reload")}
@@ -410,7 +427,9 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
         </div>
       </Card>
 
+      <ProxyOptionalSettings disabled={busyField !== "" || yamlDirty} onDirty={setOptionalDirty} onBusy={value => { busyRef.current = value; setBusyField(value ? "optional" : ""); }} />
       <fieldset disabled={busyField !== "" || fields === null || yamlDirty} className="min-w-0 space-y-4">
+      <AdvancedProxySettings fields={fields} etag={fieldsEtag} disabled={busyField !== "" || yamlDirty} onDirty={setAdvancedDirty} onBusy={(value) => { busyRef.current = value; setBusyField(value ? "advanced" : ""); }} onReloaded={acceptAdvancedSnapshot} onSaved={(data) => { acceptAdvancedSnapshot(data); onRefresh?.(); }} />
       {/* Network (server.host / server.port / proxy-url) */}
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -425,7 +444,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
             onClick={() => void patchFields("network", {
               "server.host": host.trim(),
               "server.port": portValue,
-              ...(proxyUrl.trim() ? { "proxy-url": proxyUrl.trim() } : { "proxy-url": null }),
+              ...(proxyUrl.trim() ? { "requests.proxy-url": proxyUrl.trim() } : { "requests.proxy-url": null }),
             })}
           >
             {busyField === "network" ? copy("proxy.settings.saving") : copy("proxy.action.save_config")}
@@ -470,7 +489,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
           <div className="flex items-center gap-2">
             {dirtySections.includes("routing") ? <Button variant="ghost" size="sm" onClick={() => revertSection("routing")}>{copy("proxy.action.revert")}</Button> : null}
           <Button
-            disabled={retryErrors.some(Boolean) || busyField !== "" || fields === null || !dirtySections.includes("routing")}
+            disabled={Boolean(ttlError) || retryErrors.some(Boolean) || busyField !== "" || fields === null || !dirtySections.includes("routing")}
             onClick={() => void patchFields("routing", {
               ...(strategy === "round-robin" ? { "routing.strategy": null } : { "routing.strategy": strategy }),
               "upstream.claude.header-defaults.native-entrypoints": [...new Set(nativeEntrypoints.split(",").map(value => value.trim().toLowerCase()).filter(Boolean))],
@@ -481,7 +500,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
               "routing.retry.request-retry": integerOrNull(requestRetry) ?? 0,
               "routing.retry.max-retry-credentials": integerOrNull(maxRetryCredentials) ?? 0,
               "routing.retry.max-retry-interval": integerOrNull(maxRetryInterval) ?? 30,
-              "routing.retry.streaming-bootstrap-retries": integerOrNull(streamingBootstrapRetries) ?? 0,
+              "requests.streaming.bootstrap-retries": integerOrNull(streamingBootstrapRetries) ?? 0,
             })}
           >
             {busyField === "routing" ? copy("proxy.settings.saving") : copy("proxy.action.save_config")}
@@ -506,7 +525,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
               placeholder="8h"
               className={inputClass}
             />
-            <span className="block text-xs text-oai-gray-400 dark:text-oai-gray-500">{copy("proxy.settings.routing.sessionTtlHint")}</span>
+            <span role={ttlError ? "alert" : undefined} className={`block text-xs ${ttlError ? "text-red-600 dark:text-red-400" : "text-oai-gray-500 dark:text-oai-gray-400"}`}>{ttlError || copy("proxy.settings.routing.sessionTtlHint")}</span>
           </label>
         </div>
         <div className="mt-3 space-y-3 border-t border-oai-gray-100 pt-3 dark:border-oai-gray-800">
@@ -576,7 +595,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
             disabled={Boolean(redisError) || busyField !== "" || fields === null || !dirtySections.includes("diagnostics")}
             onClick={() => void patchFields("diagnostics", {
               debug,
-              "logging-to-file": loggingToFile,
+              "observability.logs.logging-to-file": loggingToFile,
               "observability.usage.usage-statistics-enabled": usageStatistics,
               "observability.usage.redis-usage-queue-retention-seconds": integerOrNull(redisRetention) ?? 3600,
             })}

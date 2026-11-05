@@ -1,3 +1,5 @@
+require("./system-ca").installSystemCA();
+
 const cp = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");

@@ -1,7 +1,7 @@
 import React from "react";
 import { MemoryRouter } from "react-router";
 import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { beforeEach, it, vi } from "vitest";
+import { afterEach, beforeEach, it, vi } from "vitest";
 import { ProviderSwitchPage } from "./ProviderSwitchPage";
 import { providerSwitchApi } from "../lib/provider-switch-api";
 
@@ -50,10 +50,81 @@ vi.mock("../lib/provider-switch-api", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  providerSwitchApi.getStatus.mockReset().mockResolvedValue(mocks.status);
   providerSwitchApi.getFailover.mockReset().mockResolvedValue({
     failover: { config: { enabled: false, autoSwitch: false }, apps: {}, suggestions: [], cooldowns: [], actions: [] },
   });
   providerSwitchApi.runFailoverEvaluation.mockReset().mockResolvedValue({ actions: [] });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function clientOptionsFixture(save) {
+  providerSwitchApi.getStatus.mockResolvedValue({
+    apps: ["claude", "codex"].map(app => ({ app, current: null, providers: [] })), visibleApps: {}, storagePath: "/tmp/x",
+  });
+  let args = {};
+  vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
+    let data;
+    if (url === "/api/local-auth") data = { token: "fixture" };
+    else if (url.endsWith("/client-options")) {
+      if (options.method === "POST") {
+        const body = JSON.parse(options.body);
+        if (save) return { ok: true, json: async () => save(body) };
+        args = { ...args, [body.app]: body.args };
+      }
+      data = { ok: true, args, revision: "args-revision" };
+    } else if (url.endsWith("/claude/language")) data = { ok: true, language: "English", revision: "language-revision" };
+    else data = { ok: false, error: "Unused fixture endpoint" };
+    return { ok: data.ok !== false, json: async () => data };
+  }));
+}
+
+it("keeps client language and argv drafts until a tab change is explicitly discarded", async () => {
+  clientOptionsFixture();
+  render(<MemoryRouter><ProviderSwitchPage /></MemoryRouter>);
+  const args = await screen.findByLabelText("pswitch.client_options.args");
+  await waitFor(() => expect(args).toBeEnabled());
+  fireEvent.click(screen.getByText("pswitch.client_options.title"));
+  const language = await screen.findByLabelText("pswitch.client_options.language_value");
+  fireEvent.change(args, { target: { value: '["--verbose"]' } });
+  fireEvent.change(language, { target: { value: "日本語" } });
+  fireEvent.click(screen.getByRole("tab", { name: "pswitch.tab.codex" }));
+  const dialog = await screen.findByRole("dialog", { name: "shared.unsaved.title" });
+  expect(screen.getByRole("tab", { name: "pswitch.tab.claude", hidden: true })).toHaveAttribute("aria-selected", "true");
+  fireEvent.click(within(dialog).getByRole("button", { name: "shared.unsaved.keep_editing" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(args).toHaveValue('["--verbose"]');
+  expect(language).toHaveValue("日本語");
+  fireEvent.keyDown(screen.getByRole("tab", { name: "pswitch.tab.claude" }), { key: "ArrowRight" });
+  const confirm = await screen.findByRole("dialog", { name: "shared.unsaved.title" });
+  fireEvent.click(within(confirm).getByRole("button", { name: "shared.unsaved.discard" }));
+  await waitFor(() => expect(screen.getByRole("tab", { name: "pswitch.tab.codex" })).toHaveAttribute("aria-selected", "true"));
+  fireEvent.click(screen.getByRole("tab", { name: "pswitch.tab.claude" }));
+  await waitFor(() => expect(screen.getByLabelText("pswitch.client_options.args")).toHaveValue("[]"));
+  expect(await screen.findByLabelText("pswitch.client_options.language_value")).toHaveValue("English");
+});
+
+it.each(["success", "failure"])("keeps the client mounted during a pending save (%s)", async outcome => {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  clientOptionsFixture(() => { return pending; });
+  render(<MemoryRouter><ProviderSwitchPage /></MemoryRouter>);
+  const args = await screen.findByLabelText("pswitch.client_options.args");
+  await waitFor(() => expect(args).toBeEnabled());
+  fireEvent.click(screen.getByText("pswitch.client_options.title"));
+  fireEvent.change(args, { target: { value: '["--verbose"]' } });
+  fireEvent.click(within(args.closest("details")).getByRole("button", { name: "shared.action.save" }));
+  await waitFor(() => expect(args).toBeDisabled());
+  fireEvent.click(screen.getByRole("tab", { name: "pswitch.tab.codex" }));
+  expect(screen.getByRole("tab", { name: "pswitch.tab.claude" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => finish(outcome === "success" ? { ok: true, args: { claude: ["--verbose"] }, revision: "saved" } : { ok: false, error: "synthetic save failure" }));
+  await waitFor(() => expect(args).toBeEnabled());
+  fireEvent.click(screen.getByRole("tab", { name: "pswitch.tab.codex" }));
+  if (outcome === "failure") {
+    await screen.findByRole("dialog", { name: "shared.unsaved.title" });
+    expect(args).toHaveValue('["--verbose"]');
+  } else await waitFor(() => expect(screen.getByRole("tab", { name: "pswitch.tab.codex" })).toHaveAttribute("aria-selected", "true"));
 });
 
 it("renders the full provider switch page and opens the prompts tab", async () => {

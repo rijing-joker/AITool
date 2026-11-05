@@ -705,6 +705,13 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       else json(res, { ok: false, error: "Not Found" }, 404);
       return true;
     }
+    if ([`${prefix}/client-options`, `${prefix}/claude/language`].includes(p) && ["GET", "POST"].includes(method)) {
+      if (!requireMutation()) return true;
+      const options = require("./client-options"), language = p.endsWith("/language");
+      if (method === "GET") json(res, { ok: true, ...(language ? await options.readLanguage() : await options.readArgs()) });
+      else { const body = await readJsonBody(req); json(res, { ok: true, ...(language ? await options.setLanguage(body.language, body.revision) : await options.setArgs(body.app, body.args, body.revision)) }); }
+      return true;
+    }
     if (p === `${prefix}/claude/launch` && method === "POST") {
       if (!requireMutation()) return true;
       const body = await readJsonBody(req), row = await store.getProvider("claude", body.id);
@@ -778,9 +785,13 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
     if (p === `${prefix}/launch` && method === "POST") {
       if (!requireMutation()) return true;
       const body = await readJsonBody(req);
-      if (!["dsh", "omp"].includes(body.app)) throw new Error("Unsupported CLI launch");
+      if (!["dsh", "omp", "claude", "codex"].includes(body.app)) throw new Error("Unsupported CLI launch");
       const state = await store.listProviders(body.app);
       if (state.current !== body.id) throw new Error("Switch to this provider before launching");
+      const provider = await store.getProvider(body.app, body.id);
+      if (body.app === "claude" && provider?.meta?.claudeAccountId) {
+        json(res, { ok: true, ...await require("./claude-accounts").manager().launch(provider.meta.claudeAccountId) }); return true;
+      }
       json(res, { ok: true, ...await require("./terminal").launchNative(body.app) }); return true;
     }
     if (p.startsWith(`${prefix}/agy/accounts`)) {
@@ -1061,6 +1072,11 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
     // MCP server management (cc-switch's unified mcp_servers module). Reads
     // are open; every mutation projects into the enabled apps' live configs
     // and reports per-server projection failures instead of aborting.
+    if (p === `${prefix}/mcp/json` && method === "POST") {
+      if (!requireMutation()) return true;
+      const body = await readJsonBody(req);
+      json(res, { ok: true, ...(body.action === "export" ? { document: await mcp.exportJson(body.includeSecrets === true) } : await mcp.importJson(body.document, body.revision)) }); return true;
+    }
     if (p === `${prefix}/mcp/hub` && method === "GET") {
       if (!requireMutation()) return true;
       json(res, { ok: true, hub: await require("./mcp-hub-config").status(), connection: await require("./mcp-hub-config").connection(url.searchParams.get("app") || "all") }); return true;
@@ -1479,7 +1495,8 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       : String(error?.code || "").startsWith("NATIVE_") ? error.code
       : p === `${prefix}/environments` ? error?.code === "ENOENT" ? "NATIVE_DIRECTORY_EXISTING" : "NATIVE_DIRECTORY_INVALID"
       : method === "POST" ? "NATIVE_RECOVERY_INVALID" : "NATIVE_CONFIG_INVALID";
-    json(res, { ok: false, error: error?.message || String(error), ...(nativeRoute ? { code } : {}) }, error?.status === 409 ? 409 : 400);
+    const status = error?.statusCode ?? error?.status;
+    json(res, { ok: false, error: error?.message || String(error), ...(nativeRoute ? { code } : {}) }, status >= 400 && status < 600 ? status : 400);
     return true;
   }
 }

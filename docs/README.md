@@ -57,3 +57,5 @@
 | [CLI Sessions / cc-switch 对照](cli-sessions-cc-switch-review-2026-10-21.md) | 阅读器语义和呈现对照 |
 | [2026-10-01 Bug 审查](bug-audit-2026-10-01.md) | 历史审查与平台验证边界 |
 | [设备用量拆分设计](superpowers/specs/2026-06-24-per-device-usage-breakdown-design.md) | 历史设计规格 |
+
+- [Easy 2026-11-05 integration](easy-upstream-integration-2026-11-05.md): core 8.0.54, settings, MCP/Skill, client options and optional native plugins/TLS.

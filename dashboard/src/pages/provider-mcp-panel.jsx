@@ -4,6 +4,7 @@ import { copy } from "../lib/copy";
 import { mcpApi } from "../lib/provider-switch-api";
 import { Button, Card, ConfirmModal } from "../ui/components";
 import { ProviderPanelEditor, useProviderPanelEditor } from "./provider-panel-editor";
+import { McpJsonExchange } from "./mcp-json-exchange";
 import { showToast } from "../ui/components/Toast";
 
 // MCP server management (cc-switch's unified mcp_servers panel): one list of
@@ -14,6 +15,7 @@ import { showToast } from "../ui/components/Toast";
 // documents — with a few well-known presets to start from.
 
 const MCP_APPS = [
+  { id: "openclaw", labelKey: "pswitch.tab.openclaw" },
   { id: "claude", labelKey: "pswitch.tab.claude" },
   { id: "codex", labelKey: "pswitch.tab.codex" },
   { id: "gemini", labelKey: "pswitch.tab.gemini" },
@@ -69,11 +71,11 @@ function specSummary(spec) {
   if (!spec || typeof spec !== "object") return "";
   const type = specTransport(spec);
   if (type === "stdio") {
-    const args = Array.isArray(spec.args) && spec.args.length ? ` ${spec.args.join(" ")}` : "";
-    return `${String(spec.command || "")}${args}`;
+    return String(spec.command || "");
   }
-  return String(spec.url || "");
+  return safeMetadataUrl(spec.url);
 }
+function safeMetadataUrl(value) { try { const url = new URL(value); url.username = ""; url.password = ""; url.search = ""; url.hash = ""; return url.toString(); } catch { return ""; } }
 
 function specTransport(spec) {
   const has = (key) => typeof spec?.[key] === "string" && spec[key].trim() !== "";
@@ -105,9 +107,13 @@ export function ProviderMcpPanel({ onEditorStateChange }) {
   const [checks, setChecks] = useState({});
   const [toolFilterApps, setToolFilterApps] = useState([]);
   const [search, setSearch] = useState("");
+  const [transport, setTransport] = useState("all");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [jsonEditor, setJsonEditor] = useState({ dirty: false, busy: false });
+  const [serverEditor, setServerEditor] = useState({ open: false, dirty: false, busy: false });
+  useEffect(() => { onEditorStateChange?.({ open: serverEditor.open, dirty: jsonEditor.dirty || serverEditor.dirty, busy: busy || serverEditor.busy }); return () => onEditorStateChange?.({ open: false, dirty: false, busy: false }); }, [onEditorStateChange, jsonEditor.dirty, serverEditor, busy]);
 
   const load = useCallback(async () => {
     try {
@@ -198,9 +204,8 @@ export function ProviderMcpPanel({ onEditorStateChange }) {
   const filtered = useMemo(() => {
     const list = servers || [];
     const needle = search.trim().toLowerCase();
-    if (!needle) return list;
-    return list.filter((server) => searchHay(server).includes(needle));
-  }, [servers, search]);
+    return list.filter(server => (transport === "all" || specTransport(server.server) === transport) && (!needle || searchHay(server).includes(needle)));
+  }, [servers, search, transport]);
 
   const countFor = (app) => (servers || []).filter((server) => server.apps && server.apps[app] === true).length;
   const showNoMatch = servers !== null && servers.length > 0 && filtered.length === 0;
@@ -216,7 +221,7 @@ export function ProviderMcpPanel({ onEditorStateChange }) {
         busy={busy}
         existingIds={(servers || []).map((server) => server.id)}
         onClose={closeDialog}
-        onEditorStateChange={onEditorStateChange}
+        onEditorStateChange={setServerEditor}
         onSaved={(result) => {
           setServers(result.servers);
           setChecks({});
@@ -272,6 +277,8 @@ export function ProviderMcpPanel({ onEditorStateChange }) {
         {loadError ? <p className="mt-2 text-xs text-red-600 dark:text-red-400">{loadError}</p> : null}
       </Card>
 
+      <McpJsonExchange disabled={busy} run={run} onSaved={load} onEditorStateChange={setJsonEditor} />
+      <label className="flex flex-wrap items-center gap-2 text-sm">{copy("pswitch.mcp.transport_filter")}<select value={transport} onChange={event => setTransport(event.target.value)} className="h-10 rounded-lg border border-oai-gray-300 bg-transparent px-3 dark:border-oai-gray-700"><option value="all">{copy("pswitch.mcp.transport_all")}</option>{["stdio", "http", "sse"].map(type => <option key={type} value={type}>{type.toUpperCase()}</option>)}</select></label>
       <input
         value={search}
         onChange={(event) => setSearch(event.currentTarget.value)}
@@ -347,6 +354,7 @@ function McpServerCard({ server, busy, onToggle, onEdit, onDelete, check, toolFi
           {description ? (
             <p className="mt-1 line-clamp-2 text-xs text-oai-gray-500 dark:text-oai-gray-400">{description}</p>
           ) : null}
+          <details className="mt-2"><summary className="min-h-10 cursor-pointer text-xs">{copy("shared.card_layout.details")}</summary><dl className="space-y-2 break-words text-xs"><dt>{copy("pswitch.mcp.transport_filter")}</dt><dd>{specTransport(server.server).toUpperCase()}</dd><dt>{copy("pswitch.mcp.detail.variables")}</dt><dd>{Object.keys(server.server.env || {}).concat(Object.keys(server.server.headers || {})).join(", ") || copy("pswitch.mcp.spec_empty")}</dd>{server.homepage ? <dd>{safeMetadataUrl(server.homepage)}</dd> : null}{server.docs ? <dd>{safeMetadataUrl(server.docs)}</dd> : null}<dd>{server.hubMode || "shared"}</dd></dl></details>
           <p className="mt-1 truncate font-mono text-xs text-oai-gray-500 dark:text-oai-gray-400" title={summaryText}>
             {summaryText}
           </p>

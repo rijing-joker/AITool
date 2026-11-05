@@ -3740,3 +3740,115 @@ zcode_native.subagent_fields,shared,*,UpstreamIntegration,error,Only subagent mo
 zcode_native.output_budget,shared,*,UpstreamIntegration,error,Set the output budget to a positive integer in config.optionSpecs.maxOutputTokens.max.,,active
 zcode_native.recovery_error,shared,*,UpstreamIntegration,error,"Recovery could not be completed. Current files were kept. Check the recovery receipt and backups, then reload before trying again.",,active
 zcode_native.invalid,shared,*,UpstreamIntegration,error,"The native configuration is invalid. Check its JSON/YAML syntax, model rules and subagent settings before saving again.",,active
+proxy.advanced.title,dashboard,*,EasyUpstream,title,"Streaming, cooldown and client options",,active
+proxy.advanced.hint,dashboard,*,EasyUpstream,hint,"Empty fields use core defaults. Save changes only; disabled options stay disabled until you enable them. Intervals are seconds, sizes are bytes, and durations need units (30m, 1h30m).",,active
+proxy.advanced.default,dashboard,*,EasyUpstream,default,Core default,,active
+proxy.advanced.on,dashboard,*,EasyUpstream,on,Enabled,,active
+proxy.advanced.off,dashboard,*,EasyUpstream,off,Disabled,,active
+proxy.advanced.integer,dashboard,*,EasyUpstream,integer,Enter an integer from {{min}} to 2147483647.,,active
+proxy.advanced.reload_keep,dashboard,*,EasyUpstream,action,Reload latest and keep edits,,active
+proxy.advanced.reloaded,dashboard,*,EasyUpstream,status,Latest settings loaded with your edits retained. Review before saving.,,active
+proxy.settings.errors.duration,dashboard,*,EasyUpstream,duration,"Enter a positive duration with units, such as 30m or 1h30m.",,active
+proxy.advanced.beforeToken,dashboard,*,EasyUpstream,beforeToken,Keepalive before first token,,active
+proxy.advanced.streamHeartbeat,dashboard,*,EasyUpstream,streamHeartbeat,Stream keepalive interval,,active
+proxy.advanced.nonstreamHeartbeat,dashboard,*,EasyUpstream,nonstreamHeartbeat,Non-stream keepalive interval,,active
+proxy.advanced.tlsTimeout,dashboard,*,EasyUpstream,tlsTimeout,Upstream TLS handshake timeout,,active
+proxy.advanced.cooldown,dashboard,*,EasyUpstream,cooldown,Transient error cooldown,,active
+proxy.advanced.persistCooldown,dashboard,*,EasyUpstream,persistCooldown,Persist cooldown state,,active
+proxy.advanced.subagentAffinity,dashboard,*,EasyUpstream,subagentAffinity,Subagent session affinity,,active
+proxy.advanced.searchCache,dashboard,*,EasyUpstream,searchCache,Codex search result cache,,active
+proxy.advanced.searchTtl,dashboard,*,EasyUpstream,searchTtl,Search cache lifetime,,active
+proxy.advanced.searchLimit,dashboard,*,EasyUpstream,searchLimit,Search cache entry limit,,active
+proxy.advanced.bodyLimit,dashboard,*,EasyUpstream,bodyLimit,Request body limit,,active
+proxy.advanced.compression,dashboard,*,EasyUpstream,compression,Core response compression,,active
+proxy.advanced.compressionMin,dashboard,*,EasyUpstream,compressionMin,Minimum response compression size,,active
+proxy.advanced.passthrough,dashboard,*,EasyUpstream,passthrough,Pass through upstream headers,,active
+proxy.advanced.bootstrapBuffer,dashboard,*,EasyUpstream,bootstrapBuffer,Codex stream bootstrap buffer,,active
+proxy.advanced.bootstrapTimeout,dashboard,*,EasyUpstream,bootstrapTimeout,Codex stream bootstrap timeout,,active
+proxy.advanced.requestCompression,dashboard,*,EasyUpstream,requestCompression,Compress Codex upstream requests,,active
+proxy.advanced.requestCompressionMin,dashboard,*,EasyUpstream,requestCompressionMin,Minimum request compression size,,active
+proxy.advanced.websocketCompression,dashboard,*,EasyUpstream,websocketCompression,Codex WebSocket compression,,active
+proxy.advanced.responseSteering,dashboard,*,EasyUpstream,responseSteering,Codex response steering,,active
+proxy.advanced.orphanDelegation,dashboard,*,EasyUpstream,orphanDelegation,Codex orphan delegation compatibility,,active
+proxy.advanced.codexCooling,dashboard,*,EasyUpstream,codexCooling,Codex cooling per model,,active
+proxy.advanced.toolSearch,dashboard,*,EasyUpstream,toolSearch,Claude tool search,,active
+proxy.advanced.claudeCooling,dashboard,*,EasyUpstream,claudeCooling,Claude cooling per model,,active
+proxy.advanced.datePin,dashboard,*,EasyUpstream,datePin,Claude session date pin (days),,active
+proxy.advanced.refreshWorkers,dashboard,*,EasyUpstream,refreshWorkers,OAuth refresh workers,,active
+skills.files.title,dashboard,*,EasyUpstream,title,Local files,,active
+skills.files.hint,dashboard,*,EasyUpstream,hint,Read-only UTF-8 files up to 256 KiB. Links and runtime dependencies are excluded.,,active
+skills.files.source,dashboard,*,EasyUpstream,source,Local copy,,active
+skills.files.failed,dashboard,*,EasyUpstream,failed,Could not read local skill files.,,active
+skills.files.empty,dashboard,*,EasyUpstream,empty,This skill has no readable local files.,,active
+skills.files.truncated,dashboard,*,EasyUpstream,truncated,"Showing the first 512 files, up to 8 folders deep.",,active
+skills.files.bytes,dashboard,*,EasyUpstream,bytes,{{size}} B,,active
+pswitch.mcp.transport_filter,dashboard,*,EasyUpstream,transport_filter,Transport,,active
+pswitch.mcp.transport_all,dashboard,*,EasyUpstream,transport_all,All transports,,active
+pswitch.mcp.json.title,dashboard,*,EasyUpstream,title,Import and export JSON,,active
+pswitch.mcp.json.hint,dashboard,*,EasyUpstream,hint,Preview additions before importing. Existing IDs are protected. Exports hide literal credentials and arguments by default; restore redacted fields before importing.,,active
+pswitch.mcp.json.secrets,dashboard,*,EasyUpstream,secrets,Include credentials and arguments in the local export,,active
+pswitch.mcp.json.export,dashboard,*,EasyUpstream,export,Download JSON,,active
+pswitch.mcp.json.input,dashboard,*,EasyUpstream,input,Paste MCP export JSON,,active
+pswitch.mcp.json.invalid,dashboard,*,EasyUpstream,invalid,Enter valid JSON.,,active
+pswitch.mcp.json.preview,dashboard,*,EasyUpstream,preview,{{count}} servers to add,,active
+pswitch.mcp.json.conflicts,dashboard,*,EasyUpstream,conflicts,These IDs already exist: {{ids}}. Rename or remove them from the import.,,active
+pswitch.mcp.json.inspect,dashboard,*,EasyUpstream,inspect,Preview import,,active
+pswitch.mcp.json.import,dashboard,*,EasyUpstream,import,Import additions,,active
+routing_ladder.preview,dashboard,*,EasyUpstream,preview,Changes to save ({{count}}),,active
+routing_ladder.group,dashboard,*,EasyUpstream,group,Group,,active
+routing_ladder.key,dashboard,*,EasyUpstream,key,Key {{key}},,active
+routing_ladder.weight,dashboard,*,EasyUpstream,weight,Weight,,active
+pswitch.catalog.move_up,dashboard,*,EasyUpstream,move_up,Move model up,,active
+pswitch.catalog.move_down,dashboard,*,EasyUpstream,move_down,Move model down,,active
+shared.card_layout.label,dashboard,*,EasyUpstream,label,Layout,,active
+shared.card_layout.rows,dashboard,*,EasyUpstream,rows,Equal rows,,active
+shared.card_layout.masonry,dashboard,*,EasyUpstream,masonry,Masonry,,active
+shared.card_layout.compact,dashboard,*,EasyUpstream,compact,Compact list,,active
+shared.card_layout.details,dashboard,*,EasyUpstream,details,Details and actions,,active
+pswitch.client_options.title,dashboard,*,EasyUpstream,title,Client language and launch options,,active
+pswitch.client_options.hint,dashboard,*,EasyUpstream,hint,"Options apply to AiTool launches in this configuration environment. Enter arguments as a JSON string array; model, directory, profile and credentials remain managed by AiTool.",,active
+pswitch.client_options.language,dashboard,*,EasyUpstream,language,Claude response language,,active
+pswitch.client_options.language_value,dashboard,*,EasyUpstream,language_value,Language name,,active
+pswitch.client_options.unmanaged,dashboard,*,EasyUpstream,unmanaged,Do not manage,,active
+pswitch.client_options.default,dashboard,*,EasyUpstream,default,Client default,,active
+pswitch.client_options.custom,dashboard,*,EasyUpstream,custom,Choose or enter a language,,active
+pswitch.client_options.args,dashboard,*,EasyUpstream,args,Additional launch arguments,,active
+pswitch.client_options.launch,dashboard,*,EasyUpstream,launch,Launch current provider,,active
+pswitch.client_options.launched,dashboard,*,EasyUpstream,launched,Client launched in a terminal.,,active
+proxy.zai.title,dashboard,*,EasyUpstream,title,Z.ai / Zhipu quota per key,,active
+proxy.zai.key,dashboard,*,EasyUpstream,key,Quota key,,active
+proxy.zai.query,dashboard,*,EasyUpstream,query,Query quota,,active
+proxy.zai.loading,dashboard,*,EasyUpstream,loading,Querying…,,active
+proxy.zai.five_hour,dashboard,*,EasyUpstream,five_hour,5 hours,,active
+proxy.zai.weekly,dashboard,*,EasyUpstream,weekly,Weekly,,active
+proxy.zai.mcp,dashboard,*,EasyUpstream,mcp,MCP limit,,active
+proxy.zai.unknown,dashboard,*,EasyUpstream,unknown,Other window,,active
+proxy.zai.remaining,dashboard,*,EasyUpstream,remaining,{{percent}}% left,,active
+proxy.zai.reset,dashboard,*,EasyUpstream,reset,Resets {{time}},,active
+proxy.zai.hint,dashboard,*,EasyUpstream,hint,Queries only the selected key's official region. Results are cached for 60 seconds.,,active
+proxy.optional.tls.title,dashboard,*,EasyUpstream,title,TLS reverse proxy,,active
+proxy.optional.tls.hint,dashboard,*,EasyUpstream,hint,Optional HTTPS entry for inference APIs. Uses your certificate and a separate port; management stays local. Supports JSON and SSE; WebSocket upgrades are unavailable.,,active
+proxy.optional.running,dashboard,*,EasyUpstream,running,Running,,active
+proxy.optional.stopped,dashboard,*,EasyUpstream,stopped,Stopped,,active
+proxy.optional.restart,dashboard,*,EasyUpstream,restart,Restart required,,active
+proxy.optional.tls.enable,dashboard,*,EasyUpstream,enable,Enable HTTPS entry,,active
+proxy.optional.tls.host,dashboard,*,EasyUpstream,host,Bind IP address,,active
+proxy.optional.tls.port,dashboard,*,EasyUpstream,port,HTTPS port,,active
+proxy.optional.tls.certPath,dashboard,*,EasyUpstream,certPath,Certificate PEM path,,active
+proxy.optional.tls.keyPath,dashboard,*,EasyUpstream,keyPath,Private key PEM path,,active
+proxy.optional.tls.remote,dashboard,*,EasyUpstream,remote,Allow a bind address outside loopback,,active
+proxy.optional.tls.expires,dashboard,*,EasyUpstream,expires,Certificate expires {{time}},,active
+proxy.optional.apply,dashboard,*,EasyUpstream,apply,Save and apply,,active
+proxy.optional.plugins.title,dashboard,*,EasyUpstream,title,Local core plugins,,active
+proxy.optional.plugins.hint,dashboard,*,EasyUpstream,hint,Install a trusted native library built for this host and core version. Plugins run inside the core and are installed disabled; enable the global switch and each plugin explicitly. Optional plugin sources and build instructions are in plugins/.,,active
+proxy.optional.plugins.enable,dashboard,*,EasyUpstream,enable,Enable core plugins,,active
+proxy.optional.plugins.file,dashboard,*,EasyUpstream,file,Absolute local library path,,active
+proxy.optional.plugins.install,dashboard,*,EasyUpstream,install,Install disabled,,active
+proxy.optional.plugins.installed,dashboard,*,EasyUpstream,installed,Plugin installed and disabled.,,active
+proxy.optional.plugins.select,dashboard,*,EasyUpstream,select,Plugin,,active
+proxy.optional.plugins.choose,dashboard,*,EasyUpstream,choose,Select an installed plugin,,active
+proxy.optional.plugins.config,dashboard,*,EasyUpstream,config,Plugin configuration JSON,,active
+proxy.optional.plugins.fields,dashboard,*,EasyUpstream,fields,Supported fields,,active
+proxy.optional.plugins.remove,dashboard,*,EasyUpstream,remove,Remove plugin,,active
+proxy.optional.plugins.remove_hint,dashboard,*,EasyUpstream,remove_hint,Disable and remove {{id}} from the core. A loaded library may require a core restart.,,active
+pswitch.mcp.detail.variables,dashboard,*,EasyUpstream,variables,Environment and header names,,active

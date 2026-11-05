@@ -55,7 +55,7 @@ it("projects a checked tool with its revision and presents unsupported apps as r
   fireEvent.click(toggle);
   await waitFor(() => expect(mcpApi.tool).toHaveBeenCalledWith("sample", "codex", "first", false, "r1"));
   await waitFor(() => expect(toggle.checked).toBe(false));
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: "pi" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "pswitch.mcp.tool_app" }), { target: { value: "pi" } });
   expect(screen.getByText("pswitch.mcp.tool_unsupported")).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: "pswitch.mcp.tool_toggle: first pswitch.tab.pi" }).disabled).toBe(true);
 });

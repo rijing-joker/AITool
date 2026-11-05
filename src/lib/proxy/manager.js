@@ -285,10 +285,14 @@ async function startImpl() {
   }
   try { await require("./extensions/runtime").startEnabled(); }
   catch (error) { warnOptionalUpstream("start", error, "Optional integrations"); }
+  try { await require("./tls-proxy").startEnabled(); }
+  catch (error) { warnOptionalUpstream("start", error, "TLS reverse proxy"); }
   return result;
 }
 
 async function stopImpl() {
+  require("./tls-proxy").disarm();
+  try { await require("./tls-proxy").stop(); } catch (error) { warnOptionalUpstream("stop", error, "TLS reverse proxy"); }
   const result = await stopCore();
   try {
     await require("./opencode-free").stop();
@@ -365,16 +369,17 @@ function start() {
     return result;
   });
 }
-function stop() { ++manualGeneration; recovery.disarm(); return serial("stopping", stopImpl); }
+function stop() { ++manualGeneration; recovery.disarm(); require("./tls-proxy").disarm(); return serial("stopping", stopImpl); }
 function restart() {
   const generation = ++manualGeneration;
   recovery.disarm();
+  require("./tls-proxy").disarm();
   return serial("restarting", async () => { await stopImpl(); const result = await startImpl(); if (generation === manualGeneration && !result.external) recovery.arm(); return result; });
 }
 let monitor;
 function startRecoveryMonitor() {
-  if (!monitor) { monitor = setInterval(() => recovery.tick().catch(() => {}), 5000); monitor.unref(); }
-  return () => { recovery.disarm(); clearInterval(monitor); monitor = null; };
+  if (!monitor) { monitor = setInterval(() => recovery.tick().then(async () => { if (lifecycleState === "idle" && await managedCoreAlive(readPid())) await require("./tls-proxy").monitorTick(); }).catch(() => {}), 5000); monitor.unref(); }
+  return () => { recovery.disarm(); require("./tls-proxy").disarm(); clearInterval(monitor); monitor = null; };
 }
 
 module.exports = {

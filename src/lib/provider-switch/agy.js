@@ -58,6 +58,7 @@ async function launch(row, { spawnImpl = spawn, resolve = resolveBinaryPath, pla
     } else await fs.symlink(shared, link, platform === "win32" ? "junction" : "dir");
     args.push(`--gemini_dir=${directory}`);
   } else if (settings.config.model.name) args.push(`--model=${settings.config.model.name}`);
+  args.push(...await require("./client-options").launchArgs("agy"));
   // Terminal programs are executed directly. No shell command contains a key.
   let terminal;
   let terminalArgs;

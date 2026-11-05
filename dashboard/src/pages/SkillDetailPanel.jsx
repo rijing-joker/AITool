@@ -4,6 +4,7 @@ import { Checkbox } from "@base-ui/react/checkbox";
 import { ArrowUpCircle, Check, ExternalLink, Info, Loader2, MonitorSmartphone, Trash2, X } from "lucide-react";
 import { ProviderIcon } from "../ui/dashboard/components/ProviderIcon.jsx";
 import { copy } from "../lib/copy";
+import { SkillFileReader } from "./skill-file-reader";
 import { cn } from "../lib/cn";
 import { formatUsdCurrency, toDisplayNumber } from "../lib/format";
 import { useCurrency } from "../hooks/useCurrency.js";
@@ -276,6 +277,8 @@ function SkillDetailPanelInner({
               </div>
             </section>
           ) : null}
+
+          <SkillFileReader skill={skill} />
 
           {/* Activity — properties list (NOT a metrics dashboard). Surfaced near
               the top because "do I use this / what does it cost" is the keep-or-cut

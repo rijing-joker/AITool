@@ -375,6 +375,7 @@ function inventorySkillFromMarker({
       managed: false,
       readOnly: true,
       inventoryOnly: true,
+      localRoot: path.dirname(marker),
       scope,
       sourceName,
       targets: [targetId],
@@ -1625,7 +1626,55 @@ function recoverSharedSkill(id) { return sharedController().recover(id); }
 function listSharedSkillRecovery() { return sharedController().listRecovery(); }
 function isSharedSkillTargetOwned(directory, targetPath) { return sharedController().ownsTarget(directory, targetPath); }
 
+// Local reading resolves only fresh inventory identities, never a caller-supplied root.
+function skillReadRoot(id, target) {
+  const skill = listInstalledSkills().find(row => row.id === id);
+  if (!skill || skill.remote) throw new Error("Local skill not found");
+  let root = skill.managed ? managedSkillPath(skill.directory) : skill.localRoot || skill.targetPaths?.[target || skill.targets?.[0]];
+  if (!root) throw new Error("Local skill files unavailable");
+  return fs.realpathSync(root);
+}
+function fileRevision(stat) { return crypto.createHash("sha256").update([stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":" )).digest("hex"); }
+function skillFiles(id, target) {
+  const root = skillReadRoot(id, target), files = [];
+  let visited = 0, truncated = false;
+  function walk(relative, depth) {
+    if (depth > 8) { truncated = true; return; }
+    for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (++visited > 4096 || files.length >= 512) { truncated = true; return; }
+      if ([".git", "node_modules", ".venv"].includes(entry.name) || entry.isSymbolicLink()) continue;
+      const name = relative ? relative + "/" + entry.name : entry.name;
+      if (entry.isDirectory()) walk(name, depth + 1);
+      else if (entry.isFile()) { const stat = fs.statSync(path.join(root, name), { bigint: true }); files.push({ path: name, size: Number(stat.size), revision: fileRevision(stat) }); }
+    }
+  }
+  walk("", 0);
+  return { files, truncated };
+}
+function readSkillFile(id, relative, revision, target) {
+  if (typeof relative !== "string" || !relative || relative.length > 1024 || relative.includes("\\") || relative.includes("\0") || path.isAbsolute(relative) || relative.split("/").some(part => !part || part === "." || part === "..")) throw new Error("Invalid skill file path");
+  const root = skillReadRoot(id, target), file = path.join(root, relative);
+  let parent = root;
+  for (const part of relative.split("/")) { parent = path.join(parent, part); if (fs.lstatSync(parent).isSymbolicLink()) throw new Error("Skill file links cannot be read"); }
+  if (fs.realpathSync(file) !== file) throw new Error("Skill file path changed");
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  try {
+    const stat = fs.fstatSync(fd, { bigint: true });
+    if (!stat.isFile() || stat.size > 262144n) throw new Error("Skill file exceeds 256 KiB or is not a regular file");
+    if (!revision || fileRevision(stat) !== revision) throw Object.assign(new Error("Skill file changed; reload its file list"), { statusCode: 409 });
+    const buffer = Buffer.alloc(262145);
+    let length = 0, count;
+    while (length < buffer.length && (count = fs.readSync(fd, buffer, length, buffer.length - length, null))) length += count;
+    if (length > 262144) throw new Error("Skill file exceeds 256 KiB");
+    const bytes = buffer.subarray(0, length);
+    if (fileRevision(fs.fstatSync(fd, { bigint: true })) !== revision || skillReadRoot(id, target) !== root || fs.realpathSync(file) !== file) throw Object.assign(new Error("Skill file changed; reload its file list"), { statusCode: 409 });
+    if (bytes.includes(0)) throw new Error("Binary skill files cannot be displayed");
+    let text; try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { throw new Error("Skill file is not UTF-8 text"); }
+    return { path: relative, revision, text };
+  } finally { fs.closeSync(fd); }
+}
 module.exports = {
+  skillFiles, readSkillFile,
   isSharedSkillTargetOwned,
   listSharedSkillRecovery,
   recoverSharedSkill,

@@ -28,7 +28,7 @@ test("request loop checks share snapshots, tolerate short outages, and reject ne
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "aitool-route-check-")); t.after(() => fs.rm(root, { recursive: true, force: true }));
   let now = 100000, calls = 0, outage = false, loop = false;
   t.mock.method(Date, "now", () => now);
-  const options = { root, request: async () => { calls++; return outage ? { ok: false } : { ok: true, data: loop ? [{ name: "other", "base-url": "http://127.0.0.1:9000/routing/v1", models: [{ name: "two" }] }] : [] }; } };
+  const options = { root, request: async () => { calls++; return outage ? { ok: false } : { ok: true, data: loop ? [{ name: "other", "base-url": "http://127.0.0.1:9000/routing/v1", models: [{ name: "two" }] }] : [{ name: "fixture", "base-url": "http://127.0.0.1:19990/v1", models: [{ name: "two" }] }] }; } };
   await Promise.all(Array.from({ length: 20 }, () => routing.checkModels(["two"], options, true)));
   assert.equal(calls, 1);
   now += 5001; outage = true; await routing.checkModels(["two"], options, true); assert.equal(calls, 2);
@@ -46,7 +46,7 @@ for (const streaming of [false, true]) test(`outer dispatch removes only usage a
 });
 test("classifier is opt-in, uses core accounting and route events contain no task text", async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "aitool-routing-")); t.after(() => fs.rm(root, { force: true, recursive: true }));
-  const options = { root, corePort: 19989, request: async () => ({ ok: true, data: [] }) }; let classifyCalls = 0;
+  const options = { root, corePort: 19989, request: async () => ({ ok: true, data: [{ name: "fixture", "base-url": "http://127.0.0.1:19990/v1", models: ["one", "two", "small"].map(name => ({ name })) }] }) }; let classifyCalls = 0;
   await state.saveSettings(value => ({ ...value, routing: { ...base, intent: true, classifier: "small", rules: [{ when: "intent", value: "review", model: "two" }] } }), options);
   options.json = async (url, config) => {
     classifyCalls++; assert.equal(url, "http://127.0.0.1:19989/v1/chat/completions"); assert.equal(config.headers["user-agent"], "AiTool-Classifier/1");
@@ -75,4 +75,19 @@ test("Magpie trace importer allows only AiTool routes and allowlists metadata", 
   options.json = async () => ({ object: "trace", routes: [{ agent: "other", model: "private" }, { agent: "aitool", id: 1, model: "group/daily", served: "model", prompt: "private body", error: "echo body", usage: [{ provider: "test", model: "test", in: 10, out: 5, cache_read: 2 }] }] });
   const events = await routing.magpieEvents(options); assert.equal(events.length, 1); assert.equal(events[0].usage[0].cacheRead, 2);
   assert.doesNotMatch(JSON.stringify(events), /private|echo body|prompt/);
+});
+test("missing candidates are skipped on dispatch, while configuration and cold catalogs fail closed", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "aitool-route-catalog-")); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const options = { root, request: async () => ({ ok: true, data: [] }), catalog: async () => ({ data: [{ id: "two" }] }) };
+  await assert.rejects(routing.checkModels(["one", "two"], options), /no longer available/);
+  assert.deepEqual(await routing.checkModels(["one", "two"], { ...options, allowMissing: true }), ["two"]);
+  await assert.rejects(routing.checkModels(["one"], { ...options, allowMissing: true, catalog: async () => { throw new Error("offline"); } }), /unavailable/);
+  const candidates = { ...base, models: ["two"], rules: base.rules.filter(rule => rule.model === "two") };
+  assert.equal(routing.choose(candidates, { input: "fixture" }).model, "two");
+});
+for (const protocol of ["messages", "responses"]) test(`${protocol} usage stripping retains event metadata and Unicode`, async () => {
+  const field = protocol === "messages" ? "message" : "response", original = { type: `${field}.start`, [field]: { content: "中文", usage: { input_tokens: 10 } } };
+  const input = `event: ${original.type}\nid: fixture\ndata: ${JSON.stringify(original)}\n\n`; let output = "";
+  await pipeline(Readable.from([input]), routing.stripDispatchUsage(true), new Writable({ write(chunk, _encoding, next) { output += chunk.toString(); next(); } })); assert.match(output, /event:|id: fixture|中文/); assert.doesNotMatch(output, /usage|input_tokens/);
+  assert.equal(routing.facts(protocol === "messages" ? { messages: [{ role: "user", content: [{ type: "image", source: {} }, { type: "text", text: "fixture" }] }] } : { input: [{ role: "user", content: [{ type: "input_image" }, { type: "input_text", text: "fixture" }] }] }).image, true);
 });

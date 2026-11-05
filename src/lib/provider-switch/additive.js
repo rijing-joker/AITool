@@ -342,6 +342,7 @@ function writeSlot(doc, spec, key, entry) {
     (valueAt(doc, spec.nativeContainer)[key] !== undefined || !isPlainObject(valueAt(doc, spec.slotContainer))));
   const container = ensureContainer(doc, native ? { ...spec, slotContainer: spec.nativeContainer } : spec);
   if (native) entry = require("./opencode-provider").toNative(entry);
+  else if (spec === APP_SPECS.opencode) entry = require("./opencode-provider").withAttachments(entry);
   if (isListContainer(spec)) {
     const field = spec.slotKeyField;
     const next = { ...entry, [field]: key };

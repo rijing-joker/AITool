@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 2026-10-31. Describes the current AiTool fork's CLI, dashboard, proxy, native clients and inherited optional TokenTracker cloud integrations. The upstream website and release channels are separate deployments._
+_Last updated: 2026-11-06. Describes the current AiTool fork's CLI, dashboard, proxy, native clients and inherited optional TokenTracker cloud integrations. The upstream website and release channels are separate deployments._
 
 AiTool reads existing AI-tool logs for local usage statistics, manages client configuration and forwards inference through a local proxy. Automatic cloud sync is off by default. Provider inference, quota reads, pricing refreshes and enabled integrations use their respective services.
 
@@ -134,3 +134,12 @@ Reading scope (local/account) is independent of automatic uploads; account chang
 Credential tags store local labels and identity digests, never credential contents. Routing statistics reuse the existing body-free usage stream and assign only unique runtime indexes or upstream-key digests. The fingerprint capability explicitly reports that the upstream account cannot be pinned by this core.
 
 Configuration-directory choices affect provider-switch read/write roots and isolated SSOT/recovery files, without changing transcript discovery or launching another CLI environment. ZCode catalog edits retain private backups and conflict checks. Hub descriptions cache bounded server/tool metadata; environment reference values are resolved only on explicit checks/calls and remain in bounded process memory. External Skill origin receipts record lock and tree digests; updates retain previous source copies and preserve dependency trees without executing them.
+
+
+## November 6 local search and connections
+
+Message search is explicitly enabled in CLI Sessions. It creates a separate private local SQLite FTS5 index of bounded visible user/assistant text; injected instructions, thinking and tool arguments/results are excluded. Indexes and queries run in workers and revalidate native roots and transcript revisions. It is not included in telemetry, analytics queues, automatic cloud sync or configuration backups. Disabling search terminates related workers and deletes the index and its sidecars.
+
+Cursor Connect uses the client's PKCE login endpoints and verifies the session before persisting an access token in a local 0600 file. The verifier is short-lived process memory; the refresh token is discarded. Status APIs never expose either value and require local authorization. Disconnect removes only AiTool's copy. No OS keychain or browser-cookie decryption is added.
+
+Skill notes and ignored source discoveries are local registry metadata. Claude backend descriptions read the current native configuration without making an inference request or rewriting historical costs. Quota fallbacks require a current, matching credential scope; authentication/configuration failures and expired windows cannot be hidden by the cached values.

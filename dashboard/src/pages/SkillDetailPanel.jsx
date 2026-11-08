@@ -1,3 +1,4 @@
+import { SkillLocalNote } from "./skill-local-details";
 import React, { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Checkbox } from "@base-ui/react/checkbox";
@@ -244,6 +245,8 @@ function SkillDetailPanelInner({
               </button>
             </div>
           ) : null}
+          {skill.manual ? <p className="text-xs font-medium text-oai-gray-600 dark:text-oai-gray-400">{copy("skills.local.manual")}</p> : null}
+          {!readOnly && skill.id ? <SkillLocalNote skill={skill} /> : null}
           {skill.description ? (
             <p className="text-sm leading-6 text-oai-gray-600 dark:text-oai-gray-300">
               {skill.description}

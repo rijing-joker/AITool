@@ -1,5 +1,7 @@
 github.com/router-for-me/CLIProxyAPI/v8 v8.0.54 h1:nFjpWMiQOIRa9L71zKwGumCBHsvWyRj0K184Hfe05Mw=
 github.com/router-for-me/CLIProxyAPI/v8 v8.0.54/go.mod h1:OK7e8yBeKHAuvYY02kIDOi7N30Vh79+ZJtsGD6t7CVk=
+github.com/router-for-me/CLIProxyAPI/v8 v8.0.58 h1:K8MVk7lNikdtGaL46HRCtHd5Qt2hN+QqvybQgGe//1k=
+github.com/router-for-me/CLIProxyAPI/v8 v8.0.58/go.mod h1:HZpmvMfvODHRvoseaqeX6nXTqMfU0Ldz/k9LvIQPJdg=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405 h1:yhCVgyC4o1eVCa2tZl7eS0r+SDo693bJlVdllGtEeKM=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
 gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=

@@ -1225,11 +1225,13 @@ export function LeaderboardPage({
           accessToken={effectiveAuthToken}
           onClose={closeProfileModal}
         />
+        {isStatsModalOpen && (
         <CommunityStatsModal
           isOpen={isStatsModalOpen}
           onClose={() => setIsStatsModalOpen(false)}
           communityStats={communityStats}
         />
+        )}
       </Suspense>
     </div>
   );

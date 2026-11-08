@@ -785,7 +785,7 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
     if (p === `${prefix}/launch` && method === "POST") {
       if (!requireMutation()) return true;
       const body = await readJsonBody(req);
-      if (!["dsh", "omp", "claude", "codex"].includes(body.app)) throw new Error("Unsupported CLI launch");
+      if (!["dsh", "omp", "claude", "codex", "grokbuild"].includes(body.app)) throw new Error("Unsupported CLI launch");
       const state = await store.listProviders(body.app);
       if (state.current !== body.id) throw new Error("Switch to this provider before launching");
       const provider = await store.getProvider(body.app, body.id);

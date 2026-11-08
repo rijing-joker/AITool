@@ -40,7 +40,7 @@ flowchart TD
     api --> dashboard[仪表盘 / 原生客户端]
 ```
 
-core 保持为外部独立进程，`core-version.txt` 当前固定 **v8.0.37**；版本 pin 更新不等于自动替换本机已安装 core。用量桥把每个成功的代理请求折叠进 TokenTracker 的半小时桶，因此**代理用量会自动出现在标准仪表盘** —— 趋势、模型分解、成本、热力图 —— 与 Claude Code、Codex、Gemini 等原生工具并列。
+core 保持为外部独立进程，`core-version.txt` 当前固定 **v8.0.58**；版本 pin 更新不等于自动替换本机已安装 core。用量桥把每个成功的代理请求折叠进 TokenTracker 的半小时桶，因此**代理用量会自动出现在标准仪表盘** —— 趋势、模型分解、成本、热力图 —— 与 Claude Code、Codex、Gemini 等原生工具并列。
 
 ## 快速开始
 
@@ -170,7 +170,7 @@ dashboard/src/pages/            代理、配置、正文阅读和统计页面
 dashboard/src/content/copy.csv  用户文案注册表
 desktop/                       依赖本地仓库的 Tauri 壳（macOS app/dmg）
 TokenTrackerBar|Win|Linux/      自带 EmbeddedServer 的平台应用
-scripts/fetch-core.cjs          外部 core 安装；core-version.txt 固定 v8.0.37
+scripts/fetch-core.cjs          外部 core 安装；core-version.txt 固定 v8.0.58
 docs/README.md + architecture.md  文档索引与架构/支持矩阵
 Dockerfile + docker-compose.yml  仅宿主回环发布的容器与挂载配置
 ```

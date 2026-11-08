@@ -284,7 +284,7 @@ async function checkServer(server, { signal, timeoutMs = 60000, env = process.en
     result.status = "healthy"; result.stage = "done";
   } catch (error) {
     const reason = controller.signal.aborted ? controller.signal.reason?.reason || "cancelled" : error.reason || "unreachable";
-    result.status = reason === "cancelled" ? "cancelled" : "failed"; result.reason = reason; result.tools = [];
+    result.status = reason === "cancelled" ? "cancelled" : reason === "authorization" ? "auth-required" : "failed"; result.reason = reason; result.tools = [];
   } finally {
     clearTimeout(timer); controller.abort(fault("cancelled"));
     await transport?.close(); signal?.removeEventListener("abort", relay);

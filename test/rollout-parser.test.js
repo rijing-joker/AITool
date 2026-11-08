@@ -3753,7 +3753,7 @@ test("readZcodeDbMessages keeps Z.ai/BigModel + third-party rows, drops bundled 
     };
     const messages = [
       // ZCode-native (its own GLM agent via Z.ai / BigModel) — KEEP
-      { ...buildOpencodeMessage({ ...base, modelID: "GLM-5.2" }), id: "z1", sessionID: "s1", providerID: "builtin:zai-start-plan" },
+      { ...buildOpencodeMessage({ ...base, modelID: "GLM-5.2" }), id: "z1", sessionID: "s1", providerId: "builtin:zai-start-plan" },
       { ...buildOpencodeMessage({ ...base, modelID: "GLM-5-Turbo" }), id: "z2", sessionID: "s1", providerID: "builtin:bigmodel-coding-plan" },
       // Custom providers the user adds to ZCode (a built-in feature beyond the
       // Z.ai plan subscription) get a random UUID as providerID — NOT a vendor
@@ -3765,7 +3765,7 @@ test("readZcodeDbMessages keeps Z.ai/BigModel + third-party rows, drops bundled 
       // Bundled sub-agents ZCode can orchestrate — already counted by the
       // standalone Claude/Codex/Gemini parsers, so DROP
       // (anthropic/openai/google providerID).
-      { ...buildOpencodeMessage({ ...base, modelID: "claude-opus-4-8" }), id: "a1", sessionID: "s2", providerID: "anthropic" },
+      { ...buildOpencodeMessage({ ...base, modelID: "claude-opus-4-8" }), id: "a1", sessionID: "s2", providerId: "anthropic" },
       { ...buildOpencodeMessage({ ...base, modelID: "gpt-5.2-codex" }), id: "o1", sessionID: "s3", providerID: "openai" },
       { ...buildOpencodeMessage({ ...base, modelID: "gemini-3-pro" }), id: "g1", sessionID: "s6", providerID: "google" },
     ];
@@ -4449,7 +4449,7 @@ test("parseRolloutIncremental persists selected-model state and bills an observe
   }
 });
 
-test("parseRolloutIncremental backfills unknown into dominant known model", async () => {
+test("parseRolloutIncremental every-code backfills unknown into dominant known model", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "tokentracker-rollout-"));
   try {
     const rolloutPath = path.join(tmp, "rollout-test.jsonl");
@@ -4512,7 +4512,7 @@ test("parseRolloutIncremental backfills unknown into dominant known model", asyn
 
     await fs.writeFile(rolloutPath, lines.join("\n") + "\n", "utf8");
 
-    const res = await parseRolloutIncremental({ rolloutFiles: [rolloutPath], cursors, queuePath });
+    const res = await parseRolloutIncremental({ rolloutFiles: [rolloutPath], cursors, queuePath, source: "every-code" });
     assert.equal(res.bucketsQueued, 2);
 
     const queued = await readJsonLines(queuePath);
@@ -4531,7 +4531,7 @@ test("parseRolloutIncremental backfills unknown into dominant known model", asyn
   }
 });
 
-test("parseRolloutIncremental chooses dominant model deterministically on tie", async () => {
+test("parseRolloutIncremental every-code chooses dominant model deterministically on tie", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "tokentracker-rollout-"));
   try {
     const rolloutPath = path.join(tmp, "rollout-test.jsonl");
@@ -4588,7 +4588,7 @@ test("parseRolloutIncremental chooses dominant model deterministically on tie", 
 
     await fs.writeFile(rolloutPath, lines.join("\n") + "\n", "utf8");
 
-    const res = await parseRolloutIncremental({ rolloutFiles: [rolloutPath], cursors, queuePath });
+    const res = await parseRolloutIncremental({ rolloutFiles: [rolloutPath], cursors, queuePath, source: "every-code" });
     assert.equal(res.bucketsQueued, 2);
 
     const queued = await readJsonLines(queuePath);
@@ -4847,7 +4847,7 @@ test("parseRolloutIncremental retracts prior every-code alignment when target ch
   }
 });
 
-test("parseRolloutIncremental retracts unknown when known model appears later", async () => {
+test("parseRolloutIncremental every-code retracts unknown when known model appears later", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "tokentracker-rollout-"));
   try {
     const rolloutPath = path.join(tmp, "rollout-test.jsonl");
@@ -4885,7 +4885,7 @@ test("parseRolloutIncremental retracts unknown when known model appears later", 
     ];
     await fs.writeFile(rolloutPath, lines.join("\n") + "\n", "utf8");
 
-    let res = await parseRolloutIncremental({ rolloutFiles: [rolloutPath], cursors, queuePath });
+    let res = await parseRolloutIncremental({ rolloutFiles: [rolloutPath], cursors, queuePath, source: "every-code" });
     assert.equal(res.bucketsQueued, 1);
 
     let queued = await readJsonLines(queuePath);
@@ -4899,7 +4899,7 @@ test("parseRolloutIncremental retracts unknown when known model appears later", 
     ];
     await fs.appendFile(rolloutPath, append.join("\n") + "\n", "utf8");
 
-    res = await parseRolloutIncremental({ rolloutFiles: [rolloutPath], cursors, queuePath });
+    res = await parseRolloutIncremental({ rolloutFiles: [rolloutPath], cursors, queuePath, source: "every-code" });
     assert.equal(res.bucketsQueued, 2);
 
     queued = await readJsonLines(queuePath);

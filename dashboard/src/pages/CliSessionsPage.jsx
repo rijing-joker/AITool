@@ -1,3 +1,4 @@
+import { SessionSearchControls, useSessionContentSearch } from "./cli-session-search";
 import React, {
   useCallback,
   useDeferredValue,
@@ -70,6 +71,7 @@ function LocalCliSessionsPage() {
   const defaultApp = availableApps.find((app) => app.id === "claude")?.id ?? availableApps[0]?.id ?? "claude";
   const activeApp = requestedApp === "all" || availableApps.some((app) => app.id === requestedApp)
     ? requestedApp : defaultApp;
+  const contentSearch = useSessionContentSearch(query, activeApp);
   const selectedId = routeParams.get("session");
   const selectedApp = routeParams.get("sessionApp") || activeApp;
   // Resolve the opaque native ID against the scanner's list; never accept a
@@ -231,7 +233,7 @@ function LocalCliSessionsPage() {
     params.set("sessionApp", session.appId);
     params.set("session", session.sessionId);
     navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, {
-      state: { cliSessionFromList: true },
+      state: { cliSessionFromList: true, cliSessionSearch: session.matchSnippet ? { query, revision: session.searchRevision } : null },
     });
   };
   const backToList = () => {
@@ -240,8 +242,13 @@ function LocalCliSessionsPage() {
     else navigate(listLocation(), { replace: true });
   };
   const filtered = useMemo(() => {
-    return filterSessions(sessions ?? [], query);
-  }, [sessions, query]);
+    const matches = new Map(filterSessions(sessions ?? [], query).map(row => [sessionKey(row), row]));
+    for (const hit of contentSearch.hits || []) {
+      const row = sessions?.find(value => value.appId === hit.appId && value.sourcePath === hit.sourcePath);
+      if (row) matches.set(sessionKey(row), { ...row, matchSnippet: hit.snippet, searchRevision: hit.revision });
+    }
+    return [...matches.values()];
+  }, [sessions, query, contentSearch.hits]);
 
   return (
     <div className={`mx-auto flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden font-oai text-oai-black antialiased dark:text-oai-white ${selected ? "" : "max-w-6xl px-4 py-6 sm:px-6 sm:py-8"}`}>
@@ -305,6 +312,7 @@ function LocalCliSessionsPage() {
               </span>
             ) : null}
           </div>
+          <SessionSearchControls search={contentSearch} />
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="relative min-w-0 flex-1 basis-48">
               <Search
@@ -339,7 +347,7 @@ function LocalCliSessionsPage() {
               role="status"
               className="text-xs tabular-nums text-oai-gray-500"
             >
-              {sessions !== null
+              {sessions !== null && !contentSearch.searching
                 ? copy("clisessions.count", { count: filtered.length })
                 : ""}
             </span>
@@ -366,7 +374,7 @@ function LocalCliSessionsPage() {
             <div className="px-5 py-16 text-center text-sm text-oai-gray-600 dark:text-oai-gray-400">
               <History size={28} className="mx-auto mb-4 text-oai-gray-400 dark:text-oai-gray-500" aria-hidden />
               {copy(
-                sessions === null
+                sessions === null || contentSearch.searching
                   ? "clisessions.loading"
                   : query
                     ? "clisessions.no_matches"
@@ -387,6 +395,7 @@ function LocalCliSessionsPage() {
       {selected ? (
         <SessionContentContext.Provider value={readContent}>
           <SessionReader
+            initialSearch={location.state?.cliSessionSearch?.query || ""}
             key={`${sessionKey(selected)}:${revision || "loading"}`}
             session={selected}
             messages={messages}

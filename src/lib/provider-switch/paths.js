@@ -153,7 +153,7 @@ function defaultTargetFiles(app) {
     case "omp":
       return [{ id: "config", labelKey: "pswitch.live.file.omp_config", path: path.join(require("./omp").agentDir(process.env), "models.yml"), format: "yaml", private: true }];
     case "dsh":
-      return require("./dsh").targetFiles(process.env.DSH_HOME?.trim() || path.join(home(), ".dsh"));
+      return require("./dsh").targetFiles(require("./config-environments").directory("dsh") || process.env.DSH_HOME?.trim() || path.join(home(), ".dsh"));
     case "pi":
       return [
         {
@@ -193,6 +193,7 @@ function appDirectory(app) {
   const selected = require("./config-environments").directory(app);
   if (selected) return selected;
   if (app === "zcode") return path.join(home(), ".zcode", "v2");
+  if (app === "dsh") return process.env.DSH_HOME?.trim() || path.join(home(), ".dsh");
   return path.dirname(defaultTargetFiles(app)[0]?.path || path.join(home(), "."));
 }
 function remapFile(app, file) {
@@ -200,7 +201,7 @@ function remapFile(app, file) {
   if (!selected) return file;
   if (app === "claude" && path.basename(file) === ".claude.json") return path.join(path.dirname(selected), ".claude.json");
   if (file === selected || file.startsWith(selected + path.sep)) return file;
-  const original = app === "kimi" ? (process.env.KIMI_CODE_HOME?.trim() || path.join(home(), ".kimi-code")) : path.dirname(defaultTargetFiles(app)[0]?.path || file);
+  const original = app === "dsh" ? (process.env.DSH_HOME?.trim() || path.join(home(), ".dsh")) : app === "kimi" ? (process.env.KIMI_CODE_HOME?.trim() || path.join(home(), ".kimi-code")) : path.dirname(defaultTargetFiles(app)[0]?.path || file);
   const relative = path.relative(original, file);
   if (relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Configuration target escapes selected app directory");
   return path.join(selected, relative);

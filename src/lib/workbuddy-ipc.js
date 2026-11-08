@@ -8,6 +8,7 @@ const net = require("node:net");
 const crypto = require("node:crypto");
 
 const UNAVAILABLE = "Start WorkBuddy and sign in to read its subscription quota.";
+const unavailableError = () => Object.assign(new Error(UNAVAILABLE), { code: "LOCAL_UNAVAILABLE" });
 const MAX_FRAME_BYTES = 1024 * 1024;
 const BILLING_PATHS = new Set([
   "/billing/meter/get-user-resource-summary",
@@ -90,7 +91,7 @@ function openWorkbuddyIpc({ discovery, signal, timeoutMs = 12000, connectImpl = 
       socket.write(JSON.stringify(packet) + "\n");
     }
     function rpc(method, params, mode) {
-      if (closed) return Promise.reject(new Error(UNAVAILABLE));
+      if (closed) return Promise.reject(unavailableError());
       return new Promise((resolve, reject) => {
         const id = nextId++;
         // One slow page must not consume the whole client's budget; each RPC
@@ -121,7 +122,11 @@ function openWorkbuddyIpc({ discovery, signal, timeoutMs = 12000, connectImpl = 
           error.code = "AUTH_EXPIRED";
           throw error;
         }
-        if (response?.status !== 200) throw new Error("WorkBuddy quota request failed.");
+        if (response?.status !== 200) {
+          const error = new Error("WorkBuddy quota request failed.");
+          if (Number.isInteger(response?.status)) error.statusCode = response.status;
+          throw error;
+        }
         try {
           if (typeof response.body_b64 !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(response.body_b64)) {
             throw new Error("Invalid body.");
@@ -157,7 +162,7 @@ function openWorkbuddyIpc({ discovery, signal, timeoutMs = 12000, connectImpl = 
           channel = result.channel;
           clearTimeout(handshakeTimer);
           resolve(client);
-        }, () => fail(new Error(UNAVAILABLE)));
+        }, () => fail(unavailableError()));
       } else if (phase === "ready" && packet.jsonrpc === "2.0" && pending.has(packet.id)) {
         const handlers = pending.get(packet.id);
         pending.delete(packet.id);
@@ -193,11 +198,11 @@ function openWorkbuddyIpc({ discovery, signal, timeoutMs = 12000, connectImpl = 
           fail(new Error("WorkBuddy local connection authentication or protocol failed."));
         }
       });
-      socket.on("error", () => fail(new Error(UNAVAILABLE)));
-      socket.on("close", () => fail(new Error(UNAVAILABLE)));
-      socket.on("end", () => fail(new Error(UNAVAILABLE)));
+      socket.on("error", () => fail(unavailableError()));
+      socket.on("close", () => fail(unavailableError()));
+      socket.on("end", () => fail(unavailableError()));
     } catch {
-      fail(new Error(UNAVAILABLE));
+      fail(unavailableError());
     }
   });
 }

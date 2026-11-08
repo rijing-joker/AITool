@@ -155,7 +155,7 @@ export function SessionList({ sessions, query, mode, hidden, onOpen, onCopy }) {
             ) : null}
             <span className="min-w-0 truncate">
               <HighlightedText
-                text={session.summary || session.sessionId || ""}
+                text={session.matchSnippet || session.summary || session.sessionId || ""}
                 query={query}
               />
             </span>

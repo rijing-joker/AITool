@@ -3852,3 +3852,37 @@ proxy.optional.plugins.fields,dashboard,*,EasyUpstream,fields,Supported fields,,
 proxy.optional.plugins.remove,dashboard,*,EasyUpstream,remove,Remove plugin,,active
 proxy.optional.plugins.remove_hint,dashboard,*,EasyUpstream,remove_hint,Disable and remove {{id}} from the core. A loaded library may require a core restart.,,active
 pswitch.mcp.detail.variables,dashboard,*,EasyUpstream,variables,Environment and header names,,active
+
+pswitch.mcp.health_auth_required,pswitch,ProviderSwitchPage,ProviderMcpPanel,mcp_health_auth_required,Sign in through your client to connect to this server.,,active
+
+limits.cursor.connection.connect,dashboard,LimitsPage,CursorConnectionControl,connect,Connect,,active
+limits.cursor.connection.reconnect,dashboard,LimitsPage,CursorConnectionControl,reconnect,Reconnect Cursor,,active
+limits.cursor.connection.disconnect,dashboard,LimitsPage,CursorConnectionControl,disconnect,Disconnect,,active
+limits.cursor.connection.open,dashboard,LimitsPage,CursorConnectionControl,open,Open sign-in,,active
+limits.cursor.connection.cancel,dashboard,LimitsPage,CursorConnectionControl,cancel,Cancel,,active
+limits.cursor.connection.waiting,dashboard,LimitsPage,CursorConnectionControl,waiting,Waiting…,,active
+limits.cursor.connection.expired,dashboard,LimitsPage,CursorConnectionControl,expired,Cursor connection expired. Connect again to refresh usage.,,active
+limits.cursor.connection.failed,dashboard,LimitsPage,CursorConnectionControl,failed,Could not connect to Cursor. Try signing in again.,,active
+limits.cursor.connection.manage,dashboard,LimitsPage,CursorConnectionControl,manage,Cursor connection,,active
+limits.cursor.connection.retry,dashboard,LimitsPage,CursorConnectionControl,retry,Retry connection,,active
+limits.cursor.connection.description,dashboard,LimitsPage,CursorConnectionControl,description,Cursor encrypts its saved sign-in. Connect on Cursor's website to read your usage and limits.,,active
+limits.cursor.connection.privacy,dashboard,LimitsPage,CursorConnectionControl,privacy,Your sign-in credentials stay on this device and are never sent to TokenTracker servers.,,active
+
+clisessions.content_search,dashboard,CliSessionsPage,SessionSearchControls,label,"Search message text",,active
+clisessions.content_search_hint,dashboard,CliSessionsPage,SessionSearchControls,label,"Build a local index of visible messages. Each message indexes up to 20,000 characters. Turning this off deletes the index; it is never uploaded.",,active
+clisessions.content_search_enable,dashboard,CliSessionsPage,SessionSearchControls,label,"Enable message search",,active
+clisessions.content_search_disable,dashboard,CliSessionsPage,SessionSearchControls,label,"Disable and delete index",,active
+clisessions.content_search_refresh,dashboard,CliSessionsPage,SessionSearchControls,label,"Update index",,active
+clisessions.content_search_cancel,dashboard,CliSessionsPage,SessionSearchControls,label,"Stop indexing",,active
+clisessions.content_search_progress,dashboard,CliSessionsPage,SessionSearchControls,label,"Indexing {{processed}}/{{total}}",,active
+clisessions.content_search_limited,dashboard,CliSessionsPage,SessionSearchControls,label,"The index reached its size limit. Results cover the indexed messages.",,active
+clisessions.content_search_error,dashboard,CliSessionsPage,SessionSearchControls,label,"Search could not complete. Reload and try again.",,active
+
+limits.claude.custom_backend,dashboard,LimitsPage,UsageLimitsPanel,description,"Claude uses {{backend}}. Its usage is tracked locally; check this provider’s quota in Provider Configs. Saved official accounts have separate limits.",,active
+
+skills.local.manual,dashboard,SkillsPage,SkillLocalDetails,label,"Manual invocation only",,active
+skills.local.note,dashboard,SkillsPage,SkillLocalDetails,label,"Your note",,active
+skills.local.error,dashboard,SkillsPage,SkillLocalDetails,label,"This change could not be saved. Try again.",,active
+skills.local.discovered,dashboard,SkillsPage,SkillLocalDetails,label,"New skills from your sources ({{count}})",,active
+skills.local.install,dashboard,SkillsPage,SkillLocalDetails,label,"Install",,active
+skills.local.ignore,dashboard,SkillsPage,SkillLocalDetails,label,"Ignore",,active

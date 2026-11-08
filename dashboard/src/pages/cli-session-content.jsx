@@ -184,7 +184,7 @@ export function HighlightedText({ text, query }) {
         <mark
           data-session-hit=""
           key={index}
-          className="rounded-sm bg-amber-200 px-0.5 text-oai-black dark:bg-amber-500/40 dark:text-white"
+          className="rounded-sm bg-amber-200 px-0.5 text-oai-black dark:bg-amber-900 dark:text-amber-100"
         >
           {segment.text}
         </mark>
@@ -480,7 +480,7 @@ export function MessageContent({
         ) : null}
       </div>
       <div
-        className={`min-w-0 max-w-full text-sm leading-7 [overflow-wrap:anywhere] ${user ? "rounded-2xl rounded-tr-sm bg-oai-brand-50 px-4 py-2.5 dark:bg-oai-brand-950/40" : compact ? "text-oai-gray-600 dark:text-oai-gray-400" : ""}`}
+        className={`min-w-0 max-w-full text-sm leading-7 [overflow-wrap:anywhere] ${user ? "rounded-2xl rounded-tr-sm bg-oai-brand-50 px-4 py-2.5 dark:bg-oai-brand-950" : compact ? "text-oai-gray-600 dark:text-oai-gray-400" : ""}`}
       >
         <div ref={contentRef}>
           {60000 < full.length ? (
@@ -488,7 +488,7 @@ export function MessageContent({
               <HighlightedText text={text} query={query} />
             </p>
           ) : (
-            <div className="[&_p]:my-2 [&_p:first-child]:mt-0 [&_h1]:my-3 [&_h1]:text-xl [&_h2]:my-3 [&_h2]:text-lg [&_h3]:my-2 [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_pre]:my-3 [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-oai-gray-50 [&_pre]:p-3 dark:[&_pre]:bg-oai-gray-800/60 [&_code]:font-mono [&_code]:text-xs [&_blockquote]:border-l-2 [&_blockquote]:border-oai-gray-300 [&_blockquote]:pl-3 [&_a]:text-oai-brand-600 [&_a]:underline dark:[&_a]:text-oai-brand-400 [&_table]:w-full [&_th]:border [&_th]:border-oai-gray-200 [&_th]:p-2 [&_td]:border [&_td]:border-oai-gray-200 [&_td]:p-2 dark:[&_td]:border-oai-gray-700 dark:[&_th]:border-oai-gray-700 [&_mark]:rounded-sm [&_mark]:bg-amber-200 [&_mark]:text-oai-black dark:[&_mark]:bg-amber-500/40 dark:[&_mark]:text-oai-white">
+            <div className="[&_p]:my-2 [&_p:first-child]:mt-0 [&_h1]:my-3 [&_h1]:text-xl [&_h2]:my-3 [&_h2]:text-lg [&_h3]:my-2 [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_pre]:my-3 [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-oai-gray-50 [&_pre]:p-3 dark:[&_pre]:bg-oai-gray-800/60 [&_code]:font-mono [&_code]:text-xs [&_blockquote]:border-l-2 [&_blockquote]:border-oai-gray-300 [&_blockquote]:pl-3 [&_a]:text-oai-brand-600 [&_a]:underline dark:[&_a]:text-oai-brand-400 [&_table]:w-full [&_th]:border [&_th]:border-oai-gray-200 [&_th]:p-2 [&_td]:border [&_td]:border-oai-gray-200 [&_td]:p-2 dark:[&_td]:border-oai-gray-700 dark:[&_th]:border-oai-gray-700 [&_mark]:rounded-sm [&_mark]:bg-amber-200 [&_mark]:text-oai-black dark:[&_mark]:bg-amber-900 dark:[&_mark]:text-amber-100">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={plugins}

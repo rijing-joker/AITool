@@ -57,7 +57,23 @@ function mapStrings(value, map) {
   return value;
 }
 
+function commandReferences(spec, resolveHome = false, env = process.env) {
+  const out = structuredClone(spec);
+  const convert = value => {
+    if (typeof value !== "string") return value;
+    let text = value.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, '$${$1}');
+    const home = env.HOME || env.USERPROFILE || require("node:os").homedir();
+    if (text === "~") text = home;
+    else if (/^~[/\\]/.test(text)) text = home + text.slice(1);
+    if (resolveHome) text = text.replace(/\$\{(?:HOME|USERPROFILE)\}/g, () => home);
+    return text;
+  };
+  if (out.command) out.command = convert(out.command);
+  if (Array.isArray(out.args)) out.args = out.args.map(convert);
+  return out;
+}
 function referenceNames(spec) {
+  spec = commandReferences(spec);
   const names = new Set();
   mapStrings(spec, value => { for (const match of value.matchAll(REF)) names.add(match[1]); return value; });
   // Imported native Codex references can also be checked without expansion on disk.
@@ -69,6 +85,7 @@ function referenceNames(spec) {
 }
 
 function resolveReferences(spec, env = process.env) {
+  spec = commandReferences(spec, true, env);
   const result = mapStrings(spec, value => value.replace(REF, (_, name) => {
     if (env[name] === undefined || env[name] === "") throw Object.assign(new Error("MCP environment variable is missing"), { reason: "environment" });
     return env[name];
@@ -89,6 +106,7 @@ function resolveReferences(spec, env = process.env) {
 }
 
 function projectReferences(app, spec) {
+  spec = commandReferences(spec, true);
   const has = referenceNames(spec).length > 0;
   if (!has) return structuredClone(spec);
   if (["agy", "mcode"].includes(app)) throw new Error(`${app} cannot safely read MCP environment references`);

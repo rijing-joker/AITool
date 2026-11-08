@@ -5,7 +5,7 @@ const fs = require("node:fs/promises"), path = require("node:path"), os = requir
 const { AsyncLocalStorage } = require("node:async_hooks");
 const { updateJsonLocked } = require("../fs");
 const scope = new AsyncLocalStorage();
-const apps = ["claude", "codex", "gemini", "opencode", "pi", "kimi", "zcode"];
+const apps = ["claude", "codex", "gemini", "opencode", "pi", "kimi", "zcode", "dsh"];
 const file = () => path.join(os.homedir(), ".aitool", "provider-switch", "config-environments.json");
 const digest = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 function normalize(value) {

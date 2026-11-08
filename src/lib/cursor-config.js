@@ -33,6 +33,7 @@ function resolveCursorPaths({ home, platform = process.platform, env = process.e
 }
 
 function isCursorInstalled({ home, platform, env } = {}) {
+  if (require("./cursor-login").readCursorConnection({ home: home || env?.HOME }).status !== "disconnected") return true;
   const { appDir } = resolveCursorPaths({ home, platform, env });
   try {
     return fs.statSync(appDir).isDirectory();
@@ -88,7 +89,9 @@ function extractCursorSessionToken({ home, platform, env, deps } = {}) {
  * RPCs, while callers that only need the web cookie should continue using
  * extractCursorSessionToken so the token is not propagated unnecessarily.
  */
-function extractCursorAuth({ home, platform, env, deps } = {}) {
+function extractCursorAuth({ home, platform, env, deps, trackerDir } = {}) {
+  const connection = require("./cursor-login").readCursorConnection({ home: home || env?.HOME, trackerDir });
+  if (connection.status !== "disconnected") return connection.auth || null;
   const { stateDbPath, cliConfigPath } = resolveCursorPaths({ home, platform, env });
 
   // 1. Extract JWT from SQLite
@@ -97,7 +100,7 @@ function extractCursorAuth({ home, platform, env, deps } = {}) {
     return null;
   }
   const jwt = readCursorAccessTokenFromStateDb(stateDbPath, deps);
-  if (!jwt || jwt.length < 10) return null;
+  if (!jwt || jwt.length < 10 || jwt.startsWith("cursor-safe-storage:")) return null;
 
   // 2. Extract userId — try cli-config.json first, fall back to JWT decode
   let userId = extractUserIdFromCliConfig(cliConfigPath);
@@ -498,7 +501,8 @@ function parseCursorCsv(csvText) {
       cost: toFloat(fields[costIdx]),
     };
 
-    if (record.totalTokens <= 0 && record.inputTokens <= 0 && record.outputTokens <= 0) continue;
+    const hasTokens = record.inputTokens > 0 || record.cacheWriteTokens > 0 || record.cacheReadTokens > 0 || record.outputTokens > 0;
+    if (!hasTokens && !record.model.trim()) continue;
 
     records.push(record);
   }

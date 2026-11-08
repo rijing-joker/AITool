@@ -2,17 +2,18 @@ import React, { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { providerGroupsApi } from "../lib/easy-providers";
+import { routingStats } from "../lib/routing-stats";
+import { setProxyPrivacy } from "../lib/proxy-privacy";
 import { rebaseRoutingDraft, RoutingLadder } from "./routing-ladder";
 
 vi.mock("../lib/copy", () => ({ copy: key => key }));
 vi.mock("../lib/easy-providers", () => ({ providerGroupsApi: { get: vi.fn(), put: vi.fn() }, stripResponseFields: row => row }));
-vi.mock("../lib/proxy-privacy", () => ({ usePrivacyText: () => value => value }));
-vi.mock("../lib/routing-stats", () => ({ routingStats: async () => [] }));
+vi.mock("../lib/routing-stats", () => ({ routingStats: vi.fn() }));
 vi.mock("../hooks/use-visible-polling", () => ({ useVisiblePolling: () => {} }));
 
 const original = () => [{ name: "Relay", "base-url": "https://fixture.invalid/v1", priority: 5, keys: [{ "api-key": "fixture-A", weight: 1 }, { "api-key": "fixture-B", priority: 9 }], models: [{ name: "old-model" }] }];
-beforeEach(() => vi.resetAllMocks());
-afterEach(cleanup);
+beforeEach(() => { vi.resetAllMocks(); setProxyPrivacy(false); routingStats.mockResolvedValue([]); });
+afterEach(() => { cleanup(); setProxyPrivacy(false); });
 
 it("reapplies only routing edits across reordered groups and keys while keeping concurrent configuration edits", () => {
   const before = original(), draft = structuredClone(before);
@@ -50,4 +51,18 @@ it("recovers an ETag conflict without losing the draft or overwriting concurrent
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(providerGroupsApi.put.mock.calls[1][1][0]).toMatchObject({ priority: 12, models: [{ name: "new-model" }] });
   expect(providerGroupsApi.put.mock.calls[1][2]).toBe(latest);
+});
+
+it.each([false, true])("applies privacy mode (%s) to key remarks in controls and routing previews", async enabled => {
+  const raw = "codex · alice@example.com · abc123", label = enabled ? "codex · al***@e***.com · abc123" : raw;
+  routingStats.mockResolvedValue([{ groupIndex: 0, keyIndex: 0, priority: 5, label: raw, requests: 1, failed: 0 }]);
+  setProxyPrivacy(enabled);
+  const { container } = render(<RoutingLadder section="codex-api-key" groups={original()} onSaved={vi.fn()} />);
+  const details = screen.getByText("routing_ladder.title").closest("details"); details.open = true; fireEvent(details, new Event("toggle"));
+  const weight = await screen.findByRole("spinbutton", { name: `${label} · routing_ladder.weight` });
+  fireEvent.change(weight, { target: { value: "3" } });
+  await screen.findByText("routing_ladder.preview");
+  expect(container.textContent.split(label)).toHaveLength(4);
+  if (enabled) expect(container.textContent).not.toContain("alice@example.com");
+  else expect(container.textContent).toContain("alice@example.com");
 });

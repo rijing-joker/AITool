@@ -78,7 +78,7 @@ async function begin(kind, options = {}) {
   const login = await call(kind, `/v2/plugin/auth/state?platform=${encodeURIComponent(kind)}`, { extra: { "x-no-authorization": "true", "x-no-user-id": "true", "x-no-enterprise-id": "true", "x-no-department-info": "true" } }, options);
   let url; try { url = new URL(login.authUrl); } catch { throw new Error("WorkBuddy returned no login URL"); }
   if (url.protocol !== "https:" || url.username || url.password || !["tencent.com", "workbuddy.ai", "workbuddy.cn"].some(host => url.hostname === host || url.hostname.endsWith(`.${host}`)) || typeof login.state !== "string") throw new Error("Untrusted WorkBuddy login URL");
-  url.searchParams.set("version", "2.0.0"); url.searchParams.set("loginSessionId", crypto.randomUUID());
+  url.searchParams.set("version", "5.9.3"); url.searchParams.set("loginSessionId", crypto.randomUUID());
   const id = crypto.randomUUID();
   await state.write(path.join(state.root(options), `${kind}-login.json`), { id, state: login.state, expires: Date.now() + 300000 });
   return { id, url: url.toString() };
@@ -245,8 +245,8 @@ async function catalog(kind, options = {}) {
       effort: defaultEffort(row) }];
   });
 }
-function quotaOf(sum, kind = "workbuddy") {
-  const snapshot = require("../../workbuddy-limits").workbuddyQuotaSnapshot(sum, { variantId: kind === "workbuddy-ai" ? "workbuddyAi" : "workbuddy" });
+function quotaOf(sum, kind = "workbuddy", captured) {
+  const snapshot = captured || require("../../workbuddy-limits").workbuddyQuotaSnapshot(sum, { variantId: kind === "workbuddy-ai" ? "workbuddyAi" : "workbuddy" });
   let window = snapshot.primary_window;
   // Older resource summaries omit package IDs. A sole unidentified row is
   // useful as an unclassified balance; never merge it with identified rewards.
@@ -266,7 +266,21 @@ async function quota(kind, options = {}) {
   const sum = await authorizedCall(kind, "/billing/meter/get-user-resource-summary", { account }, options);
   const freeModelWindows = await freeLimits.windows(kind, account, options);
   const extra = freeModelWindows.length ? { freeModelWindows } : {};
-  const personal = quotaOf(sum, kind); if (personal) return { ...personal, ...extra };
+  const legacy = sum?.data?.Packages || sum?.Packages;
+  if (Array.isArray(legacy) && legacy.length === 1 && !legacy[0].PackageCode) { const result = quotaOf(sum, kind); if (result) return { ...result, ...extra }; }
+  let captured, detailsUnavailable = false;
+  try { captured = await require("../../workbuddy-limits").fetchPlanQuota(
+    (route, body) => route.endsWith("get-user-resource-summary") ? Promise.resolve(sum) : authorizedCall(kind, route, { account, body }, options),
+    kind === "workbuddy-ai" ? "workbuddyAi" : "workbuddy",
+  );
+  } catch { detailsUnavailable = true; }
+  const personal = quotaOf(sum, kind, captured);
+  if (personal) {
+    const a = personal.plan, b = personal.extraCredits;
+    const totalCredits = a && b && Number.isFinite(a.limit_credits) && Number.isFinite(b.limit_credits)
+      ? { used: a.used_credits + b.used_credits, total: a.limit_credits + b.limit_credits, unit: "credits" } : null;
+    return { ...personal, ...extra, ...(detailsUnavailable ? { detailsUnavailable: true } : {}), ...(totalCredits ? { totalCredits } : {}) };
+  }
   if (account.enterpriseId) {
     const value = await authorizedCall(kind, "/billing/meter/get-enterprise-user-usage", { account }, options);
     const total = Number(value.limitNum), used = Number(value.credit);

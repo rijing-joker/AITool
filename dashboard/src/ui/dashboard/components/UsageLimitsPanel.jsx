@@ -1,3 +1,4 @@
+import { CursorConnectionControl } from "./CursorConnectionControl.jsx";
 import { CardLayoutControl, useCardLayout, cardLayoutClass } from "../../components/CardLayoutControl";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Gift, Clock as ClockIcon, Infinity as InfinityIcon } from "lucide-react";
@@ -738,6 +739,8 @@ function renderConfiguredProvider(id, data, title, mode, expanded, onToggle, bad
       rightAdornment={subscription ? <SubscriptionRightBadge subscription={subscription} /> : null}
       toggleOnHeader={id === "zcode"}
     >
+      {id === "cursor" ? <CursorConnectionControl connected={data.connection_source === "browser"} /> : null}
+      {id === "claude" && data.backend?.kind === "custom" ? <p className="mb-2 text-xs leading-relaxed text-oai-gray-600 dark:text-oai-gray-400">{copy("limits.claude.custom_backend", { backend: data.backend.label })}</p> : null}
       <LimitWindowSection mode={mode} rows={rows} extra={extra} />
       {subscription ? <SubscriptionBar subscription={subscription} now={now} mode={mode} /> : null}
       {expanded ? <LimitDetail rows={rows} mode={mode} now={now} /> : null}
@@ -790,6 +793,7 @@ function renderProviderGroup(id, data, mode, expanded, onToggle, subscription = 
       id,
       <>
         <StatusLine>{copy("limits.status.not_connected")}</StatusLine>
+        {id === "cursor" ? <CursorConnectionControl connected={data?.connection_source === "browser"} /> : null}
         {id === "opencodeGo" ? <OpenCodeGoSetupHint /> : null}
         {id === "commandCode" ? <CommandCodeSetupHint /> : null}
         {id === "codingPlan" ? <ArkCodingPlanSetupHint /> : null}

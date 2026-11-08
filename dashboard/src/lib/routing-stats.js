@@ -11,7 +11,7 @@ export async function routingStats(section, groups, records, hashKey = async key
     rows.push({ groupIndex, keyIndex, priority: key.priority ?? group.priority ?? 0,
       index: String(key["auth-index"] ?? key.auth_index ?? key.authIndex ?? ""),
       hash: typeof raw === "string" && raw ? await hashKey(raw.trim()) : "",
-      providers: providers[section] || [String(group.name || "").toLowerCase()], requests: 0, failed: 0 });
+      providers: providers[section] || [String(group.name || "").toLowerCase()], requests: 0, failed: 0, label: "" });
   }
   for (const record of records) {
     const provider = String(record.provider || "").toLowerCase();
@@ -19,6 +19,11 @@ export async function routingStats(section, groups, records, hashKey = async key
       ((row.index && row.index === record.auth_index) || (row.hash && row.hash === record.source_hash)));
     if (matches.length !== 1) continue;
     matches[0].requests++;
+    const label = String(record.source_display || "").trim();
+    if (label) {
+      if (!matches[0].label) matches[0].label = label;
+      else if (matches[0].label !== label) matches[0].label = "";
+    }
     if (record.failed) matches[0].failed++;
   }
   return rows;

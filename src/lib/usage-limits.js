@@ -31,7 +31,8 @@ const { fetchGrokLimits } = require("./grok-limits");
 const { fetchZcodeLimits } = require("./zcode-limits");
 const { fetchOpencodeGoLimits } = require("./opencode-go-limits");
 const { fetchCommandcodeLimits } = require("./commandcode-limits");
-const { fetchDevinLimits } = require("./devin-limits");
+const { fetchDevinLimits, resolveDevinCacheIdentity } = require("./devin-limits");
+const { withCurrentScopedLimitsCache } = require("./scoped-limits-cache");
 const { fetchQoderLimits, fetchQoderCnLimits } = require("./qoder-limits");
 const { fetchArkCodingPlanLimits } = require("./ark-coding-plan-limits");
 const { fetchArkAgentPlanLimits } = require("./ark-agent-plan-limits");
@@ -106,6 +107,7 @@ const ANTIGRAVITY_QUOTA_SUMMARY_URLS = Object.freeze([
   "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
   "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
 ]);
+const ANTIGRAVITY_AVAILABLE_MODELS_URL = "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
 const ANTIGRAVITY_USER_AGENT = "antigravity/hub/2.23.0 darwin/arm64";
 const ANTIGRAVITY_TOKEN_REFRESH_SKEW_MS = 60 * 1000;
 // Per-step ceilings for the Antigravity serial chain. `providerTimeoutMs` bounds the
@@ -798,15 +800,14 @@ function normalizeCursorSandUsageStatus(body, { eligible = true } = {}) {
 }
 
 async function fetchCursorLimits({ home, fetchImpl = fetch } = {}) {
-  if (!isCursorInstalled({ home })) {
-    return { configured: false };
-  }
+  const connection = require("./cursor-login").readCursorConnection({ home });
+  if (!isCursorInstalled({ home }) && connection.status === "disconnected") return { configured: false };
   const auth = extractCursorAuth({ home });
   if (!auth?.cookie || !auth?.accessToken) {
-    return { configured: false };
+    return { configured: false, connection_source: connection.status === "expired" ? "browser" : null };
   }
   const scope = ["cursor", auth.cookie, auth.accessToken];
-  return require("./scoped-limits-cache").withScopedLimitsCache({ provider: "cursor", home, scope }, async () => {
+  const quota = await require("./scoped-limits-cache").withScopedLimitsCache({ provider: "cursor", home, scope }, async () => {
   try {
     // The web summary and Grok Bot (internally "Sand") RPCs are independent.
     // Fetch them concurrently so the fourth window does not add two network
@@ -834,6 +835,7 @@ async function fetchCursorLimits({ home, fetchImpl = fetch } = {}) {
     };
   }
   });
+  return { ...quota, connection_source: auth?.source === "browser" ? "browser" : null };
 }
 
 function loadKimiCredentials({ home, env, profile = resolveKimiProfile({ home, env }) } = {}) {
@@ -879,6 +881,7 @@ function kimiWindowFromUsage(data) {
     usedPercent: (used / limit) * 100,
     resetAt: kimiResetTime(data.resetTime || data.reset_at || data.resetAt),
   });
+  return { ...quota, connection_source: auth?.source === "browser" ? "browser" : null };
 }
 
 function normalizeKimiUsageResponse(body) {
@@ -1170,7 +1173,7 @@ async function refreshGeminiAccessToken({
     body,
   });
   if (!res.ok) {
-    throw new Error("Not logged in to Gemini. Run 'gemini' in Terminal to authenticate.");
+    throw new Error([400, 401, 403].includes(res.status) ? "Not logged in to Gemini. Run 'gemini' in Terminal to authenticate." : `Gemini token refresh failed: HTTP ${res.status}`);
   }
 
   const json = await res.json();
@@ -1346,7 +1349,7 @@ async function fetchGeminiLimits({ home, env, fetchImpl = fetch, commandRunner }
       },
       body: JSON.stringify(codeAssist.projectId ? { project: codeAssist.projectId } : {}),
     });
-    if (res.status === 401) {
+    if (res.status === 401 || res.status === 403) {
       throw new Error("Not logged in to Gemini. Run 'gemini' in Terminal to authenticate.");
     }
     if (!res.ok) {
@@ -3592,6 +3595,11 @@ async function fetchAntigravityQuotaSummaryJson(fetchImpl, accessToken, signal) 
   for (const url of ANTIGRAVITY_QUOTA_SUMMARY_URLS) {
     try {
       const res = await postAntigravityCloudCode(fetchImpl, url, accessToken, {}, signal);
+      if (res.status === 403 && await isAntigravitySubscriptionRequired(res)) {
+        const err = new Error("Antigravity quota summary requires a subscription.");
+        err.code = "SUBSCRIPTION_REQUIRED";
+        throw err;
+      }
       if (res.status === 401 || res.status === 403) {
         const err = new Error(ANTIGRAVITY_AUTH_EXPIRED_MESSAGE);
         err.code = "AUTH_EXPIRED";
@@ -3604,11 +3612,42 @@ async function fetchAntigravityQuotaSummaryJson(fetchImpl, accessToken, signal) 
       }
       return await res.json();
     } catch (error) {
-      if (error?.code === "AUTH_EXPIRED") throw error;
+      if (error?.code === "AUTH_EXPIRED" || error?.code === "SUBSCRIPTION_REQUIRED") throw error;
       lastError = error;
     }
   }
   throw lastError || new Error("Antigravity quota request failed.");
+}
+
+// Free-tier ("Starter Quota") accounts get 403 SUBSCRIPTION_REQUIRED from
+// retrieveUserQuotaSummary even with a valid token — that is not an auth failure.
+async function isAntigravitySubscriptionRequired(res) {
+  try {
+    const body = await res.json();
+    const details = Array.isArray(body?.error?.details) ? body.error.details : [];
+    return details.some((d) => d?.reason === "SUBSCRIPTION_REQUIRED");
+  } catch {
+    return false;
+  }
+}
+
+// Per-model quotaInfo, available to every tier. Reshaped into the language
+// server's clientModelConfigs so normalizeAntigravityResponse can pick windows.
+async function fetchAntigravityAvailableModelsLimits(fetchImpl, accessToken, signal) {
+  const res = await postAntigravityCloudCode(fetchImpl, ANTIGRAVITY_AVAILABLE_MODELS_URL, accessToken, {}, signal);
+  if (res.status === 401 || res.status === 403) {
+    const err = new Error(ANTIGRAVITY_AUTH_EXPIRED_MESSAGE);
+    err.code = "AUTH_EXPIRED";
+    err.status = res.status;
+    throw err;
+  }
+  if (!res.ok) throw new Error(`Antigravity API error: HTTP ${res.status}`);
+  const json = await res.json();
+  const models = json?.models && typeof json.models === "object" ? json.models : {};
+  const clientModelConfigs = Object.entries(models)
+    .filter(([, m]) => typeof m?.displayName === "string" && m.displayName)
+    .map(([id, m]) => ({ label: m.displayName, modelOrAlias: { model: id }, quotaInfo: m.quotaInfo }));
+  return normalizeAntigravityResponse({ clientModelConfigs }, { fallbackToConfigs: true });
 }
 
 /** Read the paid plan label without failing a successful quota response if this lookup fails. */
@@ -3650,8 +3689,14 @@ async function fetchAntigravityRemoteLimits({
   if (!resolvedCreds) return null;
 
   const loadWithToken = async (accessToken) => {
-    const payload = await fetchAntigravityQuotaSummaryJson(fetchImpl, accessToken, signal);
-    const windows = normalizeAntigravityQuotaSummary(payload);
+    let windows;
+    try {
+      const payload = await fetchAntigravityQuotaSummaryJson(fetchImpl, accessToken, signal);
+      windows = normalizeAntigravityQuotaSummary(payload);
+    } catch (error) {
+      if (error?.code !== "SUBSCRIPTION_REQUIRED") throw error;
+      windows = await fetchAntigravityAvailableModelsLimits(fetchImpl, accessToken, signal);
+    }
     const accountPlan = windows.account_plan || await fetchAntigravityPlanLabel(fetchImpl, accessToken, signal);
     return {
       configured: true,
@@ -4077,7 +4122,8 @@ async function fetchUsageLimitsUncached({
     hidden.has("claude") ? null : Promise.resolve().then(() => detectClaudeCodeSubscriptionDetails({ platform, securityRunner, home })),
     hidden.has("codex") ? null : readCodexAuthBundle({ home, env }),
   ]);
-  const claudeToken = claudeOauth?.accessToken || null;
+  const claudeBackend = hidden.has("claude") ? { kind: "official" } : await require("./claude-backend").detectClaudeBackend({ home, env });
+  const claudeToken = claudeBackend.kind === "custom" ? null : claudeOauth?.accessToken || null;
   const claudeTokenExpiresAtMs = claudeOauth?.expiresAtMs ?? null;
   const claudePlanType = claudeSubscription?.planType || null;
 
@@ -4130,6 +4176,18 @@ async function fetchUsageLimitsUncached({
     ? readFreshClaudeLimitsCache({ home, nowMs })
     : null;
 
+  const cachedQuota = (provider, readScope, run) => withCurrentScopedLimitsCache({ provider, home, readScope }, run);
+  const geminiScope = () => {
+    const credentials = loadGeminiCredentials({ home, env });
+    const mode = loadGeminiSettings({ home, env })?.security?.auth?.selectedType;
+    return credentials?.access_token && !["api-key", "vertex-ai"].includes(mode)
+      ? [credentials.id_token || "", credentials.refresh_token || credentials.access_token, mode || "oauth"] : null;
+  };
+  const kiroScope = () => {
+    try { const auth = JSON.parse(fs.readFileSync(path.join(home, ".aws/sso/cache/kiro-auth-token.json"), "utf8")); return auth.profileArn || null; }
+    catch { return null; }
+  };
+  const copilotScope = async () => await readCopilotOauthTokenAsync({ home, platform, securityRunner }) || null;
   const providerFetch = withFetchTimeout(fetchImpl, providerTimeoutMs);
   const [claudeResult, codexResult, cursor, kimi, gemini, kiro, antigravity, copilot, grok, zcode, opencodeGoRaw, qoder, qoderCn, codingPlan, agentPlan, commandCodeRaw, devinRaw, workbuddy, workbuddyAi, claudeServiceStatus] = await Promise.all([
     selected("claude", () => claudeToken && !freshClaudeCache && !claudeRetryAtMs
@@ -4152,9 +4210,8 @@ async function fetchUsageLimitsUncached({
       .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
     selected("kimi", () => withProviderTimeout(fetchKimiLimits({ home, env, fetchImpl: providerFetch }), "Kimi", providerTimeoutMs)
       .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
-    selected("gemini", () => withProviderTimeout(fetchGeminiLimits({ home, env, fetchImpl: providerFetch, commandRunner }), "Gemini", providerTimeoutMs)
-      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
-    selected("kiro", () => fetchKiroLimits({ commandRunner, now, platform, home })),
+    selected("gemini", () => cachedQuota("gemini", geminiScope, () => withProviderTimeout(fetchGeminiLimits({ home, env, fetchImpl: providerFetch, commandRunner }), "Gemini", providerTimeoutMs))),
+    selected("kiro", () => cachedQuota("kiro", kiroScope, () => withProviderTimeout(fetchKiroLimits({ commandRunner, now, platform, home }), "Kiro", providerTimeoutMs))),
     // Antigravity's own budget keeps the serial chain inside providerTimeoutMs; this
     // outer race is the enforcing backstop every other provider already has, and the
     // signal makes a fired race actually kill the spawned scans and open sockets.
@@ -4174,8 +4231,7 @@ async function fetchUsageLimitsUncached({
       "Antigravity",
       providerTimeoutMs,
     ).catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
-    selected("copilot", () => withProviderTimeout(fetchCopilotLimits({ home, env, fetchImpl: providerFetch, platform, securityRunner }), "GitHub Copilot", providerTimeoutMs)
-      .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
+    selected("copilot", () => cachedQuota("copilot", copilotScope, () => withProviderTimeout(fetchCopilotLimits({ home, env, fetchImpl: providerFetch, platform, securityRunner }), "GitHub Copilot", providerTimeoutMs))),
     selected("grok", () => withProviderTimeout(fetchGrokLimits({ home, env, fetchImpl: providerFetch, timeoutMs: providerTimeoutMs }), "Grok Build", providerTimeoutMs)
       .catch((reason) => ({ configured: true, error: reason?.message || "Unknown error" }))),
     selected("zcode", () => withProviderTimeout(fetchZcodeLimits({ home, env, fetchImpl: providerFetch, providerTimeoutMs }), "ZCode", providerTimeoutMs)
@@ -4248,10 +4304,11 @@ async function fetchUsageLimitsUncached({
       )),
     // Devin (devin.ai): daily/weekly subscription quota from the official
     // GetPlanStatus RPC, keyed by the session token the Devin CLI stores in
-    // ~/.local/share/devin/credentials.toml. No local fallback — window state
-    // lives server-side. fetchDevinLimits throws on auth expiry so the
-    // assemble step below can flag auth_action_required.
-    selected("devin", () => withProviderTimeout(fetchDevinLimits({ home, env, enabled: devinEnabled === true, fetchImpl: providerFetch }), "Devin", providerTimeoutMs)
+    // ~/.local/share/devin/credentials.toml. The opt-in also gates cache scope
+    // reads and invalidation, not just the provider's network request.
+    selected("devin", () => (devinEnabled === true
+      ? cachedQuota("devin", () => resolveDevinCacheIdentity({ home, env }), () => withProviderTimeout(fetchDevinLimits({ home, env, enabled: true, fetchImpl: providerFetch }), "Devin", providerTimeoutMs))
+      : Promise.resolve({ configured: false }))
       .then(
         (value) => ({ status: "fulfilled", value }),
         (reason) => ({ status: "rejected", reason }),
@@ -4279,6 +4336,8 @@ async function fetchUsageLimitsUncached({
   let claude;
   if (hidden.has("claude")) {
     claude = { configured: false };
+  } else if (claudeBackend.kind === "custom") {
+    claude = { configured: true, error: null, source: "native-config", backend: claudeBackend, primary_window: null, secondary_window: null };
   } else if (!claudeToken) {
     // Claude Code blanks `accessToken`/`refreshToken` in place when its login expires
     // (macOS Keychain item and .credentials.json alike) instead of removing the entry,
@@ -4468,7 +4527,7 @@ async function fetchUsageLimitsUncached({
     const value = commandCodeRaw.value;
     commandCodeObj = value && value.configured === false
       ? value
-      : { ...value, stale: false, cached_at: new Date(nowMs).toISOString() };
+      : { ...value, stale: value?.stale === true, cached_at: value?.cached_at || new Date(nowMs).toISOString() };
   } else {
     const reason = commandCodeRaw?.reason || null;
     const authExpired = Boolean(
@@ -4489,7 +4548,7 @@ async function fetchUsageLimitsUncached({
     const value = devinRaw.value;
     devinObj = value && value.configured === false
       ? value
-      : { ...value, stale: false, cached_at: new Date(nowMs).toISOString() };
+      : { ...value, stale: value?.stale === true, cached_at: value?.cached_at || new Date(nowMs).toISOString() };
   } else {
     const reason = devinRaw?.reason || null;
     devinObj = reason?.code === "AUTH_EXPIRED"
@@ -4499,7 +4558,7 @@ async function fetchUsageLimitsUncached({
 
   const data = {
     fetched_at: new Date(nowMs).toISOString(),
-    claude: withPlanLabel(claude, claudePlanType, "Claude"),
+    claude: withPlanLabel(claude, claudeBackend.kind === "custom" ? null : claudePlanType, "Claude"),
     codex: withPlanLabel(codex, codex.plan_type, "Codex"),
     cursor: withPlanLabel(cursor, cursor.membership_type, "Cursor"),
     // Kimi's subType (TYPE_PURCHASE/TYPE_EVENT) is the credit *source*, not a plan

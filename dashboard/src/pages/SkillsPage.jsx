@@ -1,3 +1,4 @@
+import { NewSourceSkills, skillLocalAction } from "./skill-local-details";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Select } from "@base-ui/react/select";
@@ -900,6 +901,7 @@ export function SkillsPage() {
   const [pendingBulkRemove, setPendingBulkRemove] = useState(null); // array of skills
   const [pendingUpdateAll, setPendingUpdateAll] = useState(null); // array of stale skill ids
   const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [discoveries, setDiscoveries] = useState([]);
   const [updates, setUpdates] = useState({}); // skillId -> bool
   const [usageBySkill, setUsageBySkill] = useState({}); // lowercased dir/name -> usage entry
   const [popularData, setPopularData] = useState([]);
@@ -971,10 +973,17 @@ export function SkillsPage() {
 
   // Update + usage signals are best-effort enrichments for the My tab — a failure
   // (e.g. GitHub rate limit) must never block the core list.
+  useEffect(() => {
+    const reload = () => { void loadInstalled(); };
+    window.addEventListener("skills:metadataChanged", reload);
+    return () => window.removeEventListener("skills:metadataChanged", reload);
+  }, [loadInstalled]);
+
   const loadUpdates = useCallback(async () => {
     try {
       const data = await checkSkillUpdates();
       setUpdates(data?.updates || {});
+      setDiscoveries(data?.discoveries || []);
     } catch (_e) {
       // Keep the verdicts we already have: clearing them here takes away both
       // the badges and the Update all button, so a rate-limited user is left
@@ -1942,7 +1951,8 @@ export function SkillsPage() {
             </div>
           ) : null}
 
-          {contentNode}
+          {tab === "my" ? <NewSourceSkills skills={discoveries.filter(skill => !installedData.skills.some(row => row.id === skill.id))} busy={Boolean(busyKey)} onInstall={skill => handleInstall(skill, DEFAULT_TARGETS)} onIgnore={async skill => { try { await skillLocalAction("ignore_discovery", { id: skill.id }); setDiscoveries(rows => rows.filter(row => row.id !== skill.id)); } catch { showToast({ title: copy("skills.local.error") }); } }} /> : null}
+        {contentNode}
           <SkillDetailPanel
             skill={selectedSkill}
             targets={targets}

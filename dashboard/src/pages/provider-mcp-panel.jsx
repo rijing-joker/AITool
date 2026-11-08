@@ -418,7 +418,7 @@ function McpHealth({ server, initialCheck, busy, toolFilterApps, onTool }) {
     setCheck({ status: "cancelled", tools: [] });
   };
   const statusKey = running ? "pswitch.mcp.health_checking" : check?.status === "healthy" ? "pswitch.mcp.health_healthy"
-    : check?.status === "failed" ? "pswitch.mcp.health_failed" : check?.status === "cancelled" ? "pswitch.mcp.health_cancelled"
+    : check?.status === "auth-required" ? "pswitch.mcp.health_auth_required" : check?.status === "failed" ? "pswitch.mcp.health_failed" : check?.status === "cancelled" ? "pswitch.mcp.health_cancelled"
       : check?.status === "stale" ? "pswitch.mcp.health_stale" : "pswitch.mcp.health_unknown";
   const reasonKeys = {
     timeout: "pswitch.mcp.reason_timeout", authorization: "pswitch.mcp.reason_authorization", environment: "pswitch.mcp.reason_environment",

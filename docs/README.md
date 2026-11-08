@@ -43,6 +43,8 @@
 
 | 记录 | 用途 |
 | --- | --- |
+| [2026-11-06 实施与验收](upstream-integration-2026-11-06.md)、[实施计划](upstream-implementation-plan-2026-11-06.md) | 统计、核心 8.0.58、额度/连接、正文搜索、技能与实际验证边界 |
+| [2026-11-06 五上游候选审阅](upstream-review-2026-11-06.md) | 核心 v8.0.58、统计归属/字段与额度兼容、正文搜索、Cursor 连接及 MCP/WorkBuddy 增量 |
 | [Magpie 调研](magpie-integration-research.md)、[实施计划](magpie-implementation-plan.md) | 固定上游快照、选型、实施与原始验证依据 |
 | [WorkBuddy 代理调研](workbuddy-proxy-research.md) | 协议、身份/usage 语义与适配验证 |
 | [2026-11-03 五上游候选审阅](upstream-review-2026-11-03.md) | 核心 v8.0.53、Pi 子代理/OpenCode 容器兼容、额度缓存与停查、凭据分组和管理增量 |

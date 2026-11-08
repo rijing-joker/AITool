@@ -19,7 +19,7 @@ CORE = os.environ.get("CPA_CORE")
 if not CORE:
     raise SystemExit("Set CPA_CORE to a kernel >= 8.0.48 binary")
 CORE = str(Path(CORE).resolve())
-LIBRARY = ROOT / "dist/semantic-router-0.1.0-linux-amd64/semantic-router.so"
+LIBRARY = Path(os.environ.get("CPA_PLUGIN", ROOT / "dist/semantic-router-0.1.0-linux-amd64/semantic-router.so"))
 received = []
 classifier_calls = []
 mode = "normal"

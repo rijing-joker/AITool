@@ -215,3 +215,50 @@ test("a verified credential retains IPC last-good data only in its own scope", a
   fs.writeFileSync(auth, JSON.stringify({ auth: { domain: 'www.workbuddy.cn', accessToken: { $wbEncrypted: 1, envelope: 'account-B' } } }));
   assert.match((await fetchWorkbuddyLimits(options)).error, /quota.*rejected/);
 });
+
+for (const [transport, status, cached] of [["http", 400, false], ["business", 400, false], ["http", 503, true], ["business", 503, true], ["business", 10001, false]]) {
+  test(`WorkBuddy ${transport} failure ${status} ${cached ? "retains" : "does not mask with"} last-good quota`, async t => {
+    let failed = false;
+    const brokerOptions = { respond: apiPath => {
+      if (failed && transport === "business") return { code: status, msg: "private upstream error" };
+      const body = quotaResponse(apiPath);
+      if (body.data.Accounts) for (const row of body.data.Accounts) row.CycleEndTime = "2099-01-01 00:00:00";
+      return body;
+    } };
+    const broker = await createWorkbuddyBroker(t, brokerOptions), auth = path.join(broker.root, "auth.info");
+    fs.writeFileSync(auth, JSON.stringify({ auth: { domain: "www.workbuddy.cn", accessToken: { $wbEncrypted: 1, envelope: "account-A" } } }));
+    const options = { home: broker.root, workbuddyHome: broker.home, env: { HOME: broker.root }, authFiles: [auth], nowMs: Date.parse("2026-11-03T01:00:00Z") };
+    assert.equal((await fetchWorkbuddyLimits(options)).source, "ipc");
+    failed = true;
+    if (transport === "http") brokerOptions.status = status;
+    const result = await fetchWorkbuddyLimits(options);
+    assert.doesNotMatch(JSON.stringify(result), /private upstream error/);
+    if (cached) {
+      assert.equal(result.stale, true);
+      assert.ok(result.primary_window);
+      assert.equal(result.error, null);
+    } else {
+      assert.match(result.error, /quota request.*(?:failed|rejected)/);
+      assert.equal(result.primary_window, undefined);
+      assert.equal(result.cached, undefined);
+    }
+  });
+}
+
+for (const outage of ["closed socket", "missing discovery"]) test(`a verified WorkBuddy account retains last-good quota during ${outage}`, async t => {
+  const brokerOptions = { respond: apiPath => {
+    const body = quotaResponse(apiPath);
+    if (body.data.Accounts) for (const row of body.data.Accounts) row.CycleEndTime = "2099-01-01 00:00:00";
+    return body;
+  } };
+  const broker = await createWorkbuddyBroker(t, brokerOptions), auth = path.join(broker.root, "auth.info");
+  fs.writeFileSync(auth, JSON.stringify({ auth: { domain: "www.workbuddy.cn", accessToken: { $wbEncrypted: 1, envelope: "account-A" } } }));
+  const options = { home: broker.root, workbuddyHome: broker.home, env: { HOME: broker.root }, authFiles: [auth], nowMs: Date.parse("2026-11-03T01:00:00Z") };
+  assert.equal((await fetchWorkbuddyLimits(options)).source, "ipc");
+  if (outage === "closed socket") brokerOptions.closeRequest = true;
+  else fs.unlinkSync(broker.discoveryPath);
+  const result = await fetchWorkbuddyLimits(options);
+  assert.equal(result.stale, true);
+  assert.ok(result.primary_window);
+  assert.equal(result.error, null);
+});

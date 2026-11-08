@@ -41,7 +41,7 @@ Vite serves selected analytics, projects, sessions, pet and skills endpoints fro
 
 ## 2. AI proxy (optional)
 
-The proxy drives the external [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) Go binary; AiTool does not link or vendor it into the CLI/native app. The Docker image separately downloads it at image build time. The current pin is **v8.0.37** (`core-version.txt`); this pin does not automatically replace an already installed core.
+The proxy drives the external [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) Go binary; AiTool does not link or vendor it into the CLI/native app. The Docker image separately downloads it at image build time. The current pin is **v8.0.58** (`core-version.txt`); this pin does not automatically replace an already installed core.
 
 ```bash
 node bin/tracker.js proxy install   # fetch the pinned core (core-version.txt) into ~/.aitool/proxy/bin

@@ -40,7 +40,7 @@ flowchart TD
     api --> dashboard[Dashboard / native clients]
 ```
 
-The core stays an external, independently updatable process (currently **v8.0.37** in `core-version.txt`, same pattern as EasyCLIProxyAPI). A changed pin does not replace an already installed core automatically. The bridge folds every successful proxied request into TokenTracker's half-hour buckets, so **proxy usage shows up in the standard dashboard automatically** — trends, model breakdown, cost, heatmap — alongside Claude Code, Codex, Gemini and other native tools.
+The core stays an external, independently updatable process (currently **v8.0.58** in `core-version.txt`, same pattern as EasyCLIProxyAPI). A changed pin does not replace an already installed core automatically. The bridge folds every successful proxied request into TokenTracker's half-hour buckets, so **proxy usage shows up in the standard dashboard automatically** — trends, model breakdown, cost, heatmap — alongside Claude Code, Codex, Gemini and other native tools.
 
 ## Quick start
 
@@ -186,7 +186,7 @@ dashboard/src/pages/            ProxyPage / ProviderSwitchPage / CliSessionsPage
 dashboard/src/content/copy.csv  user-facing copy registry
 desktop/                       checkout-dependent Tauri shell (macOS app/dmg targets)
 TokenTrackerBar|Win|Linux/      platform clients with their own EmbeddedServer/
-scripts/fetch-core.cjs          external core install; core-version.txt pins v8.0.37
+scripts/fetch-core.cjs          external core install; core-version.txt pins v8.0.58
 docs/README.md + architecture.md  documentation index and module/capability map
 Dockerfile + docker-compose.yml  loopback-published container and data mounts
 ```

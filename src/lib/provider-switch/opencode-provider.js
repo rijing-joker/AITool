@@ -27,8 +27,14 @@ function withAttachments(entry = {}) {
 function toNative(entry = {}) {
   if (entry.package != null || entry.settings != null) return structuredClone(entry);
   const { npm, options, models, ...extra } = entry;
+  const settings = options ? structuredClone(options) : null;
+  const compatibility = structuredClone(extra.compatibility || {});
+  if (settings && typeof settings.setCacheKey === "boolean") {
+    if (compatibility.supportsPromptCacheKey === undefined) compatibility.supportsPromptCacheKey = settings.setCacheKey;
+    delete settings.setCacheKey;
+  }
   return { ...extra, ...(npm ? { package: npm.startsWith("aisdk:") ? npm : `aisdk:${npm}` } : {}),
-    ...(options ? { settings: structuredClone(options) } : {}), ...(models ? { models: Object.fromEntries(Object.entries(models).map(([id, model]) => {
+    ...(settings ? { settings } : {}), ...(Object.keys(compatibility).length ? { compatibility } : {}), ...(models ? { models: Object.fromEntries(Object.entries(models).map(([id, model]) => {
       const { modalities, reasoning, attachment, cost, variants, ...rest } = model;
       return [id, { ...rest, ...(modalities ? { capabilities: { tools: true, ...modalities, ...rest.capabilities } } : {}),
         ...(cost ? { cost: Array.isArray(cost) ? cost : [{ input: cost.input, output: cost.output, cache: { read: cost.cache_read, write: cost.cache_write } }] } : {}),

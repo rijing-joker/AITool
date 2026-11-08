@@ -1459,6 +1459,21 @@ async function readSessionContent(options) {
   return contentPage(session, options);
 }
 
+async function sessionRevision({ app, sourcePath, home, env = process.env }) {
+  if (!SESSION_APPS.includes(app)) throw new Error("Unsupported session app");
+  const resolvedHome = resolveHome({ home, env });
+  const roots = rootsForApp(app, resolvedHome, env);
+  if (sessionSources.APPS.includes(app)) {
+    const validate = file => resolveSessionPath(path.resolve(file), roots, { directory: true });
+    await sessionSources.validateSource(app, sourcePath, resolvedHome, env, validate);
+    return transcriptRevision(app, await sessionSources.dependencies(app, sourcePath, validate));
+  }
+  const resolved = path.resolve(sourcePath);
+  const real = await resolveSessionPath(resolved, roots);
+  const dependencies = app === "codex" ? (await codexTranscriptFiles(resolved, real, roots)).dependencies : [real];
+  return transcriptRevision(app, dependencies);
+}
+
 function listSessionApps({ home, env = process.env } = {}) {
   const resolvedHome = resolveHome({ home, env });
   return SESSION_APPS.map((app) => ({
@@ -1497,6 +1512,7 @@ async function readSessionActivity({ app, sourcePath, home, env = process.env })
 }
 
 module.exports = {
+  sessionRevision,
   SESSION_APPS,
   listSessionApps,
   listSessions,

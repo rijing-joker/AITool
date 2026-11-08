@@ -1108,6 +1108,7 @@ async function cmdSync(argv, context = {}) {
     const runCodexParse = (files) => parseRolloutIncremental({
       rolloutInventory: rolloutFiles,
       rolloutFiles: files,
+      repairModelAttribution: !isBackgroundLightweightSync,
       cursors,
       codexEventStore: Array.isArray(cursors.codexHashes)
         ? null
@@ -6245,6 +6246,8 @@ async function repairCodexRescanInflation({
       }
     }
     rebuilt = {
+      version: tmpCursors.hourly.version,
+      modelAttributionPolicy: tmpCursors.hourly.modelAttributionPolicy,
       buckets: tmpCursors.hourly.buckets || {},
       groupQueued: tmpCursors.hourly.groupQueued || {},
       codexHashes: Array.isArray(tmpCursors.codexHashes) ? tmpCursors.codexHashes : [],
@@ -6383,6 +6386,8 @@ async function repairCodexRescanInflation({
   //    rebuilt per-file cursors (offset at EOF) so the later parse in THIS sync
   //    does not re-read codex (which would re-inflate project buckets).
   const hourly = (cursors.hourly ||= { buckets: {}, groupQueued: {} });
+  hourly.version = rebuilt.version;
+  hourly.modelAttributionPolicy = { ...hourly.modelAttributionPolicy, codex: rebuilt.modelAttributionPolicy?.codex || "observed" };
   hourly.buckets ||= {};
   hourly.groupQueued ||= {};
   for (const k of Object.keys(hourly.buckets)) {

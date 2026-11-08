@@ -24,7 +24,7 @@ function serialize(text, config) {
   if (!require("node:util").isDeepStrictEqual(YAML.parse(result, { logLevel: "silent" }), [...before, row])) throw new Error("Use block-style YAML for this DSH profile");
   return result;
 }
-function stage(profileText, credentialsText, config, previous, { deferCredentialCleanup = false } = {}) {
+function stage(profileText, credentialsText, config, previous, { deferCredentialCleanup = false, headless = false } = {}) {
   const next = structuredClone(config);
   const credentials = credentialDocument(credentialsText);
   const native = parse(profileText);
@@ -42,7 +42,14 @@ function stage(profileText, credentialsText, config, previous, { deferCredential
     credentials.refs[ref] = key; provider.apiKeyEnv = ref;
   }
   if (!deferCredentialCleanup) removeUnusedPreviousRef(credentials, Object.values(next.providers || {}), previous);
-  return { profileText: serialize(profileText, next), credentialsText: require("./yaml-text").patch(credentialsText || "", credentials) };
+  let projected = serialize(profileText, next);
+  if (headless && Object.values(next.providers || {}).some(provider => typeof credentials.refs[provider.apiKeyEnv] === "string")
+    && !entries(projected).some(row => row?.id === "credentials")) {
+    const rows = entries(projected);
+    rows.push({ id: "credentials", disabled: false });
+    projected = require("./yaml-text").patch(projected, rows);
+  }
+  return { profileText: projected, credentialsText: require("./yaml-text").patch(credentialsText || "", credentials) };
 }
 function removeUnusedPreviousRef(credentials, providers, previous) {
   const slot = previous?.settingsConfig?.slotKey;
@@ -132,7 +139,7 @@ function stageProfiles(files, lives, previous, target, disconnect = false) {
       && !sameProvider(native.providers[wrapper.slotKey], wrapper.provider)
       && !(previous?.settingsConfig?.slotKey === wrapper.slotKey && sameProvider(native.providers[wrapper.slotKey], previous.settingsConfig.provider))) throw new Error(`DSH ${file.id}: provider slot changed outside AiTool; all profiles were kept`);
     const next = disconnect ? additive.disconnectAdditive("dsh", { prev: previous, live: native }) : additive.projectAdditive("dsh", { prev: previous, target, live: native });
-    const result = stage(before, credentials, next, previous, { deferCredentialCleanup: true });
+    const result = stage(before, credentials, next, previous, { deferCredentialCleanup: true, headless: file.id === "config_headless" });
     credentials = result.credentialsText;
     writes.push({ file, content: result.profileText, before: lives[file.id]?.content ?? null });
   }

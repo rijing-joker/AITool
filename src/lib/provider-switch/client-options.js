@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const paths = require("./paths");
 const { withFileLock, writeFileAtomic } = require("../fs");
 const { privateFile, privateDirectory } = require("./agy-fs");
-const apps = ["claude", "codex", "agy", "dsh", "omp"];
+const apps = ["claude", "codex", "agy", "dsh", "omp", "grokbuild"];
 const digest = raw => crypto.createHash("sha256").update(raw ?? "missing").digest("hex");
 async function snapshot(file) { await privateFile(file); const raw = await fs.readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; }); const value = raw == null ? {} : JSON.parse(raw); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid client settings"); return { value, revision: digest(raw) }; }
 function validateArgs(app, args) {
@@ -13,11 +13,11 @@ function validateArgs(app, args) {
   const owned = /^--(?:gemini[_-]dir|model|config(?:[_-]dir)?|agent[_-]dir|profile|api[_-]key|auth[_-]token)(?:=|$)/i;
   // Short value options accept both `-c value` and `-cvalue`. Their meanings
   // differ by client: Claude's -p/--print must remain usable.
-  const shortOptions = { codex: "cmp", claude: "m", agy: "m", dsh: "cmp", omp: "m" };
+  const shortOptions = { codex: "cmp", claude: "m", agy: "m", dsh: "cmp", omp: "m", grokbuild: "mc" };
   const clientOptions = {
     codex: ["oss", "local-provider", "remote", "remote-auth-token-env", "ignore-user-config"],
     claude: ["settings", "setting-sources", "fallback-model"],
-    agy: [], dsh: ["provider"], omp: ["provider"],
+    agy: [], dsh: ["provider"], omp: ["provider"], grokbuild: ["provider", "base-url"],
   };
   for (const arg of args) {
     // After -- the client treats subsequent arguments as positional text.

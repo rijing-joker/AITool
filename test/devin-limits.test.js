@@ -459,6 +459,44 @@ describe("request and transport", () => {
 });
 
 describe("devin inside the aggregated usage-limits round", () => {
+  it("does not open credentials or delete last-good quota when a disabled caller polls", async t => {
+    const { tmp, home, env } = makeDevinHome({ toml: SIGNED_IN_TOML });
+    const hiddenProviders = require("../src/lib/limits-selection").PROVIDERS.filter(id => id !== "devin");
+    const options = { home, env, hiddenProviders, fetchImpl: okFetch(planStatusBody({
+      dailyRemaining: 60, dailyReset: Math.floor(Date.now() / 1000) + 86400, weeklyReset: Math.floor(Date.now() / 1000) + 604800,
+    })) };
+    resetUsageLimitsCache();
+    try {
+      await getUsageLimits({ ...options, devinEnabled: true });
+      const file = path.join(home, ".tokentracker/tracker/devin-scoped-limits.json"), saved = fs.readFileSync(file, "utf8");
+      const credentials = path.join(home, ".local/share/devin/credentials.toml"), open = fs.openSync;
+      let reads = 0;
+      t.mock.method(fs, "openSync", function (name, ...args) { if (name === credentials) reads++; return open.call(this, name, ...args); });
+      const disabled = await getUsageLimits({ ...options, devinEnabled: false, fetchImpl: async () => { throw new Error("Unexpected network request"); } });
+      assert.equal(disabled.devin.configured, false);
+      assert.equal(reads, 0);
+      assert.equal(fs.readFileSync(file, "utf8"), saved);
+    } finally { resetUsageLimitsCache(); fs.rmSync(tmp, { recursive: true, force: true }); }
+  });
+
+  it("surfaces a live HTTP 400 after a successful quota fetch instead of serving the old window", async () => {
+    const { tmp, home, env } = makeDevinHome({ toml: SIGNED_IN_TOML });
+    const hiddenProviders = require("../src/lib/limits-selection").PROVIDERS.filter(id => id !== "devin");
+    const options = { home, env, hiddenProviders, devinEnabled: true };
+    resetUsageLimitsCache();
+    try {
+      await getUsageLimits({ ...options, fetchImpl: okFetch(planStatusBody({
+        dailyRemaining: 60, dailyReset: Math.floor(Date.now() / 1000) + 86400, weeklyReset: Math.floor(Date.now() / 1000) + 604800,
+      })) });
+      resetUsageLimitsCache();
+      const result = await getUsageLimits({ ...options, fetchImpl: async () => jsonResponse(400, {}) });
+      assert.match(result.devin.error, /HTTP 400/);
+      assert.equal(result.devin.status_code, 400);
+      assert.equal(result.devin.primary_window, undefined);
+      assert.equal(result.devin.cached, undefined);
+    } finally { resetUsageLimitsCache(); fs.rmSync(tmp, { recursive: true, force: true }); }
+  });
+
   it("stays configured:false by default and never reads credentials or calls the RPC", async () => {
     // Credentials path is a directory — any read attempt throws — and the
     // fetch stub fails the test if GetPlanStatus is ever requested.

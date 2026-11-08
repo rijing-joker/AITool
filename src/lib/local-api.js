@@ -1009,6 +1009,7 @@ function buildProxyHeaders(headers) {
 function createLocalApiHandler({ queuePath, serverVersion = null, initialization = { phase: "ready" } }) {
   const qp = queuePath || resolveQueuePath();
   const sessionResponseCache = require("./bounded-response-cache").createResponseCache();
+  const sessionSearch = require("./session-search").createManager();
   const normalizedServerVersion = typeof serverVersion === "string" ? serverVersion.trim() : "";
 
   // Server-side cookie relay: captures auth cookies from InsForge cloud responses
@@ -1018,6 +1019,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
   let relayCookies = new Map();
   const localAuthToken = crypto.randomBytes(24).toString("hex");
   const trackerDataDir = path.join(os.homedir(), ".tokentracker", "tracker");
+  const cursorLogin = require("./cursor-login").createCursorLogin({ trackerDir: path.dirname(qp) });
   const cookiePath = path.join(trackerDataDir, "relay-cookies.json");
   const localSyncDeviceTokenStore = createCloudDeviceTokenStore(path.join(trackerDataDir, "cloud-device-token.json"));
   const localSyncDeviceTokenCache = new Map();
@@ -1620,6 +1622,24 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
     // --- CLI session history (cc-switch session_manager port, read-only) ---
     if (p === "/api/cli-sessions" || p.startsWith("/api/cli-sessions/")) {
       const sessions = require("./sessions");
+      if (p.startsWith("/api/cli-sessions/search")) {
+        try {
+          if (req.method === "GET") {
+            const result = p === "/api/cli-sessions/search/status" ? await sessionSearch.status()
+              : await sessionSearch.search(url.searchParams.get("q") || "", url.searchParams.get("app") && url.searchParams.get("app") !== "all" ? [url.searchParams.get("app")] : undefined);
+            json(res, { ok: true, ...result });
+          } else {
+            if (!isAuthorizedLocalMutation(req)) { json(res, { ok: false, error: "Unauthorized" }, 401); return true; }
+            const body = await readJsonBody(req);
+            const result = req.method === "PUT" ? await sessionSearch.configure(body.enabled, body.revision)
+              : req.method === "POST" && body.action === "refresh" ? await sessionSearch.refresh()
+                : req.method === "POST" && body.action === "cancel" ? await sessionSearch.cancel() : null;
+            if (!result) { json(res, { ok: false, error: "Method Not Allowed" }, 405); return true; }
+            json(res, { ok: true, ...result });
+          }
+        } catch (error) { json(res, { ok: false, error: "Session search could not complete; reload and try again" }, error.status || 500); }
+        return true;
+      }
       if (p === "/api/cli-sessions/activity" && req.method === "GET") {
         try { json(res, { ok: true, ...await require("./session-activity").scan({ home: os.homedir(), env: process.env }) }); }
         catch { json(res, { ok: false, error: "Activity sources could not be read" }, 500); }
@@ -1673,6 +1693,47 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
         }
         return;
       }
+    }
+
+    if (p === "/functions/tokentracker-cursor-connection") {
+      if (!isAuthorizedLocalMutation(req)) {
+        json(res, { error: "Unauthorized" }, 401);
+        return true;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      const method = String(req.method || "GET").toUpperCase();
+      if (method === "GET") {
+        json(res, cursorLogin.status());
+        return true;
+      }
+      if (method !== "POST") {
+        json(res, { error: "Method Not Allowed" }, 405);
+        return true;
+      }
+      let body;
+      try { body = await readJsonBody(req); } catch {
+        json(res, { error: "Invalid JSON body" }, 400);
+        return true;
+      }
+      try {
+        let result;
+        switch (body?.action) {
+          case "start": result = cursorLogin.start(); break;
+          case "poll": result = await cursorLogin.poll(body.attemptId); break;
+          case "cancel": result = cursorLogin.cancel(body.attemptId); break;
+          case "disconnect": result = cursorLogin.disconnect(); break;
+          default:
+            json(res, { error: "Unknown Cursor connection action" }, 400);
+            return true;
+        }
+        if (result.status === "connected" || result.status === "disconnected") {
+          require("./usage-limits").resetUsageLimitsCache({ invalidateInFlight: true });
+        }
+        json(res, result);
+      } catch {
+        json(res, { error: "Could not update the Cursor connection" }, 500);
+      }
+      return true;
     }
 
     if (p === "/api/local-auth") {
@@ -3344,6 +3405,8 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
             json(res, { ok: true, ...(await skills.updateSkills(Array.isArray(body.ids) ? body.ids : [])) });
             return true;
           }
+          if (action === "ignore_discovery") { json(res, { ok: true, ...skills.ignoreSkillDiscovery(body.id) }); return true; }
+          if (action === "set_note") { json(res, { ok: true, skill: skills.setSkillNote(body.id, body.note) }); return true; }
           if (action === "uninstall") {
             json(res, { ok: true, ...(skills.uninstallSkill(body.id) || {}) });
             return true;

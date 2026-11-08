@@ -200,6 +200,7 @@ function readRegistry() {
   if (registry && typeof registry === "object") {
     return {
       repos: Array.isArray(registry.repos) ? registry.repos : DEFAULT_REPOS,
+      ignoredDiscoveries: Array.isArray(registry.ignoredDiscoveries) ? registry.ignoredDiscoveries : [],
       skills: Array.isArray(registry.skills) ? registry.skills : [],
     };
   }
@@ -291,6 +292,7 @@ function readSkillMetadata(markdown, fallbackName) {
   return {
     name: name.trim(),
     description: description.replace(/\s+/g, " ").trim(),
+    ...(/^(?:true|["\']true["\'])$/i.test(readYamlField(source, "disable-model-invocation")) ? { manual: true } : {}),
   };
 }
 
@@ -366,6 +368,7 @@ function inventorySkillFromMarker({
       key: id,
       name: metadata.name,
       description: metadata.description,
+      manual: metadata.manual === true,
       directory,
       readmeUrl: null,
       repoOwner: null,
@@ -666,6 +669,7 @@ async function discoverRepoSkills(repoInput) {
       key: `${repo.owner}/${repo.name}:${directory || repo.name}`,
       name: metadata.name,
       description: metadata.description,
+      manual: metadata.manual === true,
       directory: directory || repo.name,
       readmeUrl: githubDocUrl(repo.owner, repo.name, branch, docPath),
       repoOwner: repo.owner,
@@ -894,7 +898,9 @@ function listInstalledSkills() {
         targetStates[id] = state;
         if (state === "synced") targets.push(id);
       }
-      return { ...skill, managed: true, targets, targetStates, runtimeDependencies: runtimeDependencies(managedSkillPath(skill.directory)), shared: require("./shared-skills").sharedInfo(skill.directory) };
+      let manual = skill.manual === true;
+      try { const file = findSkillMarker(managedSkillPath(skill.directory)); if (file && fs.statSync(file).size <= 1024 * 1024) manual = readSkillMetadata(fs.readFileSync(file, "utf8"), skill.name).manual === true; } catch {}
+      return { ...skill, manual, managed: true, targets, targetStates, runtimeDependencies: runtimeDependencies(managedSkillPath(skill.directory)), shared: require("./shared-skills").sharedInfo(skill.directory) };
     });
 
   const managedDirs = new Set(managed.map((skill) => skill.directory.toLowerCase()));
@@ -913,6 +919,7 @@ function listInstalledSkills() {
             key: `local:${directory}`,
             name: metadata.name,
             description: metadata.description,
+      manual: metadata.manual === true,
             directory,
             readmeUrl: null,
             repoOwner: null,
@@ -1049,11 +1056,13 @@ async function installSkill(
   const metadata = readSkillMetadata(skillMd, skill.name || installName);
   const priorManaged = expectExistingId ? readRegistry().skills.find(row => row.id === expectExistingId) : null;
   const installed = {
+    ...(priorManaged?.note ? { note: priorManaged.note } : {}),
     ...(priorManaged?.sharedHandover ? { sharedHandover: priorManaged.sharedHandover } : {}),
     id: priorManaged?.id || `${skill.repoOwner}/${skill.repoName}:${sourceDir}`,
     key: priorManaged?.key || `${skill.repoOwner}/${skill.repoName}:${sourceDir}`,
     name: metadata.name,
     description: metadata.description || skill.description,
+    manual: metadata.manual === true,
     directory: installName,
     sourceDirectory: sourceDir,
     readmeUrl: githubDocUrl(skill.repoOwner, skill.repoName, branch, sourceDir === "." ? "SKILL.md" : `${sourceDir}/SKILL.md`),
@@ -1221,6 +1230,7 @@ function importLocalSkill(directory, targetIds = []) {
     key: `local:${sourceDir}`,
     name: metadata.name,
     description: metadata.description,
+    manual: metadata.manual === true,
     directory: sourceDir,
     sourceDirectory: sourceDir,
     readmeUrl: null,
@@ -1420,11 +1430,13 @@ async function checkUpdates({ force = false } = {}) {
       cached.updates &&
       typeof cached.updates === "object"
     ) {
-      return { updates: cached.updates, checkedAt: cached.checkedAt, cached: true };
+      return { updates: cached.updates, discoveries: cached.discoveries || [], checkedAt: cached.checkedAt, cached: true };
     }
   }
 
-  const updates = {};
+  const updates = {}, discoveries = [];
+  const registry = readRegistry(), known = new Set(registry.skills.map(skill => `${skill.repoOwner}/${skill.repoName}:${skill.sourceDirectory || skill.directory}`.toLowerCase()));
+  const ignored = new Set(registry.ignoredDiscoveries || []);
   await mapWithConcurrency(groupSkillsByRepo(managed), UPDATE_CHECK_CONCURRENCY, async (repo) => {
     let tree;
     try {
@@ -1433,6 +1445,14 @@ async function checkUpdates({ force = false } = {}) {
       if (error instanceof RateLimitError) throw error;
       return; // leave this repo's skills as unknown (omitted)
     }
+    for (const entry of tree) {
+      if (entry.type !== "blob" || !/(^|\/)SKILL\.md$/i.test(entry.path)) continue;
+      const directory = path.posix.dirname(entry.path), id = `${repo.owner}/${repo.name}:${directory}`;
+      if (known.has(id.toLowerCase()) || ignored.has(id)) continue;
+      discoveries.push({ id, key: id, name: path.posix.basename(directory === "." ? repo.name : directory), directory,
+        repoOwner: repo.owner, repoName: repo.name, repoBranch: repo.branch });
+      if (discoveries.length >= 100) break;
+    }
     for (const skill of repo.skills) {
       const signature = sourceSignatureFromTree(tree, skill.sourceDirectory || skill.directory);
       if (signature) updates[skill.id] = signature !== skill.sourceSignature;
@@ -1440,7 +1460,9 @@ async function checkUpdates({ force = false } = {}) {
   });
 
   const checkedAt = Date.now();
-  return { updates: writeUpdateCache(updates, { full: true }), checkedAt, cached: false };
+  const merged = writeUpdateCache(updates, { full: true });
+  const cached = readJson(updateCachePath(), {}); writeJson(updateCachePath(), { ...cached, discoveries });
+  return { updates: merged, discoveries, checkedAt, cached: false };
 }
 
 // Re-install managed skills from upstream, grouped by repo like checkUpdates()
@@ -1673,7 +1695,24 @@ function readSkillFile(id, relative, revision, target) {
     return { path: relative, revision, text };
   } finally { fs.closeSync(fd); }
 }
+function ignoreSkillDiscovery(id) {
+  if (typeof id !== "string" || id.length > 1024) throw new Error("Invalid discovery");
+  const registry = readRegistry();
+  registry.ignoredDiscoveries = [...new Set([...(registry.ignoredDiscoveries || []), id])].slice(-1000);
+  saveRegistry(registry);
+  fs.rmSync(updateCachePath(), { force: true });
+  return { ignored: id };
+}
+function setSkillNote(id, note) {
+  if (typeof note !== "string" || note.length > 1000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(note)) throw new Error("Invalid skill note");
+  const registry = readRegistry(), skill = registry.skills.find(row => row.id === id && !row.trashedAt);
+  if (!skill) throw new Error("Skill is no longer installed");
+  skill.note = note.trim(); saveRegistry(registry);
+  return skill;
+}
 module.exports = {
+  setSkillNote,
+  ignoreSkillDiscovery,
   skillFiles, readSkillFile,
   isSharedSkillTargetOwned,
   listSharedSkillRecovery,

@@ -33,14 +33,15 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     const body = JSON.parse(Buffer.concat(chunks).toString());
     calls.push({ path: request.url, body, remotePort: request.socket.remotePort });
     const toolResult = body.messages?.find(message => message.role === 'tool');
-    const tool = !toolResult && JSON.stringify(body).includes('call_tool');
+    const searchTool = JSON.stringify(body).includes('call_search_tool');
+    const tool = !toolResult && (searchTool || JSON.stringify(body).includes('call_tool'));
     const reply = toolResult ? 'Shanghai fixture result' : 'fixture response';
     const truncated = JSON.stringify(body).includes('truncate_stream');
     const compressed = JSON.stringify(body).includes('gzip_fixture');
     const canceled = JSON.stringify(body).includes('cancel_fixture');
     let writer = response;
     if (compressed) { response.setHeader('content-encoding', 'gzip'); writer = zlib.createGzip({ flush: zlib.constants.Z_SYNC_FLUSH }); writer.pipe(response); }
-    const toolCall = { id: 'call_fixture', type: 'function', function: { name: 'get_weather', arguments: '{"city":"Shanghai"}' } };
+    const toolCall = { id: 'call_fixture', type: 'function', function: { name: searchTool ? body.tools[0].function.name : 'get_weather', arguments: '{"city":"Shanghai"}' } };
     if (!body.stream) {
       response.writeHead(200, { 'content-type': 'application/json' });
       writer.end(JSON.stringify({ id: 'chatcmpl-fixture', object: 'chat.completion', created: Math.floor(Date.now()/1000), model: 'fixture-model',
@@ -51,7 +52,7 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
     const event = (delta, finish = null, usage) => writer.write(`data: ${JSON.stringify({ id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: Math.floor(Date.now()/1000), model: 'fixture-model', choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`);
     if (tool) {
-      event({ role: 'assistant', tool_calls: [{ index: 0, id: toolCall.id, type: 'function', function: { name: 'get_weather', arguments: '{"city":' } }] });
+      event({ role: 'assistant', tool_calls: [{ index: 0, id: toolCall.id, type: 'function', function: { name: toolCall.function.name, arguments: '{"city":' } }] });
       event({ tool_calls: [{ index: 0, function: { arguments: '"Shanghai"}' } }] });
     } else event({ role: 'assistant', content: reply });
     if (truncated) { writer.end(); return; }
@@ -138,6 +139,22 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
       assert.equal(calls.at(-1).body.messages.find(message => message.role === 'tool').tool_call_id, 'call_fixture');
       expected++;
       checks.push(`chat:${stream ? 'stream' : 'json'}:tool-result round trip`);
+    }
+    if (process.env.AITOOL_SMOKE_V8_58 === '1') {
+      for (const stream of [false, true]) {
+        const compact = await fetchAt('/v1/responses', { method: 'POST', headers: { authorization: `Bearer ${clientKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'smoke', stream, input: [{ role: 'user', content: 'retain this fixture context' }, { type: 'compaction_trigger' }] }) });
+        assert.equal(compact.status, 200);
+        const text = await compact.text();
+        assert.ok(text.includes('compaction'), 'remote compaction response missing');
+        assert.ok(!JSON.stringify(calls.at(-1).body).includes('compaction_trigger'), 'trigger leaked to upstream');
+        expected++;
+        checks.push(`remote compaction v2:${stream ? 'SSE' : 'JSON'}`);
+      }
+      const searched = await fetchAt('/v1/responses', { method: 'POST', headers: { authorization: `Bearer ${clientKey}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'smoke-tool', input: [{ role: 'user', content: 'call_search_tool' }], tools: [{ type: 'tool_search', execution: 'client', parameters: { type: 'object', properties: { city: { type: 'string' } } } }] }) });
+      assert.equal(searched.status, 200);
+      assert.ok((await searched.text()).includes('tool_search_call'), 'client tool search was not restored');
+      expected++;
+      checks.push('client tool_search:Responses to Chat round trip');
     }
     const waitRecords = async count => {
       for (let i=0; i<100 && bridge.bridgeStatus().eventsSeenSinceConnect<count; i++) await delay(50);

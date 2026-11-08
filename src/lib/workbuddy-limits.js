@@ -481,10 +481,19 @@ async function postBilling(fetchImpl, url, token, body = {}, signal) {
   return response.json();
 }
 
+function billingRejection(payload) {
+  const error = new Error("WorkBuddy quota request was rejected.");
+  const status = Number(payload?.code ?? payload?.Code);
+  // Some billing failures carry an HTTP-style code inside a successful IPC
+  // envelope. Preserve the code without exposing the vendor's error body.
+  if (Number.isInteger(status) && status >= 400 && status < 600) error.statusCode = status;
+  return error;
+}
+
 async function fetchPlanQuota(post, variantId) {
   const prefix = "/billing/meter/";
   const summary = await post(`${prefix}get-user-resource-summary`, {});
-  if (!unwrapBillingBody(summary)) throw new Error("WorkBuddy quota request was rejected.");
+  if (!unwrapBillingBody(summary)) throw billingRejection(summary);
   const identity = readSubscriptionIdentity(summary);
   const planCodes = [...new Set([...Object.keys(PLAN_PRIORITY),
     ...(identity.code && !isRewardCode(identity.code) ? [identity.code] : [])])];
@@ -496,7 +505,7 @@ async function fetchPlanQuota(post, variantId) {
         Status: [0, 3], ...(kind === "paid" ? { NeedRenewInfo: true } : {}),
       });
       const data = unwrapBillingBody(payload);
-      if (!data) throw new Error("WorkBuddy quota request was rejected.");
+      if (!data) throw billingRejection(payload);
       rows.push(...collectPackageRows(payload));
       const count = Array.isArray(data.Accounts) ? data.Accounts.length : 0;
       if (count < 100 || (Number(data.TotalCount) > 0 && page * 100 >= Number(data.TotalCount))) return rows;
@@ -555,7 +564,7 @@ async function fetchVariant(variantId, opts = {}) {
   }
 
   if (!session.token) {
-    if (session.encrypted || installed) return { configured: true, error: UNAVAILABLE };
+    if (session.encrypted || installed) return { configured: true, error: UNAVAILABLE, error_code: "LOCAL_UNAVAILABLE" };
     if (!installed) return { configured: false };
     return { configured: false };
   }
@@ -584,6 +593,7 @@ function fetchWorkbuddyAiLimits(opts) {
 }
 
 module.exports = {
+  fetchPlanQuota,
   workbuddyQuotaSnapshot,
   PLAN_PRIORITY,
   REWARD_CODES,

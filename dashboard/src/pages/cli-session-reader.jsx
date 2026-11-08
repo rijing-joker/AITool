@@ -170,11 +170,12 @@ export function SessionReader({
   onCopy,
   onLoadFull,
   preview = false,
+  initialSearch = "",
 }) {
   const titleRef = useRef(null);
   const searchRef = useRef(null);
   const scrollRef = useRef(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const query = useDeferredValue(search.trim().toLowerCase());
   const [filter, setFilter] = useState("all");
   const [expandAll, setExpandAll] = useState(

@@ -1189,7 +1189,7 @@ const GROKBUILD_XAI = {
   color: "gray",
   websiteUrl: "https://x.ai/api",
   endpointCandidates: ["https://api.x.ai/v1"],
-  settingsConfig: grokbuildWrapper("xai", "xAI (Grok)", "https://api.x.ai/v1", "grok-4.5"),
+  settingsConfig: grokbuildWrapper("xai", "xAI (Grok)", "https://api.x.ai/v1", "grok-4.7"),
   formFields: GROKBUILD_FORM_FIELDS,
 };
 
@@ -1201,7 +1201,7 @@ const GROKBUILD_OPENROUTER = {
   color: "indigo",
   websiteUrl: "https://openrouter.ai",
   endpointCandidates: ["https://openrouter.ai/api/v1"],
-  settingsConfig: grokbuildWrapper("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "x-ai/grok-4.5"),
+  settingsConfig: grokbuildWrapper("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "x-ai/grok-4.7"),
   formFields: GROKBUILD_FORM_FIELDS,
 };
 

@@ -93,6 +93,7 @@ function parseSkillMeta(dir, skillMd) {
     id: path.basename(dir),
     name: name || path.basename(dir),
     description: description || "",
+    ...(/^disable-model-invocation:\s*(?:true|["\']true["\'])\s*$/mi.test(frontmatter) ? { manual: true } : {}),
   };
 }
 

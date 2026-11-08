@@ -25,10 +25,12 @@ async function launch(binary, args = [], env = process.env, { resolve = resolveB
   return { launched: true };
 }
 async function launchNative(app, options = {}) {
-  if (!["dsh", "omp", "claude", "codex"].includes(app)) throw new Error("Unsupported CLI launch");
-  const binary = await (options.resolve || resolveBinaryPath)(app);
+  if (!["dsh", "omp", "claude", "codex", "grokbuild"].includes(app)) throw new Error("Unsupported CLI launch");
+  const binary = await (options.resolve || resolveBinaryPath)(app === "grokbuild" ? "grok" : app);
   if (!binary) throw new Error(`${app} CLI is not installed`);
   const env = { ...process.env };
+  if (app === "grokbuild") env.GROK_HOME = require("./paths").appDirectory("grokbuild");
+  if (app === "dsh") env.DSH_HOME = require("./paths").appDirectory("dsh");
   if (app === "omp") env.PI_CODING_AGENT_DIR = require("./omp").agentDir(env);
   if (app === "claude") env.CLAUDE_CONFIG_DIR = require("./paths").appDirectory("claude");
   if (app === "codex") env.CODEX_HOME = require("./paths").appDirectory("codex");

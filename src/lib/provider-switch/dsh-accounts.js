@@ -89,5 +89,10 @@ function createManager({ root = process.env.DSH_HOME?.trim() || path.join(os.hom
   };
   return { status, quota, startLogin, pollLogin, cancel, signOut };
 }
-let instance;
-module.exports = { ORIGIN, ACCOUNT, DEVICE, createManager, manager: () => instance ||= createManager() };
+const instances = new Map();
+function manager() {
+  const root = require("./paths").appDirectory("dsh");
+  if (!instances.has(root)) instances.set(root, createManager({ root }));
+  return instances.get(root);
+}
+module.exports = { ORIGIN, ACCOUNT, DEVICE, createManager, manager };

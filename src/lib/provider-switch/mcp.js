@@ -216,7 +216,7 @@ async function readJsonDoc(filePath) {
 async function writeOwnedFile(app, filePath, content) {
   await backup.createBackup(app, filePath);
   await ensureDir(path.dirname(filePath));
-  await writeFileAtomic(filePath, content);
+  await writeFileAtomic(filePath, content, { mode: 0o600, followSymlinks: true });
   await chmod600IfPossible(filePath);
 }
 

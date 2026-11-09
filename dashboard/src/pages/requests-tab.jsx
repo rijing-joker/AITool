@@ -1,4 +1,6 @@
 import { RequestUsageDetails } from "./request-usage-details";
+import { ManualBalancesPanel } from "./manual-balances-panel";
+import { getSpeedMode, setSpeedMode, formatGenerationSpeed } from "../lib/request-speed";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Brain, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Database, Download, ListFilter, RefreshCw, RotateCcw, Search, Settings2, TriangleAlert, X, Zap } from "lucide-react";
 import { copy } from "../lib/copy";
@@ -62,10 +64,8 @@ function durationTone(ms) {
   return "text-emerald-600 dark:text-emerald-400";
 }
 
-function formatSpeed(outputTokens, latencyMs) {
-  if (!Number.isFinite(outputTokens) || !Number.isFinite(latencyMs) || outputTokens <= 0 || latencyMs <= 0) return "—";
-  const speed = outputTokens / (latencyMs / 1000);
-  return Number.isFinite(speed) && speed > 0 ? `${speed.toFixed(1)} t/s` : "—";
+function formatSpeed(outputTokens, latencyMs, record) {
+  return formatGenerationSpeed({ outputTokens, latencyMs, ttftMs: record?.ttftMs, failed: record?.failed, canceled: record?.canceled }, getSpeedMode());
 }
 
 function formatCacheRate(record) {
@@ -472,8 +472,8 @@ function EventCell({ record, column, showDate, expanded, onToggle, detailId }) {
       );
     case "speed":
       return (
-        <td className="px-2 py-2 align-top text-xs tabular-nums" title={formatSpeed(tokens.outputTokens, record.latencyMs)}>
-          {formatSpeed(tokens.outputTokens, record.latencyMs)}
+        <td className="px-2 py-2 align-top text-xs tabular-nums" title={formatSpeed(tokens.outputTokens, record.latencyMs, record)}>
+          {formatSpeed(tokens.outputTokens, record.latencyMs, record)}
         </td>
       );
     case "cacheRate":
@@ -546,7 +546,7 @@ function RequestDetails({ record, id, onReplay, replayState }) {
     ["proxy.requests.detail.serviceTier", record.effective_service_tier || record.response_service_tier || "—"],
     ["proxy.requests.latency", formatDuration(record.latencyMs)],
     ["proxy.requests.col.ttft", formatDuration(record.ttftMs)],
-    ["proxy.requests.col.speed", formatSpeed(tokens.outputTokens, record.latencyMs)],
+    [getSpeedMode() === "total" ? "proxy.requests.speed.detail_total" : "proxy.requests.speed.detail_ttft", formatSpeed(tokens.outputTokens, record.latencyMs, record)],
     ["proxy.requests.cost", formatCost(record.costUsd, true) ?? "—"],
   ];
   const failure = [record.failure_status > 0 ? `HTTP ${record.failure_status}` : "", String(record.failure_body || "").trim()].filter(Boolean).join(" · ");
@@ -897,6 +897,7 @@ function BudgetBar() {
 }
 
 export function RequestsTab() {
+  const [speedMode, updateSpeedMode] = useState(getSpeedMode);
   const formatCost = useCostFormatter();
   const display = usePrivacyText();
   const [filterOptions, setFilterOptions] = useState(null);
@@ -964,7 +965,7 @@ export function RequestsTab() {
 
   const load = useCallback(async (signal) => {
     if (invalidRange || searchPending) { setLoading(false); return false; }
-    const scopeKey = JSON.stringify([result, query.model, query.provider, keyHash, upstream, range, customStart, customEnd]);
+    const scopeKey = JSON.stringify([result, query.model, query.provider, keyHash, upstream, range, customStart, customEnd, speedMode]);
     const previous = lastLoadedRef.current;
     const scopeChanged = !previous || previous.scopeKey !== scopeKey;
     const sliceChanged = previous && (previous.page !== page || previous.pageSize !== pageSize);
@@ -976,6 +977,7 @@ export function RequestsTab() {
         page: String(page),
         pageSize: String(pageSize),
         includeStats,
+        speed_mode: speedMode,
         result,
         ...(keyHash ? { api_key_hash: keyHash } : {}),
         ...(upstream ? { upstream } : {}),
@@ -1001,7 +1003,7 @@ export function RequestsTab() {
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [page, pageSize, result, query, keyHash, upstream, range, customStart, customEnd, invalidRange, searchPending]);
+  }, [page, pageSize, result, query, keyHash, upstream, range, customStart, customEnd, invalidRange, searchPending, speedMode]);
 
   const refreshRecords = useVisiblePolling(load, 10_000);
 
@@ -1220,7 +1222,7 @@ export function RequestsTab() {
             {RANGES.map((entry) => rangeButton(entry.id))}
           </div>
           <div className="ml-auto flex min-w-0 max-w-full items-center gap-2">
-            <BudgetBar />
+      <BudgetBar />
             <Button type="button" variant="secondary" size="icon" onClick={() => void refresh()} disabled={loading || invalidRange || searchPending} title={copy("proxy.upstream.common.refresh")} aria-label={copy("proxy.upstream.common.refresh")}>
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`} />
             </Button>
@@ -1256,8 +1258,11 @@ export function RequestsTab() {
         ) : null}
         {invalidRange ? <p role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">{copy("proxy.requests.range.invalid")}</p> : null}
         {filtered ? <div className="mt-3 flex justify-end"><Button type="button" variant="ghost" onClick={clearFilters}><X className="h-3.5 w-3.5" />{copy("proxy.requests.clear_filters")}</Button></div> : null}
+        <div className="mt-3 max-w-md"><label className="block text-sm"><span className="mb-1 block">{copy("proxy.requests.speed.mode")}</span><Select ariaLabel={copy("proxy.requests.speed.mode")} value={speedMode} onValueChange={mode => { setSpeedMode(mode); updateSpeedMode(mode); }} options={[{ value: "ttft", label: copy("proxy.requests.speed.ttft") }, { value: "total", label: copy("proxy.requests.speed.total") }]} /></label></div>
+        <p className="mt-2 max-w-[72ch] text-xs leading-5 text-oai-gray-600 dark:text-oai-gray-400">{copy("proxy.requests.speed.hint")}</p>
       </Card>
 
+      <ManualBalancesPanel />
       <div className="overflow-hidden rounded-xl border border-oai-gray-200 bg-oai-white dark:border-oai-gray-800 dark:bg-oai-gray-900">
         <dl className="grid grid-cols-2 gap-px bg-oai-gray-200 dark:bg-oai-gray-800 sm:grid-cols-3 lg:grid-cols-6">
           <StatTile label={copy("proxy.metric.requests")} value={stats ? fullTokens.format(stats.total_requests) : "—"} />
@@ -1267,6 +1272,7 @@ export function RequestsTab() {
           <StatTile label={copy("proxy.requests.tokens")} value={formatTokens(stats?.total_tokens)} />
           <StatTile label={copy("proxy.requests.cost")} value={formatCost(stats?.total_cost_usd) ?? "—"} tone="text-oai-brand-700 dark:text-oai-brand-300" />
         </dl>
+        <p className="border-t border-oai-gray-200 px-4 py-2.5 text-xs text-oai-gray-600 dark:border-oai-gray-800 dark:text-oai-gray-400 sm:px-5">{copy("proxy.requests.speed.summary", { speed: stats?.speed_tps == null ? "—" : `${stats.speed_tps.toFixed(1)} t/s`, count: stats?.speed_samples ?? 0 })}</p>
         {stats?.models?.[0] ? <p className="border-t border-oai-gray-200 px-4 py-2.5 text-xs text-oai-gray-600 dark:border-oai-gray-800 dark:text-oai-gray-400 sm:px-5">{copy("proxy.metric.top_model")}<span className="ml-2 font-mono text-oai-gray-800 dark:text-oai-gray-200">{stats.models[0].model}</span></p> : null}
       </div>
 

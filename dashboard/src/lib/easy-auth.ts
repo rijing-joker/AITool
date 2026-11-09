@@ -574,6 +574,7 @@ const reasonKeys: Record<string, string> = {
   model_not_supported: "proxy.creds.health.reason.modelUnsupported",
   transient_error: "proxy.creds.health.reason.upstream",
   token_expired: "proxy.creds.health.reason.tokenExpired",
+  refresh_outcome_unknown: "proxy.creds.health.reason.refreshRecovery",
 };
 
 export function cooldownReasonKey(reason: string): string {

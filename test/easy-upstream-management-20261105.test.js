@@ -87,8 +87,9 @@ test("per-Key quota resolves fresh native identity and rejects changed, duplicat
   const fresh = quota.identity("openai-compatibility", group, group.keys[1]); group.keys.push({ ...group.keys[1] }); await assert.rejects(quota.query("openai-compatibility", fresh, options), /ambiguous/);
   group.keys.pop(); group["base-url"] = "https://api.z.ai.foreign.invalid"; await assert.rejects(quota.query("openai-compatibility", quota.identity("openai-compatibility", group, group.keys[1]), options), /supported/);
 });
-test("native config writers reject redirected files and malformed OpenClaw MCP maps", async t => {
-  const root = await localHome(t), options = require("../src/lib/provider-switch/client-options"); await fs.mkdir(path.join(root, ".claude")); const outside = path.join(root, "outside.json"); await fs.writeFile(outside, '{}'); await fs.symlink(outside, path.join(root, ".claude", "settings.json")); await assert.rejects(options.readLanguage(), /Invalid/);
+test("live config reads preserve symlinks while private stores and malformed OpenClaw maps fail closed", async t => {
+  const root = await localHome(t), options = require("../src/lib/provider-switch/client-options"); await fs.mkdir(path.join(root, ".claude")); const outside = path.join(root, "outside.json"); await fs.writeFile(outside, '{}'); await fs.symlink(outside, path.join(root, ".claude", "settings.json")); assert.equal((await options.readLanguage()).language, null); assert.ok((await fs.lstat(path.join(root, ".claude", "settings.json"))).isSymbolicLink());
+  const privateFile = path.join(require("../src/lib/provider-switch/paths").providerSwitchRoot(), "client-options.json"); await fs.mkdir(path.dirname(privateFile), { recursive: true }); await fs.symlink(outside, privateFile); await assert.rejects(options.readArgs(), /Invalid/);
   const file = path.join(root, ".openclaw", "openclaw.json"); await fs.mkdir(path.dirname(file)); await fs.writeFile(file, '{"mcp":{"servers":[]}}'); await assert.rejects(require("../src/lib/provider-switch/openclaw-mcp").project({ path: file }, "fixture", { command: "node" }), /Invalid OpenClaw/); assert.equal(await fs.readFile(file, "utf8"), '{"mcp":{"servers":[]}}');
   await assert.rejects(require("../src/lib/provider-switch/mcp-hub-config").connection("openclaw"), /unsupported/);
 });

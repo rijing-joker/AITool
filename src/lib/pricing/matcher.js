@@ -47,7 +47,10 @@ function normalizeAntigravityModel(model) {
   }
 
   if (/^gemini-3\.\d+-flash-lite/.test(lower)) return "gemini-2.5-flash-lite";
-  if (/^gemini-3\.\d+-flash/.test(lower)) return "gemini-2.5-flash";
+  // Gemini 3.x Flash models have their own published list rates (3.5 Flash
+  // and 3.6/3.7/3.8 Flash are curated so cloud edge stays in parity).
+  // Remapping the whole family to gemini-2.5-flash under-counted
+  // API-equivalent cost (#1063).
   if (/^gemini-3\.\d+-pro/.test(lower)) return "gemini-2.5-pro";
   if (/^claude-(sonnet|opus|haiku)-4\.\d+/.test(lower)) {
     return lower.replace(/^claude-(sonnet|opus|haiku)-4\.(\d+)/, "claude-$1-4-$2");
@@ -262,7 +265,7 @@ function lookupContainedExactCaseInsensitive(table, model) {
   return null;
 }
 
-function lookupPricing(model, { curated, litellm, source } = {}) {
+function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = {}) {
   if (!model || typeof model !== "string") {
     return { hit: false, source: "empty", value: null };
   }
@@ -270,6 +273,10 @@ function lookupPricing(model, { curated, litellm, source } = {}) {
     typeof source === "string" ? SOURCE_MODEL_NORMALIZERS[source.toLowerCase()] : null;
   const lookupModel = normalize ? normalize(model) : model;
   const lower = lookupModel.toLowerCase();
+  const flashId = stripReasoningSuffix(lower.split("/").pop());
+  if (/^gemini-3\.[876]-flash$/.test(flashId) && curated.exact?.[flashId]?.valid_until &&
+      atMs > Date.parse(curated.exact[flashId].valid_until)) return { hit: false, source: "expired", value: null };
+  if (/^gemini-3\.[5-8]-flash-/.test(flashId) && !curated.exact?.[flashId] && !litellm?.[flashId]) return { hit: false, source: "miss", value: null };
   const dotForm = buildDotRestoredModel(lookupModel);
 
   // 0. CURATED source exact. Source-specific prices apply only to their source,

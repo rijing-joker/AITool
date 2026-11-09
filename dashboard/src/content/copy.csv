@@ -3886,3 +3886,53 @@ skills.local.error,dashboard,SkillsPage,SkillLocalDetails,label,"This change cou
 skills.local.discovered,dashboard,SkillsPage,SkillLocalDetails,label,"New skills from your sources ({{count}})",,active
 skills.local.install,dashboard,SkillsPage,SkillLocalDetails,label,"Install",,active
 skills.local.ignore,dashboard,SkillsPage,SkillLocalDetails,label,"Ignore",,active
+limits.label.antigravity_argon_weekly,ui,LimitsPage,UsageLimitsPanel,antigravity_argon_weekly,Argon 7d,,active
+proxy.requests.speed.mode,ui,*,UpstreamIntegration,mode,Speed measurement,,active
+proxy.requests.speed.ttft,ui,*,UpstreamIntegration,ttft,After the first token,,active
+proxy.requests.speed.total,ui,*,UpstreamIntegration,total,Total request duration,,active
+proxy.requests.speed.hint,ui,*,UpstreamIntegration,hint,"Generation speed excludes the first-token wait. The average uses total output divided by eligible duration; failed, canceled and untimed samples are excluded.",,active
+proxy.requests.speed.summary,ui,*,UpstreamIntegration,summary,Output speed: {{speed}} · {{count}} eligible requests,,active
+proxy.upstream.health.modelEnabled,ui,*,UpstreamIntegration,modelEnabled,Enable {{model}} for this key,,active
+proxy.upstream.health.enabled,ui,*,UpstreamIntegration,enabled,Enabled,,active
+proxy.upstream.health.wildcardBlocked,ui,*,UpstreamIntegration,wildcardBlocked,A wildcard excludes this model. Edit that rule before enabling it.,,active
+pswitch.cache.title,ui,*,UpstreamIntegration,title,Claude prompt cache lifetime,,active
+pswitch.cache.main,ui,*,UpstreamIntegration,main,Main conversation,,active
+pswitch.cache.subagent,ui,*,UpstreamIntegration,subagent,Subagents,,active
+pswitch.cache.five_minutes,ui,*,UpstreamIntegration,five_minutes,5 minutes,,active
+pswitch.cache.one_hour,ui,*,UpstreamIntegration,one_hour,1 hour,,active
+pswitch.cache.hint,ui,*,UpstreamIntegration,hint,Set the native cache lifetime for new requests. Environment overrides take precedence; actual cache reuse depends on the provider.,,active
+pswitch.cache.environment,ui,*,UpstreamIntegration,environment,Controlled by {{key}}: {{value}},,active
+proxy.creds.oauthPortal,ui,*,UpstreamIntegration,oauthPortal,Signed in through {{provider}},,active
+proxy.creds.health.reason.refreshRecovery,ui,*,UpstreamIntegration,refreshRecovery,Sign-in recovery required,,active
+pswitch.hub_keys.title,ui,*,UpstreamIntegration,title,MCP caller keys,,active
+pswitch.hub_keys.hint,ui,*,UpstreamIntegration,hint,"Give each caller its own clients, servers, tool limits and concurrency. Requests beyond its limit wait up to one minute.",,active
+pswitch.hub_keys.summary,ui,*,UpstreamIntegration,summary,{{clients}} clients · {{servers}} servers · {{count}} concurrent calls,,active
+pswitch.hub_keys.name,ui,*,UpstreamIntegration,name,Caller name,,active
+pswitch.hub_keys.clients,ui,*,UpstreamIntegration,clients,Allowed clients,,active
+pswitch.hub_keys.servers,ui,*,UpstreamIntegration,servers,Allowed servers,,active
+pswitch.hub_keys.tools,ui,*,UpstreamIntegration,tools,Tool limits: server ID to tool names; {} allows all tools on selected servers,,active
+pswitch.hub_keys.concurrent,ui,*,UpstreamIntegration,concurrent,Maximum concurrent calls,,active
+pswitch.hub_keys.create,ui,*,UpstreamIntegration,create,Create caller key,,active
+pswitch.hub_keys.clear,ui,*,UpstreamIntegration,clear,Clear form,,active
+pswitch.hub_keys.once,ui,*,UpstreamIntegration,once,Copy this key before closing. It will not be shown again.,,active
+pswitch.hub_keys.token,ui,*,UpstreamIntegration,token,New caller key,,active
+proxy.manual_balance.title,ui,*,UpstreamIntegration,title,Local balance estimate,,active
+proxy.manual_balance.hint,ui,*,UpstreamIntegration,hint,Enter a balance for an observed upstream key. Known local request costs reduce it from this moment; saving again starts a new snapshot. This estimate does not change routing.,,active
+proxy.manual_balance.remaining,ui,*,UpstreamIntegration,remaining,Estimated remaining: {{amount}} {{currency}},,active
+proxy.manual_balance.unpriced,ui,*,UpstreamIntegration,unpriced,{{count}} requests have no known price and are not deducted.,,active
+proxy.manual_balance.source,ui,*,UpstreamIntegration,source,Observed upstream key,,active
+proxy.manual_balance.name,ui,*,UpstreamIntegration,name,Balance name,,active
+proxy.manual_balance.amount,ui,*,UpstreamIntegration,amount,Current balance,,active
+proxy.manual_balance.currency,ui,*,UpstreamIntegration,currency,Currency,,active
+proxy.manual_balance.expiration,ui,*,UpstreamIntegration,expiration,Expiration (optional),,active
+proxy.manual_balance.exchange,ui,*,UpstreamIntegration,exchange,USD per CNY (your rate),,active
+shared.action.edit,shared,*,SharedAction,edit,Edit,,active
+shared.action.delete,shared,*,SharedAction,delete,Delete,,active
+shared.action.copy,shared,*,SharedAction,copy,Copy,,active
+proxy.upstream.health.compatibleScope,ui,*,UpstreamIntegration,compatibleScope,OpenAI-compatible groups share their model mappings across keys. Edit the group mappings to change exposed models.,,active
+proxy.upstream.health.editMappings,ui,*,UpstreamIntegration,editMappings,Edit model mappings,,active
+pswitch.cache.save,ui,*,UpstreamIntegration,save,Save cache settings,,active
+proxy.manual_balance.incomplete,ui,*,UpstreamIntegration,incomplete,Local request history no longer covers this snapshot. Record the current balance again.,,active
+proxy.requests.speed.detail_total,ui,*,UpstreamIntegration,detail_total,Output speed (whole request),,active
+proxy.requests.speed.detail_ttft,ui,*,UpstreamIntegration,detail_ttft,Generation speed (after first token),,active
+pswitch.hub_keys.reload,ui,*,UpstreamIntegration,reload,Reload key list,,active

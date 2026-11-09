@@ -1385,6 +1385,19 @@ export function providerGroupIdentity(group: Record<string, unknown>): string {
   return JSON.stringify(sort(cleanProviderGroup(group)));
 }
 
+export function isModelExcluded(record: Record<string, unknown>, modelName: string): boolean {
+  return Array.isArray(record["excluded-models"]) && record["excluded-models"].some(rule => modelMatchesRule(modelName, String(rule).trim()));
+}
+export function providerRecordWithModelEnabledState(record: Record<string, unknown>, modelName: string, enabled: boolean): Record<string, unknown> {
+  const next = structuredClone(record), name = modelName.trim().toLowerCase();
+  const rules = Array.isArray(next["excluded-models"]) ? next["excluded-models"].map(String).filter(rule => rule.trim()) : [];
+  if (enabled && rules.some(rule => rule.trim().toLowerCase() !== name && modelMatchesRule(modelName, rule))) throw new Error(copy("proxy.upstream.health.wildcardBlocked"));
+  const kept = rules.filter(rule => rule.trim().toLowerCase() !== name);
+  if (!enabled) kept.push(modelName.trim());
+  if (kept.length) next["excluded-models"] = kept; else delete next["excluded-models"];
+  return next;
+}
+
 // Lists and maps replace the group setting; null and absent fields inherit it.
 export function effectiveProviderKey(group: Record<string, unknown>, key: Record<string, unknown>) {
   const { keys: _keys, ...shared } = group;

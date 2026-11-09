@@ -72,7 +72,7 @@ for (const slug of [
 ]) {
   test(`${slug}: Sol prices match local standard estimates`, () => {
     const source = fs.readFileSync(path.join(__dirname, "../dashboard/edge-patches", `${slug}.ts`), "utf8");
-    const blockMatch = source.match(/const MODEL_PRICING[\s\S]*?\nfunction getModelPricing\(model: string(?:, source = "")?\) \{[\s\S]*?\n\}/);
+    const blockMatch = source.match(/const MODEL_PRICING[\s\S]*?\nfunction getModelPricing\(model: string(?:, source = "")?(?:, atMs = Date\.now\(\))?\) \{[\s\S]*?\n\}/);
     assert.ok(blockMatch, `${slug}: pricing block is present`);
     const rowPricing = source.match(/\nfunction getRowPricing\([\s\S]*?\n\}/)[0];
     const compute = source.match(/\nfunction computeRowCost\([\s\S]*?\n\}/)?.[0] || "";

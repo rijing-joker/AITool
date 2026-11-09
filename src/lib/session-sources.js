@@ -24,7 +24,7 @@ function text(value) {
 }
 function roots(app, home, env = {}) {
   if (app === "agy") {
-    const result = [path.join(home, ".gemini", "antigravity-cli"), path.join(home, ".gemini", "antigravity")];
+    const result = [path.join(home, ".gemini", "antigravity-cli"), path.join(home, ".gemini", "antigravity"), path.join(home, ".gemini", "antigravity-insiders")];
     const profiles = path.join(home, ".aitool", "provider-switch", "agy");
     try { for (const row of sync.readdirSync(profiles, { withFileTypes: true })) if (row.isDirectory()) result.push(path.join(profiles, row.name, "antigravity-cli")); } catch {}
     return result;
@@ -165,7 +165,10 @@ async function list(app, home, env, validate) {
   }
   for (const dir of dirs) {
     const summaries = new Map();
+    const insiders = app === "agy" && path.basename(dir) === "antigravity-insiders";
+    const sessionIdentity = id => insiders ? `insiders-${id}` : id;
     const resume = id => {
+      if (insiders) return null;
       if (!/^[\w-]+$/.test(id)) return null;
       const profile = app === "agy" && dir.includes(`${path.sep}provider-switch${path.sep}agy${path.sep}`) ? path.dirname(dir) : null;
       const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
@@ -180,11 +183,15 @@ async function list(app, home, env, validate) {
     };
     if (app === "agy") {
       try {
-        for (const row of await query(path.join(dir, "conversation_summaries.db"), "SELECT * FROM conversation_summaries LIMIT 5000", validate)) {
+        for (const row of await query(path.join(dir, "conversation_summaries.db"), "SELECT conversation_id, title, preview, workspace_uris, last_modified_time FROM conversation_summaries LIMIT 5000", validate)) {
           if (!/^[\w-]+$/.test(row.conversation_id)) continue;
           let projectDir = null;
-          try { const uri = parse(row.workspace_uris)?.[0]; if (uri) projectDir = require("node:url").fileURLToPath(uri); } catch {}
-          summaries.set(row.conversation_id, meta(app, row.conversation_id, null, null, { title: row.title || null, summary: row.preview?.slice(0,160) || null, projectDir, lastActiveAt: ts(row.last_modified_time), resumeCommand: resume(row.conversation_id) }));
+          const uris = parse(row.workspace_uris);
+          for (const uri of Array.isArray(uris) ? uris.slice(0, 64) : []) {
+            if (typeof uri !== "string" || !uri.startsWith("file:")) continue;
+            try { projectDir = require("node:url").fileURLToPath(uri); break; } catch {}
+          }
+          summaries.set(row.conversation_id, meta(app, sessionIdentity(row.conversation_id), null, null, { title: row.title || null, summary: row.preview?.slice(0,160) || null, projectDir, lastActiveAt: ts(row.last_modified_time), resumeCommand: resume(row.conversation_id) }));
         }
       } catch { /* Binary index is optional. */ }
     }
@@ -217,9 +224,9 @@ async function list(app, home, env, validate) {
         if (app === "agy") id = path.basename(path.dirname(path.dirname(path.dirname(file))));
         if (app === "grokbuild") id = path.basename(path.dirname(file));
         if (app === "kimi") id = path.basename(path.dirname(path.dirname(path.dirname(file))));
-        if (result.some(row => row.sessionId === id)) continue;
+        if (result.some(row => row.sessionId === sessionIdentity(id))) continue;
         const summary = summaries.get(id); summaries.delete(id);
-        result.push(summary ? { ...summary, sourcePath: file } : meta(app, id, file, read, { projectDir: read.cwd || null, ...(read.title ? {title:read.title} : {}),
+        result.push(summary ? { ...summary, sourcePath: file } : meta(app, sessionIdentity(id), file, read, { projectDir: read.cwd || null, ...(read.title ? {title:read.title} : {}),
           createdAt: cached.times.length ? cached.times.reduce((a,b) => Math.min(a,b)) : null,
           lastActiveAt: cached.times.length ? cached.times.reduce((a,b) => Math.max(a,b)) : null,
           resumeCommand: resume(id) }));

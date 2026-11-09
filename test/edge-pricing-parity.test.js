@@ -53,7 +53,7 @@ const MODEL_API_CALL_SITES = [
 ];
 
 const BLOCK_RE =
-  /const MODEL_PRICING[\s\S]*?\nfunction getModelPricing\(model: string(?:, source = "")?\) \{[\s\S]*?\n\}/;
+  /const MODEL_PRICING[\s\S]*?\nfunction getModelPricing\(model: string(?:, source = "")?(?:, atMs = Date\.now\(\))?\) \{[\s\S]*?\n\}/;
 
 function readEdge(name) {
   return fs.readFileSync(path.join(ROOT, EDGE_DIR, name), "utf8");
@@ -81,6 +81,26 @@ test("MODEL_PRICING + getModelPricing are byte-identical across all 5 edge files
       canonical,
       `${name} pricing block drifted from ${CANONICAL} — copy the canonical block over verbatim`,
     );
+  }
+});
+
+test("Gemini introductory pricing expires for reasoning suffixes in every edge function", () => {
+  const { getRowPricing: localPricing } = require("../src/lib/pricing");
+  const before = "2026-12-31T23:59:59.999Z", after = "2027-01-01T00:00:00Z";
+  for (const name of [CANONICAL, ...MIRRORS]) {
+    const { code } = transformSync(extractBlock(name), { loader: "ts", target: "es2020" });
+    const edgePricing = vm.runInNewContext(`${code}\ngetModelPricing;`);
+    for (const version of ["3.6", "3.7", "3.8"]) for (const suffix of ["", "-thinking", "-high", "-thinking-high"]) {
+      const model = `gemini-${version}-flash${suffix}`;
+      for (const hour_start of [before, after]) {
+        const expected = localPricing({ source: "antigravity", model, hour_start });
+        const actual = edgePricing(model, "antigravity", Date.parse(hour_start));
+        assert.equal(expected.input, hour_start === before ? 0.75 : 0, model);
+        assert.equal(actual.input, expected.input, `${name}: ${model} at ${hour_start}`);
+        assert.equal(actual.output, expected.output, `${name}: ${model} at ${hour_start}`);
+      }
+    }
+    assert.equal(edgePricing("gemini-3.5-flash-thinking", "antigravity", Date.parse(after)).input, 1.5);
   }
 });
 

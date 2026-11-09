@@ -3180,12 +3180,13 @@ function normalizeAntigravityQuotaSummary(body) {
     if (typeof value !== "number" || !Number.isFinite(value)) return null;
     return Math.max(0, Math.min(1, value));
   };
-  const windows = { primary_window: null, secondary_window: null, tertiary_window: null, quaternary_window: null };
+  const windows = { primary_window: null, secondary_window: null, tertiary_window: null, quaternary_window: null, argon_window: null };
   const quotaWindows = [];
   groups.forEach((group, groupIndex) => {
     if (!group || !Array.isArray(group.buckets)) return;
     const buckets = group.buckets.filter((bucket) => bucket && typeof bucket === "object");
-    const exhaustedWeek = buckets.find((bucket) => kindOf(bucket) === "weekly" && fractionOf(bucket) === 0);
+    const argonBucket = bucket => String(bucket.bucket_id || bucket.bucketId || "") === "gemini-argon-wtu-weekly";
+    const exhaustedWeek = buckets.find((bucket) => !argonBucket(bucket) && kindOf(bucket) === "weekly" && fractionOf(bucket) === 0);
     buckets.forEach((bucket, bucketIndex) => {
       const remaining = fractionOf(bucket);
       const kind = kindOf(bucket);
@@ -3199,11 +3200,11 @@ function normalizeAntigravityQuotaSummary(body) {
       }
       const id = String(bucket.bucket_id || bucket.bucketId || "");
       const familyLabel = `${id} ${labelOf(group)}`.toLowerCase();
-      const family = /gemini/.test(familyLabel) ? "gemini" : /3p|claude|gpt|third.party/.test(familyLabel) ? "claude" : null;
-      const slot = family === "claude" ? kind === "weekly" ? "primary_window" : "secondary_window"
+      const family = argonBucket(bucket) ? "argon" : /gemini/.test(familyLabel) ? "gemini" : /3p|claude|gpt|third.party/.test(familyLabel) ? "claude" : null;
+      const slot = family === "argon" ? "argon_window" : family === "claude" ? kind === "weekly" ? "primary_window" : "secondary_window"
         : family === "gemini" ? kind === "weekly" ? "tertiary_window" : "quaternary_window" : null;
       if (slot) windows[slot] = window;
-      quotaWindows.push({ key: `${groupIndex}-${bucketIndex}`, group: labelOf(group), family, kind, window });
+      quotaWindows.push({ key: id || `${groupIndex}-${bucketIndex}`, group: labelOf(group), family, kind, window });
     });
   });
   if (!quotaWindows.length) throw new Error("Could not parse Antigravity quota summary: no known windows matched.");
@@ -4154,6 +4155,7 @@ async function fetchUsageLimitsUncached({
       };
     } catch (err) {
       refreshError = err;
+      if (err.code === "CODEX_AUTH_CHANGED") codexAuthRefreshed = await readCodexAuthBundle({ home, env });
     }
   }
 

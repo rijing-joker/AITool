@@ -83,20 +83,20 @@ function recordTimestamp(record) {
 }
 
 // Per-model speed eligibility mirrors cc-switch's usage_stats (c615c3e):
-// exact speed needs first-token timing (≥ 100 output tokens and ≥ 100 ms of
-// generation after the first token); rows without TTFT can only be estimated
-// from total duration, and there the thresholds are higher (≥ 200 tokens,
-// ≥ 1 s) because the first-token wait dominates short requests.
-const SPEED_MIN_OUTPUT_TOKENS = 100;
+// Generation speed needs positive output and at least 100 ms after TTFT.
+// Short replies are valid samples. Legacy consumers retain a separately
+// labeled total-duration fallback; current consumers use the selected mode.
+const SPEED_MIN_OUTPUT_TOKENS = 1;
 const SPEED_MIN_GENERATION_MS = 100;
-const SPEED_ESTIMATE_MIN_OUTPUT_TOKENS = 200;
-const SPEED_ESTIMATE_MIN_DURATION_MS = 1000;
+const SPEED_ESTIMATE_MIN_OUTPUT_TOKENS = 1;
+const SPEED_ESTIMATE_MIN_DURATION_MS = 1;
 
 function speedEligible(row) {
   const output = Number(row?.tokens?.outputTokens) || 0;
   const latency = Number(row.latencyMs);
   const ttft = Number(row.ttftMs);
   return row.ttftMs != null && Number.isFinite(ttft) && Number.isFinite(latency)
+    && ttft > 0 && ttft < latency
     && output >= SPEED_MIN_OUTPUT_TOKENS
     && latency - ttft >= SPEED_MIN_GENERATION_MS;
 }
@@ -132,7 +132,7 @@ function modelEntryOf(byModel, row) {
   return entry;
 }
 
-function computeOverview(rows) {
+function computeOverview(rows, speedMode = "ttft") {
   const now = Date.now();
   // Disjoint result buckets — canceled rows carry failed=true.
   const success = rows.filter((r) => !r.failed && !r.canceled);
@@ -142,6 +142,7 @@ function computeOverview(rows) {
 
   const byModel = new Map();
   const byProvider = new Map();
+  const speedByModel = new Map();
   // Model stats count every request toward requests/success_rate (cc-switch
   // rollup semantics — a model whose requests all fail still shows 0%),
   // while tokens, cache and speed ride the success bucket so the rows sum
@@ -149,6 +150,12 @@ function computeOverview(rows) {
   for (const row of rows) {
     const modelEntry = modelEntryOf(byModel, row);
     modelEntry.requests += 1;
+    const duration = require("./generation-speed").duration(row, speedMode);
+    if (duration != null) {
+      const speed = speedByModel.get(modelEntry.model) || { tokens: 0, milliseconds: 0, samples: 0 };
+      speed.tokens += Number(row.tokens.outputTokens); speed.milliseconds += duration; speed.samples++;
+      speedByModel.set(modelEntry.model, speed);
+    }
     if (row.canceled || row.failed) continue;
     modelEntry.success_count += 1;
     modelEntry.input_tokens += Number(row?.tokens?.inputTokens) || 0;
@@ -165,6 +172,8 @@ function computeOverview(rows) {
     }
   }
   for (const modelEntry of byModel.values()) {
+    const speed = speedByModel.get(modelEntry.model);
+    Object.assign(modelEntry, { speed_mode: speedMode === "total" ? "total" : "ttft", speed_tps: speed ? speed.tokens * 1000 / speed.milliseconds : null, speed_samples: speed?.samples || 0 });
     modelEntry.success_rate = modelEntry.requests
       ? Number(((modelEntry.success_count / modelEntry.requests) * 100).toFixed(2))
       : null;
@@ -208,6 +217,7 @@ function computeOverview(rows) {
 
   return {
     total_requests: rows.length,
+    ...require("./generation-speed").summarize(rows, speedMode),
     success_count: success.length,
     failure_count: failed.length,
     canceled_count: canceled.length,
@@ -836,9 +846,20 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       return true;
     }
 
+    if (p === "/api/proxy/manual-balances" && ["GET", "POST"].includes(method)) {
+      if (!requireMutation()) return true;
+      const manual = require("./manual-balances"), history = await recordStore.readSnapshot(paths.usageDir), rows = history.rows;
+      const data = method === "POST" ? await manual.save(await readJsonBody(req), rows) : await manual.read();
+      const snapshot = await pricing.getPricingSnapshot(paths.pricingPath);
+      const costOf = row => snapshot.models ? pricing.estimateCostUsd(snapshot.models, String(row.response_model || row.model || ""), row.tokens, { executorType: row.executor_type }) : null;
+      const choices = new Map();
+      for (const row of rows) if (/^[a-f0-9]{64}$/.test(row.source_hash || "")) choices.set(`${row.provider}:${row.source_hash}`, { provider: row.provider, sourceHash: row.source_hash, label: `${row.provider} · ${row.source_hash.slice(0, 8)}` });
+      json(res, { ok: true, revision: data.revision, entries: manual.summarize(data.entries, rows, costOf, Date.now(), history), choices: [...choices.values()].slice(0, 256) }); return true;
+    }
+
     // --- usage records / overview ---
     if (p === "/api/proxy/usage/overview") {
-      json(res, { ok: true, overview: computeOverview(await recordStore.readRecords(paths.usageDir)), bridge: bridge.bridgeStatus() });
+      json(res, { ok: true, overview: computeOverview(await recordStore.readRecords(paths.usageDir), url.searchParams.get("speed_mode")), bridge: bridge.bridgeStatus() });
       return true;
     }
     if (p === "/api/proxy/pricing" && method === "GET") {
@@ -922,6 +943,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
         }
         stats = {
           total_requests: filtered.length,
+          ...require("./generation-speed").summarize(filtered, url.searchParams.get("speed_mode")),
           success_count: success.length,
           failure_count: failedRows.length,
           canceled_count: canceled.length,

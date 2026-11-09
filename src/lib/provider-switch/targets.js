@@ -76,7 +76,7 @@ function projectClaude({ prev, target, live }) {
 // `experimental_bearer_token`, a live login is stashed on third-party switch
 // (restored when switching back), and `requires_openai_auth` is recomputed
 // from the credential kind + whether a login remains on disk.
-function projectCodex({ prev, target, liveToml, liveAuth, stash }) {
+function projectCodex({ prev, target, liveToml, liveAuth, stash, catalogPath = require("./paths").codexModelCatalogPath() }) {
   if (typeof liveToml !== "string") {
     throw new Error("Live ~/.codex/config.toml is missing (create it or run Codex once)");
   }
@@ -89,8 +89,12 @@ function projectCodex({ prev, target, liveToml, liveAuth, stash }) {
   // and the pointer still reads our filename).
   const prevCatalog = catalog.catalogRowsOf(prev);
   const targetCatalog = catalog.catalogRowsOf(target);
-  if (prevCatalog.length > 0) prevConfig.model_catalog_json = catalog.CODEX_CATALOG_FILENAME;
-  if (targetCatalog.length > 0) targetConfig.model_catalog_json = catalog.CODEX_CATALOG_FILENAME;
+  const path = require("node:path");
+  const pointer = /^(?:\\\\|\/\/)/.test(catalogPath) || !path.isAbsolute(catalogPath)
+    ? catalog.CODEX_CATALOG_FILENAME : catalogPath;
+  const oldPointer = toml.getTopLevelValue(liveToml, "model_catalog_json");
+  if (prevCatalog.length > 0) prevConfig.model_catalog_json = oldPointer === catalog.CODEX_CATALOG_FILENAME ? oldPointer : pointer;
+  if (targetCatalog.length > 0) targetConfig.model_catalog_json = pointer;
 
   let text = liveToml;
   // Route-based providers must not leave a second, obsolete endpoint or key

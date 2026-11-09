@@ -1797,7 +1797,7 @@ test("provider-switch codex catalog: build/parse round-trip and projection point
     meta: { codexCatalogModels: [{ model: "deepseek-v4-pro" }] },
   };
   const projected = projectCodex({ prev: null, target: withCatalog, liveToml: "", liveAuth: {}, stash: null });
-  assert.match(projected.configToml, /model_catalog_json = "aitool-model-catalog\.json"/);
+  assert.equal(require("../src/lib/provider-switch/toml").getTopLevelValue(projected.configToml, "model_catalog_json"), require("../src/lib/provider-switch/paths").codexModelCatalogPath());
   assert.equal(projected.catalog.action, "write");
 
   const empty = { id: "plain", category: "custom", settingsConfig: { auth: null, config: {} } };
@@ -1895,7 +1895,7 @@ test("provider-switch api: switch writes the catalog file, import reads it back"
   assert.ok(fs.existsSync(catalogPath), "catalog file written on switch");
   const written = JSON.parse(fs.readFileSync(catalogPath, "utf8"));
   assert.equal(written.models[0].slug, "deepseek-v4-pro");
-  assert.match(fs.readFileSync(path.join(codexDir, "config.toml"), "utf8"), /model_catalog_json = "aitool-model-catalog\.json"/);
+  assert.equal(require("../src/lib/provider-switch/toml").getTopLevelValue(fs.readFileSync(path.join(codexDir, "config.toml"), "utf8"), "model_catalog_json"), catalogPath);
   assert.ok(switchRes.body.wrote.includes(catalogPath), "wrote list includes the catalog file");
 
   // Import from live: rows move into meta, the pointer is dropped from config.

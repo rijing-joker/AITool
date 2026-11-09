@@ -146,7 +146,7 @@ for (const slug of [
       "utf8",
     );
     const block = source.match(
-      /const MODEL_PRICING[\s\S]*?\nfunction getModelPricing\(model: string(?:, source = "")?\) \{[\s\S]*?\n\}/,
+      /const MODEL_PRICING[\s\S]*?\nfunction getModelPricing\(model: string(?:, source = "")?(?:, atMs = Date\.now\(\))?\) \{[\s\S]*?\n\}/,
     );
     assert.ok(block, `${slug}: pricing block is present`);
     const script = transformSync(block[0], { loader: "ts", format: "cjs" }).code;

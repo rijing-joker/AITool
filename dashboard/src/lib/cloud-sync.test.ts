@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CLOUD_LEADERBOARD_REFRESHED_EVENT,
   clearCloudDeviceSession,
@@ -169,6 +169,7 @@ function ownerJwt(owner: string, nonce = 1) {
 }
 
 describe("cloud device session ownership", () => {
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => {
     vi.unstubAllGlobals();
     installLocalStorageMock();
@@ -282,5 +283,37 @@ describe("cloud device session ownership", () => {
     await runCloudUsageSyncNow(async () => ownerJwt("user-a"));
     expect(issues).toBe(1);
     expect(posted).toEqual(["revoked-token", "fresh-token"]);
+  });
+
+  it("reissues a rejected credential reported by an accepted background sync task", async () => {
+    vi.useFakeTimers();
+    const { setStoredDeviceSession, getStoredDeviceSession } = await import("./cloud-sync-prefs");
+    setStoredDeviceSession({ token: "revoked-token", deviceId: "device-a", issuedAt: new Date().toISOString(), ownerId: "user-a" });
+    const posted: string[] = [];
+    let issues = 0, polls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/functions/tokentracker-machine-id") return okJson({ machineId: "machine-12345678" });
+      if (url.endsWith("tokentracker-device-token-issue")) {
+        issues++;
+        return okJson({ token: "fresh-token", device_id: "device-a", created_at: new Date().toISOString() });
+      }
+      if (url === "/functions/tokentracker-local-sync") {
+        const token = JSON.parse(String(init?.body)).deviceToken;
+        posted.push(token);
+        if (token === "revoked-token") return { ...okJson({ ok: true, running: true, taskId: "fixture" }), status: 202 };
+      }
+      if (url === "/functions/tokentracker-local-sync-status?task=fixture") {
+        polls++;
+        return okJson({ ok: false, running: false, code: "CLOUD_DEVICE_TOKEN_REJECTED", error: "Local sync did not complete" });
+      }
+      return okJson({ ok: true });
+    }));
+    const completed = expect(runCloudUsageSyncNow(async () => ownerJwt("user-a"))).resolves.toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2000);
+    await completed;
+    expect(issues).toBe(1);
+    expect(polls).toBe(1);
+    expect(posted).toEqual(["revoked-token", "fresh-token"]);
+    expect(getStoredDeviceSession()?.token).toBe("fresh-token");
   });
 });

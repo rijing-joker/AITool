@@ -6,9 +6,41 @@ async function ensureDir(p) {
   await fs.mkdir(p, { recursive: true });
 }
 
-async function writeFileAtomic(filePath, content, { mode } = {}) {
+async function resolveAtomicTarget(filePath) {
+  let target = path.resolve(filePath);
+  const links = [], seen = new Set();
+  for (let depth = 0; depth < 40; depth++) {
+    if (seen.has(target)) throw new Error("Configuration symlink loop");
+    seen.add(target);
+    const stat = await fs.lstat(target).catch(error => { if (error.code === "ENOENT") return null; throw error; });
+    if (!stat?.isSymbolicLink()) {
+      const parent = await fs.realpath(path.dirname(target)).catch(error => { if (error.code === "ENOENT") return path.dirname(target); throw error; });
+      return { target: path.join(parent, path.basename(target)), links };
+    }
+    const link = await fs.readlink(target);
+    links.push([target, link]);
+    const parent = await fs.realpath(path.dirname(target));
+    target = path.resolve(parent, link);
+  }
+  throw new Error("Configuration symlink depth exceeds 40");
+}
+async function atomicRevision(file) {
+  const stat = await fs.stat(file, { bigint: true }).catch(error => { if (error.code === "ENOENT") return null; throw error; });
+  return stat ? [stat.dev, stat.ino, stat.size, stat.mtimeNs].join(":") : null;
+}
+
+async function writeFileAtomic(filePath, content, { mode, followSymlinks = false, expectedContent } = {}) {
+  const originalPath = filePath;
+  const resolved = followSymlinks ? await resolveAtomicTarget(filePath) : null;
+  if (resolved) filePath = resolved.target;
   const dir = path.dirname(filePath);
   await ensureDir(dir);
+  const before = followSymlinks ? await atomicRevision(filePath) : null;
+  if (expectedContent !== undefined) {
+    const raw = await fs.readFile(filePath, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; });
+    if (raw !== expectedContent) throw Object.assign(new Error("Configuration changed before write; reload before saving"), { statusCode: 409 });
+  }
+  if (followSymlinks && mode == null) mode = await fs.stat(filePath).then(stat => stat.mode & 0o777).catch(() => undefined);
   // Include a UUID so two writes in the same millisecond do not share a tmp
   // path (Date.now() alone collides under concurrent writers).
   const tmp = `${filePath}.tmp.${Date.now()}.${crypto.randomUUID()}`;
@@ -21,6 +53,11 @@ async function writeFileAtomic(filePath, content, { mode } = {}) {
       content,
       mode == null ? { encoding: "utf8" } : { encoding: "utf8", mode },
     );
+    if (followSymlinks) {
+      const current = await resolveAtomicTarget(originalPath);
+      if (current.target !== resolved.target || JSON.stringify(current.links) !== JSON.stringify(resolved.links) ||
+          await atomicRevision(filePath) !== before) throw Object.assign(new Error("Configuration changed during write; current files were kept"), { statusCode: 409 });
+    }
     await fs.rename(tmp, filePath);
   } catch (err) {
     try {

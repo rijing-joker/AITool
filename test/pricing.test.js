@@ -592,7 +592,7 @@ test("matcher: Antigravity model aliases only apply to Antigravity source", () =
 
 test("matcher: Antigravity model normalization covers families without gpt-4o fallback", () => {
   assert.equal(matcher.normalizeAntigravityModel("Gemini 3.5 Pro"), "gemini-2.5-pro");
-  assert.equal(matcher.normalizeAntigravityModel("Gemini 3.5 Flash"), "gemini-2.5-flash");
+  assert.equal(matcher.normalizeAntigravityModel("Gemini 3.5 Flash"), "gemini-3.5-flash");
   assert.equal(matcher.normalizeAntigravityModel("Claude Haiku 4.6"), "claude-haiku-4-6");
   assert.equal(
     matcher.normalizeAntigravityModel("gpt-oss-120b"),

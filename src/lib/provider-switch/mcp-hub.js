@@ -69,14 +69,18 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
       if (entry.controller.signal.aborted) { if (pool.get(row.id) === entry) pool.delete(row.id); await entry.client?.close(); }
     }
   };
-  const rowsFor = async app => {
+  const rowsFor = async (app, permissions) => {
     if (!await enabled()) throw new Error("MCP Hub is disabled");
     const rows = await listServers();
-    return rows.filter(row => row.id !== "aitool-hub" && row.hubMode !== "direct" && (app === "all" || row.apps?.[app]));
+    return rows.filter(row => row.id !== "aitool-hub" && row.hubMode !== "direct" && (app === "all" || row.apps?.[app]) &&
+      (!permissions || permissions.servers.includes(row.id) && (app === "all" ? permissions.apps.some(client => row.apps?.[client]) : permissions.apps.includes(app))));
   };
-  const enumerate = async (app, signal) => {
+  const permitted = (row, app, tool, permissions) => allowed(row, app, tool) && (!permissions ||
+    (!Object.hasOwn(permissions.tools, row.id) || permissions.tools[row.id].includes(tool)) &&
+    (app !== "all" || permissions.apps.some(client => row.apps?.[client] && allowed(row, client, tool))));
+  const enumerate = async (app, signal, permissions) => {
     const tools = [], routes = new Map();
-    for (const row of await rowsFor(app)) await using(row, async entry => {
+    for (const row of await rowsFor(app, permissions)) await using(row, async entry => {
       if (!entry.hasTools) return;
       let cursor; const cursors = new Set(), seen = new Set();
       for (let page = 0; page < 50; page++) {
@@ -84,7 +88,7 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
         if (!Array.isArray(result.tools)) throw new Error("MCP tool catalog is invalid");
         for (const tool of result.tools) {
           if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(tool?.name || "") || seen.has(tool.name)) throw new Error("MCP tool catalog has invalid or duplicate names");
-          seen.add(tool.name); if (!allowed(row, app, tool.name)) continue;
+          seen.add(tool.name); if (!permitted(row, app, tool.name, permissions)) continue;
           const name = toolName(row.id, tool.name);
           if (routes.has(name) || tools.length >= 1000) throw new Error("MCP tool catalog is too large or has colliding names");
           routes.set(name, { row, tool: tool.name }); tools.push({ ...tool, name });
@@ -98,24 +102,24 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
     }, signal);
     return { tools, routes };
   };
-  const request = async (app, message, signal) => {
+  const request = async (app, message, signal, permissions) => {
     if (active >= 32) throw new Error("MCP Hub is busy");
     active++;
     try {
-      await rowsFor(app);
+      await rowsFor(app, permissions);
       if (message.method === "initialize") {
-        const rows = await rowsFor(app);
+        const rows = await rowsFor(app, permissions);
         return { protocolVersion: transport.VERSION, capabilities: { tools: {} },
           serverInfo: { name: "aitool-hub", title: `AiTool MCP Hub · ${require("node:os").hostname().slice(0, 128)}`, version: "1.0" },
           instructions: await metadata.instructions(rows) };
       }
       if (message.method === "ping") return {};
-      if (message.method === "tools/list") return { tools: (await enumerate(app, signal)).tools };
+      if (message.method === "tools/list") return { tools: (await enumerate(app, signal, permissions)).tools };
       if (message.method === "tools/call") {
-        const route = (await enumerate(app, signal)).routes.get(message.params?.name);
+        const route = (await enumerate(app, signal, permissions)).routes.get(message.params?.name);
         if (!route) throw Object.assign(new Error("MCP tool is unavailable or disabled"), { rpcCode: -32602 });
-        const fresh = (await rowsFor(app)).find(row => row.id === route.row.id);
-        if (!fresh || fingerprint(fresh) !== fingerprint(route.row) || !allowed(fresh, app, route.tool)) throw new Error("MCP configuration changed before the tool call");
+        const fresh = (await rowsFor(app, permissions)).find(row => row.id === route.row.id);
+        if (!fresh || fingerprint(fresh) !== fingerprint(route.row) || !permitted(fresh, app, route.tool, permissions)) throw new Error("MCP configuration changed before the tool call");
         return await using(fresh, entry => ask(entry, "tools/call", { name: route.tool, arguments: message.params?.arguments || {} }), signal);
       }
       throw Object.assign(new Error("MCP method is not supported"), { rpcCode: -32601 });

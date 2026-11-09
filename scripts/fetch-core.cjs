@@ -269,9 +269,9 @@ async function streamToFile(body, destination, { onProgress, signal } = {}) {
   return downloaded;
 }
 
-async function downloadWithProgress(url, destination, { onProgress, signal, fetchImpl = fetch } = {}) {
+async function downloadOnce(url, destination, { onProgress, signal, fetchImpl = fetch } = {}) {
   const response = await fetchImpl(url, { headers: { "user-agent": "aitool-fetch-core" }, signal });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
   const header = Number(response.headers.get("content-length"));
   const total = Number.isFinite(header) && header > 0 ? header : null;
   onProgress?.({ downloaded: 0, total });
@@ -288,6 +288,24 @@ async function downloadWithProgress(url, destination, { onProgress, signal, fetc
   } catch (error) {
     fs.rmSync(destination, { force: true });
     throw error;
+  }
+}
+
+async function downloadWithProgress(url, destination, options = {}) {
+  const { signal, retryDelayMs = 250 } = options;
+  for (let attempt = 0; ; attempt++) {
+    try { signal?.throwIfAborted(); return await downloadOnce(url, destination, options); }
+    catch (error) {
+      fs.rmSync(destination, { force: true });
+      if (isAbort(error) || signal?.aborted || attempt >= 2 ||
+          !([408, 429, 500, 502, 503, 504].includes(error.status) || /fetch failed|network|ECONNRESET|ETIMEDOUT|socket|premature|terminated/i.test(error.message))) throw error;
+      options.onProgress?.({ downloaded: 0, total: null, retryAttempt: attempt + 1 });
+      await new Promise((resolve, reject) => {
+        const abort = () => { clearTimeout(timer); reject(signal.reason || Object.assign(new Error("Canceled"), { name: "AbortError" })); };
+        const timer = setTimeout(() => { signal?.removeEventListener("abort", abort); resolve(); }, retryDelayMs * 2 ** attempt);
+        signal?.addEventListener("abort", abort, { once: true }); if (signal?.aborted) abort();
+      });
+    }
   }
 }
 
@@ -524,6 +542,7 @@ module.exports = {
   resolveRelease,
   fetchGithubLatest,
   downloadCandidates,
+  downloadWithProgress,
   stageCoreRelease,
   installStagedCore,
   downloadAndInstall,

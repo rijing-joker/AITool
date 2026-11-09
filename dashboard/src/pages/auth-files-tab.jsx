@@ -1497,6 +1497,7 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
                         ) : null}
                       </div>
                       <strong className="block truncate text-sm" title={display(identity || name)}>{display(identity || name)}</strong>
+                      {file.oauth_provider ? <span className="block truncate text-xs text-oai-gray-600 dark:text-oai-gray-400">{copy("proxy.creds.oauthPortal", { provider: String(file.oauth_provider) })}</span> : null}
                     </div>
                   </header>
                   {layout === "compact" ? <p className="mt-2 text-xs">{copy(disabled ? "proxy.creds.filter.disabled" : "proxy.creds.filter.enabled")} · {copy("proxy.creds.priority.button", { priority })}</p> : null}

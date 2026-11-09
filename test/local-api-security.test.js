@@ -851,9 +851,9 @@ test("local sync dedupes concurrent relayed device token minting", async () => {
     assert.equal(await secondSync, true);
     assert.equal(firstRes.statusCode, 200);
     assert.equal(secondRes.statusCode, 200);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
     assert.equal(calls[0].options.env.TOKENTRACKER_DEVICE_TOKEN, "issued-device-token");
-    assert.equal(calls[1].options.env.TOKENTRACKER_DEVICE_TOKEN, "issued-device-token");
+    assert.ok(calls.every(call => call.options.env.TOKENTRACKER_DEVICE_TOKEN === "issued-device-token"));
     assert.equal(fetchCalls.filter((c) => c.url.endsWith("/api/auth/refresh?client_type=mobile")).length, 1);
     assert.equal(fetchCalls.filter((c) => c.url.endsWith("/functions/tokentracker-device-token-issue")).length, 1);
   } finally {

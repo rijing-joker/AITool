@@ -18,7 +18,7 @@ const { getOrCreateMachineId, computeStableMachineId } = require("./machine-id")
 const { functionUrlFor, fetchFunctionResponse } = require("./function-url");
 const { createCloudDeviceTokenStore } = require("./cloud-device-token");
 
-const SYNC_TIMEOUT_MS = 120_000;
+const SYNC_RESPONSE_WAIT_MS = 120_000;
 // A failed account-view request should not stall every dashboard refresh
 // while an expired session or unreachable backend keeps timing out. The first
 // request still falls back normally; subsequent fan-out requests reuse that
@@ -752,6 +752,7 @@ function readBodyLimited(req, maxBytes) {
 
 function runSyncCommand(extraEnv = {}, opts = {}) {
   return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted) { reject(Object.assign(new Error("Local sync canceled"), { code: "LOCAL_SYNC_CANCELED", status: 409 })); return; }
     const args = [TRACKER_BIN, "sync"];
     if (opts.auto === true) args.push("--auto");
     if (opts.background === true) args.push("--background");
@@ -773,33 +774,35 @@ function runSyncCommand(extraEnv = {}, opts = {}) {
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let cancellationTimer;
     const finish = (fn, v) => {
       if (settled) return;
       settled = true;
-      clearTimeout(tid);
+      clearTimeout(cancellationTimer);
+      opts.signal?.removeEventListener("abort", cancel);
       fn(v);
     };
-    const tid = setTimeout(() => {
+    const cancel = () => {
       child.kill("SIGTERM");
-      finish(
-        reject,
-        Object.assign(new Error("Sync timed out"), {
-          code: "SYNC_TIMEOUT",
-          stdout: trimOutput(stdout),
-          stderr: trimOutput(stderr),
-        }),
-      );
-    }, SYNC_TIMEOUT_MS);
+      cancellationTimer = setTimeout(() => {
+        child.kill("SIGKILL");
+        finish(reject, Object.assign(new Error("Local sync canceled"), { code: "LOCAL_SYNC_CANCELED", status: 409 }));
+      }, 5000);
+      cancellationTimer.unref?.();
+    };
+    opts.signal?.addEventListener("abort", cancel, { once: true });
+    if (opts.signal?.aborted) cancel();
     child.stdout?.on("data", (c) => {
-      stdout += c;
+      stdout = (stdout + c).slice(-32768);
     });
     child.stderr?.on("data", (c) => {
-      stderr += c;
+      stderr = (stderr + c).slice(-32768);
     });
     child.on("error", (e) => {
       finish(reject, Object.assign(e, { stdout: trimOutput(stdout), stderr: trimOutput(stderr) }));
     });
     child.on("close", (code) => {
+      if (opts.signal?.aborted) { finish(reject, Object.assign(new Error("Local sync canceled"), { code: "LOCAL_SYNC_CANCELED", status: 409 })); return; }
       const r = { code: code ?? 1, stdout: trimOutput(stdout), stderr: trimOutput(stderr) };
       if (code === 0) {
         finish(resolve, r);
@@ -1006,7 +1009,22 @@ function buildProxyHeaders(headers) {
 // Main handler factory
 // ---------------------------------------------------------------------------
 
-function createLocalApiHandler({ queuePath, serverVersion = null, initialization = { phase: "ready" } }) {
+function createLocalApiHandler({ queuePath, serverVersion = null, initialization = { phase: "ready" }, syncResponseWaitMs = SYNC_RESPONSE_WAIT_MS }) {
+  const syncTasks = require("./local-sync-tasks").createLocalSyncTasks({ run: async (env, options) => {
+    const startedAt = Date.now();
+    try {
+      const result = await runSyncCommand(env, options);
+      const failure = currentCloudUploadFailure(startedAt, { deviceToken: env.TOKENTRACKER_DEVICE_TOKEN, attemptId: env.TOKENTRACKER_LOCAL_SYNC_ATTEMPT_ID });
+      if (failure) throw Object.assign(new Error("Cloud upload failed"), failure);
+      return result;
+    } catch (error) {
+      if (!options.signal?.aborted) {
+        const failure = currentCloudUploadFailure(startedAt, { backoff: options.auto && options.drain, deviceToken: env.TOKENTRACKER_DEVICE_TOKEN, attemptId: env.TOKENTRACKER_LOCAL_SYNC_ATTEMPT_ID });
+        if (failure) Object.assign(error, failure);
+      }
+      throw error;
+    }
+  } });
   const qp = queuePath || resolveQueuePath();
   const sessionResponseCache = require("./bounded-response-cache").createResponseCache();
   const sessionSearch = require("./session-search").createManager();
@@ -1126,9 +1144,14 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
     }
   }
 
-  function clearRelayCookies(reason) {
-    clearLocalSyncDeviceTokenCache();
+  function invalidateCloudAccountSession() {
+    syncTasks.revokeCloud();
     invalidateCloudAccountPayloadCache({ sessionChanged: true });
+  }
+
+  function clearRelayCookies(reason) {
+    invalidateCloudAccountSession();
+    clearLocalSyncDeviceTokenCache();
     if (relayCookies.size === 0) return;
     relayCookies.clear();
     try {
@@ -1157,7 +1180,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
       
       if (isDeletion) {
         if (relayCookies.has(name)) {
-          if (name === "insforge_refresh_token") invalidateCloudAccountPayloadCache({ sessionChanged: true });
+          if (name === "insforge_refresh_token") invalidateCloudAccountSession();
           relayCookies.delete(name);
           changed = true;
           console.log(`[LocalAPI] Cookie deleted: ${name}`);
@@ -1165,7 +1188,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
       } else {
         const oldVal = relayCookies.get(name);
         if (oldVal !== raw.trim()) {
-          if (name === "insforge_refresh_token") invalidateCloudAccountPayloadCache({ sessionChanged: true });
+          if (name === "insforge_refresh_token") invalidateCloudAccountSession();
           relayCookies.set(name, raw.trim());
           changed = true;
           console.log(`[LocalAPI] Cookie captured: ${name}`);
@@ -1212,7 +1235,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
       if (newLogin) clearLocalSyncDeviceTokenCache();
       const cookie = `insforge_refresh_token=${encodeURIComponent(refreshToken)}; Path=/; HttpOnly; SameSite=Lax`;
       if (relayCookies.get("insforge_refresh_token") !== cookie) {
-        invalidateCloudAccountPayloadCache({ sessionChanged: true });
+        invalidateCloudAccountSession();
         relayCookies.set("insforge_refresh_token", cookie);
         changed = true;
       }
@@ -1246,6 +1269,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
           (changedAtMs > 0 && saved?.changedAtMs === changedAtMs && saved?.enabled === false && enabled)) return;
     } catch { /* first choice or an unreadable preference */ }
     if (getCloudSyncPref() !== Boolean(enabled)) {
+      syncTasks.revokeCloud();
       cloudSyncPrefGeneration += 1;
       clearLocalSyncDeviceTokenCache();
       invalidateCloudAccountPayloadCache();
@@ -2162,6 +2186,14 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
       return true;
     }
 
+    if (p === "/functions/tokentracker-local-sync-status") {
+      if (!isAuthorizedLocalMutation(req)) { json(res, { error: "Unauthorized" }, 401); return true; }
+      if (!["GET", "DELETE"].includes(req.method)) { json(res, { error: "Method not allowed" }, 405); return true; }
+      const id = url.searchParams.get("task");
+      const task = req.method === "DELETE" ? syncTasks.cancel(id) : syncTasks.status(id);
+      json(res, task || { error: "Local sync task not found" }, task ? 200 : 404); return true;
+    }
+
     // --- local-sync (POST) ---
     if (p === "/functions/tokentracker-local-sync") {
       if (String(req.method || "GET").toUpperCase() !== "POST") {
@@ -2244,8 +2276,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
           }
         }
         const syncStartedAt = Date.now();
-        extraEnv.TOKENTRACKER_LOCAL_SYNC_ATTEMPT_ID = crypto.randomUUID();
-        const result = await runSyncCommand(extraEnv, {
+        const task = syncTasks.start(extraEnv, {
           drain,
           auto,
           background,
@@ -2253,12 +2284,21 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
           allLocalSources,
           waitForLock:
             !drain && !background && Boolean(extraEnv.TOKENTRACKER_DEVICE_TOKEN),
-        }).catch((error) => {
-          const failure = currentCloudUploadFailure(syncStartedAt, { backoff: auto && drain, deviceToken: extraEnv.TOKENTRACKER_DEVICE_TOKEN, attemptId: extraEnv.TOKENTRACKER_LOCAL_SYNC_ATTEMPT_ID });
+        }, `${getCloudAccountSessionGeneration()}:${cloudSyncPrefGeneration}`);
+        const completion = task.done.then(() => {
+          invalidateAfterAccountUpload();
+          if (drain) invalidateCloudAccountPayloadCache();
+          require("./usage-limits").resetUsageLimitsCache();
+        });
+        completion.catch(() => {});
+        const waited = await syncTasks.wait(task, syncResponseWaitMs).catch((error) => {
+          const failure = currentCloudUploadFailure(syncStartedAt, { backoff: auto && drain, deviceToken: extraEnv.TOKENTRACKER_DEVICE_TOKEN, attemptId: task.id });
           if (failure) Object.assign(error, failure);
           throw error;
         });
-        const failure = currentCloudUploadFailure(syncStartedAt, { deviceToken: extraEnv.TOKENTRACKER_DEVICE_TOKEN, attemptId: extraEnv.TOKENTRACKER_LOCAL_SYNC_ATTEMPT_ID });
+        if (waited.running) { json(res, { ok: true, running: true, taskId: task.id }, 202); return true; }
+        const result = waited.result;
+        const failure = currentCloudUploadFailure(syncStartedAt, { deviceToken: extraEnv.TOKENTRACKER_DEVICE_TOKEN, attemptId: task.id });
         if (failure) throw Object.assign(new Error("Cloud upload failed"), failure);
         invalidateAfterAccountUpload();
         if (drain) invalidateCloudAccountPayloadCache();
@@ -3540,7 +3580,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
     return false;
   }
 
-  return async function handleLocalApi(req, res, url) {
+  const handler = async function handleLocalApi(req, res, url) {
     responseRequests.set(res, req);
     try {
       const handled = await handleLocalApiRoute(req, res, url);
@@ -3554,6 +3594,8 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
       responseWrites.delete(res);
     }
   };
+  handler.close = () => syncTasks.close();
+  return handler;
 }
 
 module.exports = {

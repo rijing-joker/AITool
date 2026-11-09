@@ -59,6 +59,9 @@ import {
   definitionFor,
   draftFromRow,
   effectiveProviderKey,
+  isModelExcluded,
+  providerRecordWithModelEnabledState,
+  providerGroupIdentity,
   emptyProviderDraft,
   emptyRecords,
   exclusionsForModelSelection,
@@ -1046,6 +1049,28 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
         <UpstreamGroupHealthDialog
           key={providerHealthIdentity(healthDialogRow)}
           row={healthDialogRow}
+          onEditModels={() => { const row = healthDialogRow; setHealthDialogRow(null); openEdit(row); }}
+          onModelToggle={async (row, model, enabled, keyIndex) => {
+            setBusy(true);
+            try {
+              const latest = await providerGroupsApi.get(row.section);
+              const matches = latest.map((record, index) => providerGroupIdentity(record) === providerGroupIdentity(row.record) ? index : -1).filter(index => index >= 0);
+              if (matches.length !== 1) throw new Error(copy("proxy.settings.conflict"));
+              const index = matches[0]; let group = structuredClone(latest[index]);
+              if (keyIndex == null) group = providerRecordWithModelEnabledState(group, model, enabled);
+              else {
+                const keys = providerGroupKeys(group);
+                if (!keys[keyIndex]) throw new Error(copy("proxy.settings.conflict"));
+                const changed = providerRecordWithModelEnabledState(effectiveProviderKey(group, keys[keyIndex]), model, enabled);
+                keys[keyIndex] = { ...keys[keyIndex], "excluded-models": changed["excluded-models"] || [] };
+                group.keys = keys;
+              }
+              const next = latest.slice(); next[index] = group;
+              await providerGroupsApi.put(row.section, next);
+              await loadProviders(false);
+              return group;
+            } finally { setBusy(false); }
+          }}
           onClose={() => setHealthDialogRow(null)}
         />
       ) : null}
@@ -2016,7 +2041,9 @@ function UpstreamFormDialog({
   );
 }
 
-function UpstreamGroupHealthDialog({ row, onClose }) {
+function UpstreamGroupHealthDialog({ row: initialRow, onClose, onModelToggle, onEditModels }) {
+  const [row, setRow] = useState(initialRow);
+  const [keyBusy, setKeyBusy] = useState(false);
   const keys = providerGroupKeys(row.record);
   const [selected, setSelected] = useState(0);
   const key = keys[selected];
@@ -2038,6 +2065,12 @@ function UpstreamGroupHealthDialog({ row, onClose }) {
     <UpstreamHealthDialog
       key={selected}
       row={effectiveRow}
+      onEditModels={row.section === "openai-compatibility" ? onEditModels : undefined}
+      onModelToggle={onModelToggle && row.section !== "openai-compatibility" ? async (model, enabled) => {
+        setKeyBusy(true);
+        try { const record = await onModelToggle(row, model, enabled, hasKeys ? selected : null); setRow(current => ({ ...current, record })); }
+        finally { setKeyBusy(false); }
+      } : undefined}
       onClose={onClose}
       keySelector={hasKeys ? (
         <div>
@@ -2046,6 +2079,7 @@ function UpstreamGroupHealthDialog({ row, onClose }) {
           </label>
           <select
             id="upstream-health-key"
+            disabled={keyBusy}
             value={selected}
             onChange={(event) => setSelected(Number(event.currentTarget.value))}
             className="h-9 w-full rounded-md border border-oai-gray-300 bg-oai-white px-3 text-sm text-oai-black focus:border-oai-brand focus:outline-none focus:ring-1 focus:ring-oai-brand/30 dark:border-oai-gray-700 dark:bg-oai-gray-900 dark:text-oai-white"
@@ -2062,7 +2096,7 @@ function UpstreamGroupHealthDialog({ row, onClose }) {
   );
 }
 
-function UpstreamHealthDialog({ row, onClose, keySelector }) {
+function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEditModels }) {
   const display = usePrivacyText();
   const configuredModels = useMemo(
     () => mergeProviderHealthModels([], row.models),
@@ -2074,6 +2108,9 @@ function UpstreamHealthDialog({ row, onClose, keySelector }) {
   const [search, setSearch] = useState("");
   const [results, setResults] = useState({});
   const [checkingAll, setCheckingAll] = useState(false);
+  const [savingModel, setSavingModel] = useState(null);
+  const [modelSaveError, setModelSaveError] = useState("");
+  const modelSaveLock = useRef(false);
   const healthControllerRef = useRef(null);
 
   useEffect(() => {
@@ -2177,6 +2214,8 @@ function UpstreamHealthDialog({ row, onClose, keySelector }) {
     >
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-5 py-4">
         {keySelector}
+        {onEditModels ? <div className="space-y-2"><p className="text-xs leading-5 text-oai-gray-600 dark:text-oai-gray-400">{copy("proxy.upstream.health.compatibleScope")}</p><Button variant="secondary" size="sm" onClick={onEditModels}>{copy("proxy.upstream.health.editMappings")}</Button></div> : null}
+        {modelSaveError ? <UpstreamNotice message={modelSaveError} onDismiss={() => setModelSaveError("")} /> : null}
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-oai-gray-400" />
           <input
@@ -2239,7 +2278,7 @@ function UpstreamHealthDialog({ row, onClose, keySelector }) {
                 : "";
             return (
               <div
-                className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${
+                className={`flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 ${
                   checked?.status === "failed"
                     ? "border-red-200 dark:border-red-900"
                     : "border-oai-gray-200 dark:border-oai-gray-800"
@@ -2278,6 +2317,12 @@ function UpstreamHealthDialog({ row, onClose, keySelector }) {
                 >
                   {checked ? copy("proxy.upstream.health.retryOne") : copy("proxy.upstream.health.checkOne")}
                 </Button>
+                {onModelToggle ? <label className="flex min-h-10 shrink-0 items-center gap-2 text-xs"><input type="checkbox" aria-label={copy("proxy.upstream.health.modelEnabled", { model: model.name })} checked={!isModelExcluded(row.record, model.name)} disabled={savingModel !== null || checkingAll || hasCheckingModel || row.record.disabled === true} onChange={async event => {
+                  if (modelSaveLock.current) return; modelSaveLock.current = true;
+                  const enabled = event.target.checked; setSavingModel(model.name); setModelSaveError("");
+                  try { await onModelToggle(model.name, enabled); } catch (error) { setModelSaveError(error.message); }
+                  finally { modelSaveLock.current = false; setSavingModel(null); }
+                }} />{copy("proxy.upstream.health.enabled")}</label> : null}
               </div>
             );
           })}

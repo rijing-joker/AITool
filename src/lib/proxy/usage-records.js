@@ -95,7 +95,7 @@ function createUsageRecordStore({ maxFiles = 14, maxCachedBytes = 64 * 1024 * 10
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       retain(null);
-      return [];
+      return { rows: [], coveredSince: null };
     }
     const files = (await Promise.all(names.map(async (name) => {
       try {
@@ -109,7 +109,7 @@ function createUsageRecordStore({ maxFiles = 14, maxCachedBytes = 64 * 1024 * 10
     const previous = cache?.usageDir === usageDir ? cache : null;
     if (previous?.key === key) {
       retain(previous);
-      return previous.rows;
+      return { rows: previous.rows, coveredSince: previous.coveredSince };
     }
 
     const entries = new Map();
@@ -129,15 +129,22 @@ function createUsageRecordStore({ maxFiles = 14, maxCachedBytes = 64 * 1024 * 10
     }
     rows.sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
     const bytes = files.reduce((total, { stat }) => total + Number(stat.size), 0);
+    // Receipt-day coverage moves forward when the bounded history rotates.
+    // Event timestamps may be backdated, so they cannot prove retained coverage.
+    const firstDay = [...entries.keys()].sort()[0]?.slice(8, 18);
+    const coveredSince = firstDay ? Date.parse(`${firstDay}T00:00:00Z`) : null;
     // Bound retained history. Oversized datasets still return complete results,
     // but their parsed records are released after the current requests finish.
     retain(bytes <= maxCachedBytes && rows.length <= maxCachedRecords
-      ? { usageDir, key, entries, rows } : null);
-    return rows;
+      ? { usageDir, key, entries, rows, coveredSince } : null);
+    return { rows, coveredSince };
   }
 
   return {
-    async readRecords(usageDir, { since } = {}) {
+    async readRecords(usageDir, options = {}) {
+      return (await this.readSnapshot(usageDir, options)).rows;
+    },
+    async readSnapshot(usageDir, { since } = {}) {
       const fromDate = Number.isFinite(since) ? new Date(since).toISOString().slice(0, 10) : null;
       const requestKey = `${usageDir}\0${fromDate || "recent"}`;
       // Share simultaneous list/stats/overview reads, including the cold scan.

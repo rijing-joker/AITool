@@ -175,7 +175,7 @@ async function readLiveFile(filePath) {
 
 async function writeLiveFile(app, filePath, content) {
   await backup.createBackup(app, filePath);
-  await writeFileAtomic(filePath, content);
+  await writeFileAtomic(filePath, content, { followSymlinks: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -271,7 +271,7 @@ async function mutatePrompt(app, update, { captureLive = false } = {}) {
     } catch (error) {
       try {
         if (live === null) await fsp.rm(filePath);
-        else await writeFileAtomic(filePath, live);
+        else await writeFileAtomic(filePath, live, { followSymlinks: true });
       } catch (rollbackError) {
         throw new AggregateError([error, rollbackError], `Prompt save failed and the live file could not be restored: ${error.message}; ${rollbackError.message}`);
       }

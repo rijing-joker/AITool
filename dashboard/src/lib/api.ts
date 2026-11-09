@@ -626,7 +626,7 @@ export async function triggerLocalSync({
     error.status = response.status;
     throw error;
   }
-  return payload;
+  return (await import("./local-sync-task")).waitForLocalSyncTask(payload, { headers: authHeaders, signal });
 }
 
 export async function getUsageModelBreakdown({

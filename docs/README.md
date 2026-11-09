@@ -43,6 +43,8 @@
 
 | 记录 | 用途 |
 | --- | --- |
+| [2026-11-08 实施与验收](upstream-integration-2026-11-08.md)、[实施计划](upstream-implementation-plan-2026-11-08.md) | 统计与长同步、原生配置/账号、Flash 定价、核心 8.0.60、TPS/缓存、MCP 调用方和本地余额 |
+| [2026-11-08 五上游候选审阅](upstream-review-2026-11-08.md) | DSH 分叉/WorkBuddy 日志、Codex 迁移/切号/目录、定价、核心 8.0.60 与管理增量；含隔离差距探针 |
 | [2026-11-06 实施与验收](upstream-integration-2026-11-06.md)、[实施计划](upstream-implementation-plan-2026-11-06.md) | 统计、核心 8.0.58、额度/连接、正文搜索、技能与实际验证边界 |
 | [2026-11-06 五上游候选审阅](upstream-review-2026-11-06.md) | 核心 v8.0.58、统计归属/字段与额度兼容、正文搜索、Cursor 连接及 MCP/WorkBuddy 增量 |
 | [Magpie 调研](magpie-integration-research.md)、[实施计划](magpie-implementation-plan.md) | 固定上游快照、选型、实施与原始验证依据 |

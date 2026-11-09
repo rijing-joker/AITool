@@ -81,9 +81,9 @@ function fileMeta(file, live) {
   };
 }
 
-async function writeLiveFile(file, content) {
+async function writeLiveFile(file, content, expectedContent) {
   await ensureDir(path.dirname(file.path));
-  await writeFileAtomic(file.path, content);
+  await writeFileAtomic(file.path, content, { followSymlinks: true, expectedContent, ...(file.private ? { mode: 0o600 } : {}) });
   if (file.private) await chmod600IfPossible(file.path);
 }
 
@@ -140,7 +140,7 @@ async function readCodexStash(rowAuths, liveAuth) {
 // ordering: any parse failure aborts before touching disk). `lives` carries
 // the current file contents; the editor save passes pre-patched contents so
 // its global-setting changes and the floor projection land in one write.
-function computeSwitchPlan(app, prev, target, lives, stash) {
+function computeSwitchPlan(app, prev, target, lives, stash, originalLives = lives) {
   const files = paths.targetFiles(app);
   const writes = []; // { file, content, parsedBackup? }
   let stashNext = null; // { version, logins, last } — new multi-slot stash state
@@ -216,6 +216,7 @@ function computeSwitchPlan(app, prev, target, lives, stash) {
     writes.push({ file: configFile, content: kimi.serializeDocument(next), skipBackupIfMissing: true });
   }
 
+  for (const write of writes) if (!Object.hasOwn(write, "before")) write.before = originalLives[write.file.id]?.content ?? null;
   return { writes, stashNext, catalogAction };
 }
 
@@ -254,7 +255,7 @@ async function persistSwitchPlan(app, plan) {
 
   const wrote = [];
   for (const write of plan.writes) {
-    await writeLiveFile(write.file, write.content);
+    await writeLiveFile(write.file, write.content, write.before);
     wrote.push(write.file.path);
   }
 
@@ -296,7 +297,8 @@ async function officialCodexRowAuths() {
 
 function withProjectionLock(app, action) {
   if (!store.isSupportedApp(app)) throw new Error(`Unsupported app: ${app}`);
-  return withFileLock(path.join(paths.providerSwitchRoot(), `${app}.projection`), action);
+  return withFileLock(path.join(paths.providerSwitchRoot(), `${app}.projection`), () => app === "codex"
+    ? withFileLock(paths.targetFiles("codex").find(file => file.id === "auth").path, action) : action());
 }
 async function recordProjection(app, provider, writes) {
   try { await diagnostics.record(app, provider, writes); return []; }
@@ -586,7 +588,7 @@ async function saveProviderUnlocked({ app, id, body }) {
       app === "codex"
         ? await readCodexStash(await officialCodexRowAuths(), lives.auth.exists ? JSON.parse(lives.auth.content) : {})
         : null;
-    const switchPlan = computeSwitchPlan(app, existing, target, patchedLives, stash);
+    const switchPlan = computeSwitchPlan(app, existing, target, patchedLives, stash, lives);
     ({ wrote, backups } = await persistTargetPlan(app, target, switchPlan, lives));
     applied = { wrote: wrote.slice(), backups };
   } else if (accepted.length > 0) {
@@ -705,11 +707,11 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       else json(res, { ok: false, error: "Not Found" }, 404);
       return true;
     }
-    if ([`${prefix}/client-options`, `${prefix}/claude/language`].includes(p) && ["GET", "POST"].includes(method)) {
+    if ([`${prefix}/client-options`, `${prefix}/claude/language`, `${prefix}/claude/cache-ttl`].includes(p) && ["GET", "POST"].includes(method)) {
       if (!requireMutation()) return true;
-      const options = require("./client-options"), language = p.endsWith("/language");
-      if (method === "GET") json(res, { ok: true, ...(language ? await options.readLanguage() : await options.readArgs()) });
-      else { const body = await readJsonBody(req); json(res, { ok: true, ...(language ? await options.setLanguage(body.language, body.revision) : await options.setArgs(body.app, body.args, body.revision)) }); }
+      const options = require("./client-options"), language = p.endsWith("/language"), cache = p.endsWith("/cache-ttl");
+      if (method === "GET") json(res, { ok: true, ...(cache ? await options.readCacheTtl() : language ? await options.readLanguage() : await options.readArgs()) });
+      else { const body = await readJsonBody(req); json(res, { ok: true, ...(cache ? await options.setCacheTtl(body.values, body.revision) : language ? await options.setLanguage(body.language, body.revision) : await options.setArgs(body.app, body.args, body.revision)) }); }
       return true;
     }
     if (p === `${prefix}/claude/launch` && method === "POST") {
@@ -1076,6 +1078,11 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       if (!requireMutation()) return true;
       const body = await readJsonBody(req);
       json(res, { ok: true, ...(body.action === "export" ? { document: await mcp.exportJson(body.includeSecrets === true) } : await mcp.importJson(body.document, body.revision)) }); return true;
+    }
+    if (p === `${prefix}/mcp/hub/keys` && ["GET", "POST"].includes(method)) {
+      if (!requireMutation()) return true;
+      const keys = require("./mcp-hub-keys");
+      json(res, { ok: true, ...(method === "GET" ? await keys.list() : await keys.mutate(await readJsonBody(req))) }); return true;
     }
     if (p === `${prefix}/mcp/hub` && method === "GET") {
       if (!requireMutation()) return true;

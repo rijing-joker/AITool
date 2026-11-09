@@ -1,5 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { withFileLock } = require("./fs");
+const crypto = require("node:crypto");
 
 // Public Codex OAuth client. Same id used by the official `codex` CLI. Aligned with
 // steipete/CodexBar's CodexTokenRefresher.swift — neither is sensitive (it's a public client).
@@ -111,10 +113,21 @@ async function refreshCodexTokens({ refreshToken, fetchImpl = fetch }) {
 // Atomic write so a process kill mid-write doesn't corrupt auth.json (which would force the
 // user to re-run `codex` login).
 async function persistRefreshedAuth(authPath, currentAuth, newTokens) {
+  return withFileLock(authPath, async () => {
+  const unchanged = async () => {
+    let latest;
+    try { latest = JSON.parse(await fs.promises.readFile(authPath, "utf8")); } catch {}
+    if (!currentAuth?.tokens?.refresh_token || latest?.tokens?.refresh_token !== currentAuth.tokens.refresh_token ||
+        latest?.tokens?.account_id !== currentAuth?.tokens?.account_id) {
+      throw Object.assign(new Error("Codex sign-in changed during refresh; the current sign-in was kept"), { code: "CODEX_AUTH_CHANGED" });
+    }
+    return latest;
+  };
+  const latest = await unchanged();
   const merged = {
-    ...currentAuth,
+    ...latest,
     tokens: {
-      ...(currentAuth.tokens || {}),
+      ...(latest.tokens || {}),
       access_token: newTokens.access_token,
       refresh_token: newTokens.refresh_token,
       id_token: newTokens.id_token || currentAuth?.tokens?.id_token || null,
@@ -122,10 +135,14 @@ async function persistRefreshedAuth(authPath, currentAuth, newTokens) {
     last_refresh: new Date().toISOString(),
   };
 
-  const tmp = `${authPath}.tmp.${process.pid}.${Date.now()}`;
-  await fs.promises.writeFile(tmp, JSON.stringify(merged, null, 2), { mode: 0o600 });
-  await fs.promises.rename(tmp, authPath);
+  const tmp = `${authPath}.tmp.${crypto.randomUUID()}`;
+  try {
+    await fs.promises.writeFile(tmp, JSON.stringify(merged, null, 2), { mode: 0o600 });
+    await unchanged();
+    await fs.promises.rename(tmp, authPath);
+  } finally { await fs.promises.rm(tmp, { force: true }); }
   return merged;
+  });
 }
 
 module.exports = {

@@ -15,6 +15,7 @@ export function getAggregateTokensPerSecond(outputTokens, durationMs) {
 // Returns "123.4 t/s" (exact) or "≈ 67.8 t/s" (estimated fallback), or null
 // when the model has no speedable requests.
 export function formatAggregateSpeed(stat) {
+  if (Object.prototype.hasOwnProperty.call(stat || {}, "speed_tps")) return stat.speed_tps == null ? null : `${Number(stat.speed_tps).toFixed(1)} t/s`;
   const exact = getAggregateTokensPerSecond(stat?.speed_output_tokens, stat?.speed_generation_ms);
   if (exact != null) return `${exact.toFixed(1)} t/s`;
   const estimated = getAggregateTokensPerSecond(stat?.est_speed_output_tokens, stat?.est_speed_duration_ms);

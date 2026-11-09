@@ -340,6 +340,7 @@ async function cmdServe(argv) {
     process.stdout.write("\nShutting down...\n");
     nativeBackgroundSync?.stop();
     Promise.allSettled([
+      handleApi.close(),
       require("../lib/proxy/manager").stop(),
       new Promise(resolve => server.close(resolve)),
     ]).then(() => process.exit(0));

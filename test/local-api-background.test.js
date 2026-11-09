@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
+const { Readable } = require("node:stream");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -505,4 +506,82 @@ test("native background payload reaches ingest with the runtime anon key", async
     await new Promise((resolve) => backend.close(resolve));
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }
+});
+
+test("accepted HTTP sync tasks deduplicate, require auth for status, and report completion, failure and cancellation", async t => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "aitool-1108-http-tasks-"));
+  const previousHome = process.env.HOME, previousProfile = process.env.USERPROFILE;
+  process.env.HOME = tmpHome; process.env.USERPROFILE = tmpHome;
+  const children = [], signals = [];
+  const { mod, restore } = loadLocalApiWithSpawn(() => {
+    const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+    child.kill = signal => { signals.push(signal); process.nextTick(() => child.emit("close", null)); };
+    children.push(child); return child;
+  });
+  const handler = mod.createLocalApiHandler({ queuePath: path.join(tmpHome, "queue.jsonl"), syncResponseWaitMs: 5 });
+  t.after(async () => {
+    await handler.close(); restore();
+    if (previousHome === undefined) delete process.env.HOME; else process.env.HOME = previousHome;
+    if (previousProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = previousProfile;
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  });
+  const token = await getLocalAuthToken(handler);
+  async function call(method, endpoint, body, authorized = true) {
+    const res = createResponse();
+    await handler(createRequest({ method, headers: authorized ? { "x-tokentracker-local-auth": token } : {}, body: body ? JSON.stringify(body) : undefined }), res, new URL("http://127.0.0.1" + endpoint));
+    return { status: res.statusCode, body: JSON.parse(res.body.toString()) };
+  }
+  const endpoint = "/functions/tokentracker-local-sync";
+  const first = await call("POST", endpoint, {});
+  assert.equal(first.status, 202); assert.equal(first.body.running, true);
+  const second = await call("POST", endpoint, {});
+  assert.equal(second.body.taskId, first.body.taskId); assert.equal(children.length, 1); assert.deepEqual(signals, []);
+  const statusPath = "/functions/tokentracker-local-sync-status?task=" + first.body.taskId;
+  assert.equal((await call("GET", statusPath, null, false)).status, 401);
+  assert.equal((await call("GET", statusPath)).body.phase, "running");
+  children[0].emit("close", 0); await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await call("GET", statusPath)).body.phase, "complete");
+  const failed = await call("POST", endpoint, {});
+  children[1].emit("close", 1); await new Promise(resolve => setImmediate(resolve));
+  const failure = await call("GET", "/functions/tokentracker-local-sync-status?task=" + failed.body.taskId);
+  assert.equal(failure.body.phase, "failed"); assert.equal(failure.body.ok, false);
+  const canceled = await call("POST", endpoint, {}), cancelPath = "/functions/tokentracker-local-sync-status?task=" + canceled.body.taskId;
+  assert.equal((await call("DELETE", cancelPath, null, false)).status, 401);
+  await call("DELETE", cancelPath); await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await call("GET", cancelPath)).body.phase, "canceled"); assert.deepEqual(signals, ["SIGTERM"]);
+});
+
+test("JSON-only account switching revokes cloud tasks while local scans keep running", async t => {
+  const { tmpHome, trackerDir } = createCloudSyncHome("aitool-json-login-revocation-");
+  t.mock.method(os, "homedir", () => tmpHome);
+  t.mock.method(global, "fetch", async () => new Response(JSON.stringify({
+    refreshToken: "fixture-account-b", accessToken: "fixture-access-b",
+  }), { status: 200, headers: { "content-type": "application/json" } }));
+  const signals = [];
+  const { mod, restore } = loadLocalApiWithSpawn(() => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+    child.kill = signal => { signals.push(signal); process.nextTick(() => child.emit("close", null)); };
+    return child;
+  });
+  const handler = mod.createLocalApiHandler({ queuePath: path.join(trackerDir, "queue.jsonl"), syncResponseWaitMs: 5 });
+  t.after(async () => { await handler.close(); restore(); fs.rmSync(tmpHome, { recursive: true, force: true }); });
+  const token = await getLocalAuthToken(handler);
+  async function call(method, endpoint, body) {
+    const req = Readable.from(body == null ? [] : [Buffer.from(JSON.stringify(body))]);
+    req.method = method; req.headers = { "x-tokentracker-local-auth": token };
+    const res = createResponse();
+    await handler(req, res, new URL("http://127.0.0.1" + endpoint));
+    return { status: res.statusCode, body: JSON.parse(res.body.toString()) };
+  }
+  const cloud = await call("POST", "/functions/tokentracker-local-sync", { deviceToken: "fixture-device-a", drain: true });
+  const local = await call("POST", "/functions/tokentracker-local-sync", { auto: true, background: true });
+  assert.equal(cloud.status, 202); assert.equal(local.status, 202);
+  const before = require("../src/lib/cloud-account").getCloudAccountSessionGeneration();
+  assert.equal((await call("POST", "/api/auth/sessions?client_type=mobile", {})).status, 200);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(require("../src/lib/cloud-account").getCloudAccountSessionGeneration() > before);
+  assert.deepEqual(signals.slice(), ["SIGTERM"]);
+  assert.equal((await call("GET", "/functions/tokentracker-local-sync-status?task=" + cloud.body.taskId)).body.phase, "canceled");
+  assert.equal((await call("GET", "/functions/tokentracker-local-sync-status?task=" + local.body.taskId)).body.phase, "running");
 });

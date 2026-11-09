@@ -4,6 +4,7 @@
 
 import { getLocalApiAuthHeaders } from "./local-api-auth";
 import { copy } from "./copy";
+import { getSpeedMode } from "./request-speed";
 
 export function configErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -122,6 +123,9 @@ export interface ProxyUsageOverview {
   rpm: number;
   tpm: number;
   average_latency_ms: number | null;
+  speed_mode?: "ttft" | "total";
+  speed_tps?: number | null;
+  speed_samples?: number;
   models: Array<{ model: string; requests: number; input_tokens: number; output_tokens: number; total_tokens: number }>;
   providers: Array<{ provider: string; requests: number; total_tokens: number; failures: number }>;
   timeline: Array<{ hour_start: string; requests: number; failures: number; total_tokens: number }>;
@@ -251,7 +255,7 @@ export const proxyApi = {
   openLogs: () => mutate<{ ok: true }>("/api/proxy/logs/open", "POST"),
 
   overview: (signal?: AbortSignal) => get<{ ok: true; overview: ProxyUsageOverview; bridge: ProxyBridgeStatus }>(
-    "/api/proxy/usage/overview", signal,
+    `/api/proxy/usage/overview?speed_mode=${getSpeedMode()}`, signal,
   ),
   records: (params: { page?: number; pageSize?: number; failed?: "true" | "false"; model?: string; provider?: string }) => {
     const query = new URLSearchParams();

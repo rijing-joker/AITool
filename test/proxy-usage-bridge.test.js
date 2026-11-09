@@ -392,8 +392,9 @@ test("overview model stats carry success rate, speed and cache tokens per model"
   assert.equal(a.total_tokens, 400 + 260 + 25);
   assert.equal(a.cache_read_tokens, 50);
   assert.equal(a.cache_creation_tokens, 20);
-  assert.equal(a.speed_output_tokens, 300);
-  assert.equal(a.speed_generation_ms, 2600);
+  assert.equal(a.speed_output_tokens, 320);
+  assert.equal(a.speed_generation_ms, 2700);
+  assert.equal(a.speed_tps, 320 * 1000 / 2700);
   assert.equal(a.est_speed_output_tokens, 250);
   assert.equal(a.est_speed_duration_ms, 2000);
   // A model whose every request failed still appears, at 0%.

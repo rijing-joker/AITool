@@ -11,7 +11,10 @@ async function handleScoped(req, res, url) {
   const state = await require("./mcp-hub-config").read();
   const supplied = req.headers.authorization?.replace(/^Bearer /i, "") || "";
   const token = Buffer.from(state.token || ""), incoming = Buffer.from(supplied);
-  if (!token.length || incoming.length !== token.length || !crypto.timingSafeEqual(token, incoming)) {
+  const admin = token.length && incoming.length === token.length && crypto.timingSafeEqual(token, incoming);
+  const keys = require("./mcp-hub-keys");
+  const caller = admin ? null : await keys.authenticate(supplied);
+  if (!admin && !caller) {
     res.setHeader("WWW-Authenticate", 'Bearer realm="AiTool MCP Hub"'); send(res, 401, { error: "MCP Hub authentication required" }); return true;
   }
   const origin = req.headers.origin;
@@ -34,7 +37,8 @@ async function handleScoped(req, res, url) {
     catch { throw Object.assign(new Error(), { rpcCode: -32700 }); }
     if (!message || Array.isArray(message) || message.jsonrpc !== "2.0" || typeof message.method !== "string" || (message.id !== undefined && typeof message.id !== "string" && typeof message.id !== "number")) throw Object.assign(new Error(), { rpcCode: -32600 });
     if (message.id === undefined) { res.writeHead(202); res.end(); return true; }
-    const result = await require("./mcp-hub").hub().request(match[1], message, controller.signal);
+    const invoke = signal => require("./mcp-hub").hub().request(match[1], message, signal, caller);
+    const result = caller ? await keys.using(caller, controller.signal, invoke) : await invoke(controller.signal);
     const reply = { jsonrpc: "2.0", id: message.id, result };
     if (Buffer.byteLength(JSON.stringify(reply)) > MAX_BYTES) throw new Error("MCP result exceeded the size limit");
     if (!res.destroyed) send(res, 200, reply);

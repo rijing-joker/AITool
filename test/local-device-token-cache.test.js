@@ -280,7 +280,7 @@ for (const lateRequest of ["issuer", "upload"]) {
     assert.equal(current.userId, "user-b");
     release();
     const result = await old;
-    assert.equal(result.status, lateRequest === "issuer" ? 409 : 401);
+    assert.equal(result.status, 409);
     assert.equal((await next).status, 200);
     assert.equal(JSON.parse(await fs.readFile(file, "utf8")).token, current.token);
     await x.restartProxy();

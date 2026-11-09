@@ -196,3 +196,34 @@ it("keeps an edited upstream until the user explicitly discards it", async () =>
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(providerGroupsApi.put).not.toHaveBeenCalled();
 });
+
+it("saves a model exclusion only on the selected native key and retains the state on a conflict", async () => {
+  fetchModels.mockResolvedValueOnce([{ name: "gpt-4o" }]);
+  let record = { name: "Native Claude", keys: [{ "api-key": "first" }, { "api-key": "second" }], models: [{ name: "gpt-4o" }] };
+  providerGroupsApi.get.mockImplementation(async section => { return section === "claude-api-key" ? [record] : []; });
+  providerGroupsApi.put.mockImplementation(async (_section, groups) => { record = groups[0]; return {}; });
+  render(<UpstreamsTab />);
+  fireEvent.click(await screen.findByRole("button", { name: /proxy\.upstream\.provider\.claude/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "proxy.upstream.health.action" }));
+  const enable = await screen.findByRole("checkbox", { name: "proxy.upstream.health.modelEnabled" });
+  fireEvent.click(enable);
+  await waitFor(() => expect(enable).not.toBeChecked());
+  expect(record.keys[0]["excluded-models"]).toEqual(["gpt-4o"]);
+  expect(record.keys[1]["excluded-models"]).toBeUndefined();
+  providerGroupsApi.put.mockRejectedValueOnce(new Error("Revision conflict"));
+  fireEvent.click(enable);
+  await screen.findByText("Revision conflict");
+  expect(enable).not.toBeChecked();
+});
+
+it("uses the model mapping editor for compatible groups without ineffective per-key switches", async () => {
+  const record = editDialogRecord();
+  providerGroupsApi.get.mockImplementation(async section => { return section === "openai-compatibility" ? [record] : []; });
+  render(<UpstreamsTab />);
+  fireEvent.click(await screen.findByRole("button", { name: /proxy\.upstream\.provider\.openaiCompat/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "proxy.upstream.health.action" }));
+  await screen.findByText("proxy.upstream.health.compatibleScope");
+  expect(within(screen.getByRole("dialog")).queryByRole("checkbox", { name: "proxy.upstream.health.modelEnabled" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "proxy.upstream.health.editMappings" }));
+  expect((await screen.findAllByLabelText(NAME_LABEL)).length).toBeGreaterThan(0);
+});

@@ -125,10 +125,11 @@ function getModelPricing(model, opts = {}) {
     curated: curatedOverrides,
     litellm: state.litellmPerMillionMap,
     source: lookupSource,
+    atMs: typeof opts === "object" && Number.isFinite(Date.parse(opts.at || "")) ? Date.parse(opts.at) : Date.now(),
   });
   if (result.hit) return result.value;
 
-  state.negativeCache.add(cacheKey);
+  if (result.source !== "expired") state.negativeCache.add(cacheKey);
   return ZERO_PRICING;
 }
 
@@ -146,10 +147,11 @@ function getModelPricingInfo(model, opts = {}) {
     pricingInfoCache.revision = state.revision;
     pricingInfoCache.entries.clear();
   }
-  const cacheKey = `${sourceKey || ""}\0${model || ""}`;
+  const cacheKey = `${sourceKey || ""}\0${model || ""}\0${typeof opts === "object" ? opts.at || new Date().toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)}`;
   let info = pricingInfoCache.entries.get(cacheKey);
   if (!info) {
     info = computeModelPricingInfo(model, opts, sourceKey);
+    while (pricingInfoCache.entries.size >= 4096) pricingInfoCache.entries.delete(pricingInfoCache.entries.keys().next().value);
     pricingInfoCache.entries.set(cacheKey, info);
   }
   return { ...info };
@@ -163,6 +165,7 @@ function computeModelPricingInfo(model, opts, sourceKey) {
     curated: curatedOverrides,
     litellm: state.litellmPerMillionMap,
     source: sourceKey,
+    atMs: typeof opts === "object" && Number.isFinite(Date.parse(opts.at || "")) ? Date.parse(opts.at) : Date.now(),
   });
   const rates = getModelPricing(model, opts);
   return {
@@ -208,7 +211,7 @@ function isDeepSeekOffPeak(row) {
 }
 
 function getRowPricing(row) {
-  const pricing = getModelPricing(row?.model, { source: row?.source });
+  const pricing = getModelPricing(row?.model, { source: row?.source, at: row?.hour_start });
   // AStudio uses iFlytek MaaS fixed prices and does not inherit DeepSeek public API
   // time-based discounts.
   if (String(row?.source || "").toLowerCase() === "acode") return pricing;

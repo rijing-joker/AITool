@@ -124,8 +124,8 @@ export const PROVIDER_LIMIT_SPECS = {
     windows(data) {
       if (data.quota_windows?.length) return data.quota_windows.map((row) => ({
         key: row.key, window: row.window,
-        label: row.group ? `${row.group} · ${copy(row.kind === "weekly" ? "limits.window.weekly" : "limits.window.five_hour")}` : undefined,
-        labelKey: row.family === "gemini"
+        label: row.family === "argon" ? copy("limits.label.antigravity_argon_weekly") : row.group ? `${row.group} · ${copy(row.kind === "weekly" ? "limits.window.weekly" : "limits.window.five_hour")}` : undefined,
+        labelKey: row.family === "argon" ? "limits.label.antigravity_argon_weekly" : row.family === "gemini"
           ? row.kind === "weekly" ? "limits.label.antigravity_gemini_weekly" : "limits.label.antigravity_gemini_5h"
           : row.kind === "weekly" ? "limits.label.antigravity_claude_weekly" : "limits.label.antigravity_claude_5h",
       }));

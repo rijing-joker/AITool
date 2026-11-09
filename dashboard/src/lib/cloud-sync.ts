@@ -182,7 +182,7 @@ async function postLocalUsageSync(options: {
     const msg = typeof data.error === "string" ? data.error : `HTTP ${res.status}`;
     throw Object.assign(new Error(msg), { status: res.status, code: data.code ?? null });
   }
-  return data as { ok?: boolean; code?: number; stdout?: string; stderr?: string };
+  return (await import("./local-sync-task")).waitForLocalSyncTask(data as { ok?: boolean; code?: number; stdout?: string; stderr?: string }, { headers: authHeaders, isCurrent: options.isCurrent });
 }
 
 async function resolveCloudDeviceSession(getAccessToken: () => Promise<string | null>, ownerId: string): Promise<CloudDeviceSession | null> {

@@ -50,6 +50,7 @@ function validate(id, text, before) {
       if (rule.config.properties?.maxOutputTokens !== undefined &&
         rule.config.properties.maxOutputTokens !== previous?.config?.properties?.maxOutputTokens) throw Object.assign(new Error("Output budgets belong in config.optionSpecs.maxOutputTokens.max"), { code: "NATIVE_OUTPUT_BUDGET" });
       const max = rule.config.optionSpecs?.maxOutputTokens?.max;
+      if (field === "manualProviderModelRules" && max == null) throw Object.assign(new Error("Manual ZCode models require config.optionSpecs.maxOutputTokens.max; enter the model's output limit before saving"), { code: "NATIVE_OUTPUT_BUDGET_REQUIRED" });
       if (max != null && (!Number.isSafeInteger(max) || max <= 0)) throw Object.assign(new Error("Invalid native output budget"), { code: "NATIVE_OUTPUT_BUDGET" });
       const levels = rule.config.optionSpecs?.reasoningLevel?.values;
       if (levels != null && (!Array.isArray(levels) || levels.some(value => typeof value !== "string" || value.length > 64))) throw new Error("Invalid native reasoning levels");

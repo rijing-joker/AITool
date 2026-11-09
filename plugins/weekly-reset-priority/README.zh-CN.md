@@ -4,7 +4,7 @@
 
 ## 兼容与支持范围
 
-- 固定 SDK `github.com/router-for-me/CLIProxyAPI/v8 v8.0.58`，核心版本 **8.0.58**，C ABI 1；使用正式 `scheduler.pick` 契约。其他核心版本需重新验证，不能仅凭 ABI 编号认定兼容。
+- 固定 SDK `github.com/router-for-me/CLIProxyAPI/v8 v8.0.60`，核心版本 **8.0.60**，C ABI 1；使用正式 `scheduler.pick` 契约。其他核心版本需重新验证，不能仅凭 ABI 编号认定兼容。
 - **仅支持有实体凭据文件的 Codex OAuth 账号**：通过宿主 `host.auth.list` 匹配本次候选 ID，再通过 `host.auth.get` 取得宿主提供的凭据，调用宿主 HTTP 回调访问固定的 `https://chatgpt.com/backend-api/wham/usage`。不扫描目录、不直接读取凭据文件、不调用管理接口、不使用任意外部配额服务。
 - Codex API key、运行时虚拟凭据以及 Claude、Antigravity、其他供应商暂不支持。其他供应商出现在同一最高优先级候选集合时，整个选择回退，不偏袒已支持供应商。
 - 仅识别普通 `rate_limit` 中明确标注 `limit_window_seconds: 604800` 的窗口及其 `used_percent`、`reset_at`；不把令牌有效期、每日、5 小时、代码审查专用额度当成通用周额度。`reset_at` 支持 Unix 秒、毫秒（数字或数字字符串）、RFC3339 时间。
@@ -66,7 +66,7 @@ plugins:
 
 ## 数据链路与测试
 
-SDK/核心 v8.0.58 的实际链路：
+SDK/核心 v8.0.60 的实际链路：
 
 - `sdk/pluginapi/types.go`：SchedulerPickRequest、ConfigField、HostAuthGetResponse、HTTPResponse。
 - `sdk/cliproxy/auth/conductor_selection.go`：`schedulerAuthCandidates` 仅传递安全属性，**未提供周配额或原始凭据元数据**。

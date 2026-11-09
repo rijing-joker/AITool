@@ -5,6 +5,7 @@ import { mcpApi } from "../lib/provider-switch-api";
 import { Button, Card, ConfirmModal } from "../ui/components";
 import { ProviderPanelEditor, useProviderPanelEditor } from "./provider-panel-editor";
 import { McpJsonExchange } from "./mcp-json-exchange";
+import { McpHubKeyControls } from "./mcp-hub-key-controls";
 import { showToast } from "../ui/components/Toast";
 
 // MCP server management (cc-switch's unified mcp_servers panel): one list of
@@ -112,8 +113,9 @@ export function ProviderMcpPanel({ onEditorStateChange }) {
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [jsonEditor, setJsonEditor] = useState({ dirty: false, busy: false });
+  const [keyEditor, setKeyEditor] = useState({ dirty: false, busy: false });
   const [serverEditor, setServerEditor] = useState({ open: false, dirty: false, busy: false });
-  useEffect(() => { onEditorStateChange?.({ open: serverEditor.open, dirty: jsonEditor.dirty || serverEditor.dirty, busy: busy || serverEditor.busy }); return () => onEditorStateChange?.({ open: false, dirty: false, busy: false }); }, [onEditorStateChange, jsonEditor.dirty, serverEditor, busy]);
+  useEffect(() => { onEditorStateChange?.({ open: serverEditor.open, dirty: jsonEditor.dirty || serverEditor.dirty || keyEditor.dirty, busy: busy || serverEditor.busy || keyEditor.busy }); return () => onEditorStateChange?.({ open: false, dirty: false, busy: false }); }, [onEditorStateChange, jsonEditor.dirty, serverEditor, busy, keyEditor]);
 
   const load = useCallback(async () => {
     try {
@@ -257,6 +259,7 @@ export function ProviderMcpPanel({ onEditorStateChange }) {
             {hub?.recoveryRequired ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(async () => { const result = await mcpApi.setHub(false); setHub(result.hub); if (result.hub.failures.length) throw new Error(result.hub.failures.join("\n")); await load(); })}>{copy("pswitch.mcp.hub.recover")}</Button> : null}
           </div>
           <p className="text-xs text-oai-gray-500">{copy("pswitch.mcp.hub.hint")}</p>
+          <McpHubKeyControls servers={servers || []} apps={MCP_APPS} disabled={busy || serverEditor.open || jsonEditor.dirty} onStateChange={setKeyEditor} />
           {hub?.address ? <p className="break-all text-xs">{hub.address}</p> : null}
           {connection ? <div className="space-y-2"><p className="text-xs text-oai-gray-500">{copy("pswitch.mcp.hub.secret")}</p><textarea readOnly rows={8} aria-label={copy("pswitch.mcp.hub.connect")} className="w-full rounded-lg border border-oai-gray-300 bg-transparent p-3 text-sm dark:border-oai-gray-700" value={JSON.stringify(connection, null, 2)} /><Button size="sm" variant="secondary" onClick={() => setConnection(null)}>{copy("shared.dialog.close")}</Button></div> : null}
         </div>

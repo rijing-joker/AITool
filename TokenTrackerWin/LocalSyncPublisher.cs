@@ -48,9 +48,27 @@ internal sealed class LocalSyncPublisher
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
         response.EnsureSuccessStatusCode();
-        // The local API writes its response after the sync child exits. Consume
-        // it so PublishAsync does not complete before that child is finished.
-        await response.Content.ReadAsStringAsync(cancellationToken);
+        var payload = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (response.StatusCode != System.Net.HttpStatusCode.Accepted) return;
+        using var initial = JsonDocument.Parse(payload);
+        if (initial.RootElement.TryGetProperty("running", out var running) && running.ValueKind == JsonValueKind.True &&
+            initial.RootElement.TryGetProperty("taskId", out var taskId) && taskId.ValueKind == JsonValueKind.String)
+        {
+            var id = taskId.GetString()!;
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                using var poll = new HttpRequestMessage(HttpMethod.Get,
+                    _baseUrl + "/functions/tokentracker-local-sync-status?task=" + Uri.EscapeDataString(id));
+                poll.Headers.TryAddWithoutValidation(LocalAuthHeader, localAuthToken);
+                using var result = await _httpClient.SendAsync(poll, cancellationToken);
+                result.EnsureSuccessStatusCode();
+                using var state = JsonDocument.Parse(await result.Content.ReadAsStringAsync(cancellationToken));
+                if (state.RootElement.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False)
+                    throw new HttpRequestException("Local sync did not complete.");
+                if (!state.RootElement.TryGetProperty("running", out var active) || active.ValueKind != JsonValueKind.True) break;
+            }
+        }
     }
 
     private static string ReadLocalAuthToken(string payload)

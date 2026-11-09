@@ -36,7 +36,7 @@ for (const slug of [
 ]) {
   test(`${slug}: hy4-preview is priced in the cloud`, () => {
     const source = fs.readFileSync(path.join(__dirname, "../dashboard/edge-patches", `${slug}.ts`), "utf8");
-    const block = source.match(/const MODEL_PRICING[\s\S]*?\nfunction getModelPricing\(model: string(?:, source = "")?\) \{[\s\S]*?\n\}/);
+    const block = source.match(/const MODEL_PRICING[\s\S]*?\nfunction getModelPricing\(model: string(?:, source = "")?(?:, atMs = Date\.now\(\))?\) \{[\s\S]*?\n\}/);
     assert.ok(block, `${slug}: pricing block is present`);
     const script = transformSync(block[0], { loader: "ts", format: "cjs" }).code;
     const context = vm.createContext({});

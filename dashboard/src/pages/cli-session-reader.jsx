@@ -10,155 +10,52 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  ChevronLeft,
   ChevronRight,
   Copy,
   Download,
   List,
-  MoreHorizontal,
+  Play,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { mergeProcessSteps, toolCategory, toolPath } from "./cli-session-tools";
 import { ProviderIcon } from "../ui/dashboard/components/ProviderIcon";
 import { copy } from "../lib/copy";
-import { exportSessionMarkdown } from "../lib/session-export";
+import { conversationMarkdown } from "../lib/session-export";
+import { SessionMenu } from "./cli-session-controls";
+import { PathChip } from "./cli-session-media";
 import {
   formatTime,
   MessageContent,
   ProcessStep,
-  roleKey,
-  textHits,
   UsageChips,
 } from "./cli-session-content";
+import { toolCategory, toolPath } from "./cli-session-tools";
+import { sessionReaderStyle } from "./cli-session-styles";
 import {
   buildSessionTurns,
+  findSessionMatches,
   isChangeStep,
   isFailedStep,
   readPreference,
   SESSION_PREFS,
   sessionAppLabel,
-  sessionIconButton,
+  sessionReaderRows,
   stepText,
   turnPreview,
-  turnText,
   writePreference,
 } from "./cli-sessions-model";
 
-function SessionTurn({ turn, index, filter, expandAll, query, onCopy, session }) {
-  const [override, setOverride] = useState(null);
-  useEffect(() => setOverride(null), [expandAll]);
-  const steps =
-    filter === "changes" ? turn.steps.filter(isChangeStep) : turn.steps;
-  const forced = steps.some((step) => {
-    return textHits(stepText(step), query);
-  });
-  const open = forced || (override ?? (expandAll || !turn.final));
-  const commands = steps.filter(
-    (step) => toolCategory(step.call) === "command",
-  ).length;
-  const duration = steps.reduce(
-    (total, step) => total + (step.durationMs || 0),
-    0,
-  );
-  const files = new Set(
-    steps
-      .filter(isChangeStep)
-      .flatMap(
-        (step) =>
-          step.call?.patch?.files?.map((file) => {
-            return file.path;
-          }) || [toolPath(step.call)],
-      )
-      .filter(Boolean),
-  ).size;
-  const failures = steps.filter(isFailedStep).length;
-  return (
-    <section
-      data-turn-key={turn.key}
-      aria-label={copy("clisessions.turn", { count: index + 1 })}
-      className="mx-auto w-full max-w-4xl space-y-3 border-b border-oai-gray-100 px-4 py-5 dark:border-oai-gray-800/70 sm:px-8"
-    >
-      {turn.question ? (
-        <div data-turn-part="question">
-          <MessageContent
-            message={turn.question}
-            query={query}
-            onCopy={onCopy}
-          />
-        </div>
-      ) : null}
-      {filter === "changes" ? (
-        <div className="space-y-1">
-          {steps.map((step) => (
-            <ProcessStep
-              key={step.key}
-              step={step}
-              query={query}
-              onCopy={onCopy}
-              projectDir={session.projectDir}
-            />
-          ))}
-        </div>
-      ) : null}
-      {filter === "all" && steps.length !== 0 ? (
-        <div>
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => setOverride(!open)}
-            className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-oai-gray-600 hover:text-oai-brand-600 dark:text-oai-gray-400 dark:hover:text-oai-brand-400"
-          >
-            <ChevronRight size={14} className={open ? "rotate-90" : ""} />
-            {copy("clisessions.process", { count: steps.length })}
-            {commands ? (
-              <span>
-                {copy("clisessions.process_commands", { count: commands })}
-              </span>
-            ) : null}
-            {files ? (
-              <span>{copy("clisessions.process_files", { count: files })}</span>
-            ) : null}
-            {0 < duration ? (
-              <span className="tabular-nums">
-                {(duration / 1000).toFixed(1)}s
-              </span>
-            ) : null}
-            {failures !== 0 ? (
-              <span className="text-red-700 dark:text-red-400">
-                {copy("clisessions.process_failed", { count: failures })}
-              </span>
-            ) : null}
-          </button>
-          {open || failures ? (
-            <div className="space-y-1 border-l border-oai-gray-200 pl-2 dark:border-oai-gray-700">
-              {mergeProcessSteps(open ? steps : steps.filter(isFailedStep)).map((step) => (
-                <ProcessStep
-                  key={step.key}
-                  step={step}
-                  query={query}
-                  onCopy={onCopy}
-                  projectDir={session.projectDir}
-                />
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {!turn.final && filter !== "changes" ? (
-        <p className="text-xs text-oai-gray-600 dark:text-oai-gray-400">
-          {copy("clisessions.no_final")}
-        </p>
-      ) : null}
-      {turn.final && filter !== "changes" ? (
-        <div data-turn-part="answer">
-          <MessageContent message={turn.final} query={query} onCopy={onCopy} appId={session.appId} />
-        </div>
-      ) : null}
-    </section>
-  );
-}
+const snippet = (text) =>
+  String(text || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#>*`~|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
 
 export function SessionReader({
   session,
@@ -171,56 +68,115 @@ export function SessionReader({
   onLoadFull,
   preview = false,
   initialSearch = "",
+  initialMessageIndex,
+  hasPrev,
+  hasNext,
+  onPrev,
+  onNext,
+  onLaunch,
+  onDelete,
+  onSettings,
+  terminalAvailable = false,
+  streaming = false,
+  progress,
 }) {
-  const titleRef = useRef(null);
-  const searchRef = useRef(null);
-  const scrollRef = useRef(null);
-  const [search, setSearch] = useState(initialSearch);
-  const query = useDeferredValue(search.trim().toLowerCase());
-  const [filter, setFilter] = useState("all");
-  const [expandAll, setExpandAll] = useState(
-    () => readPreference(SESSION_PREFS.processes, false) === true,
-  );
+  const titleRef = useRef(null),
+    searchRef = useRef(null),
+    searchButton = useRef(null),
+    scrollRef = useRef(null),
+    outlineRef = useRef(null),
+    jumpFrame = useRef(null),
+    jumping = useRef(false),
+    pendingMessage = useRef(initialMessageIndex);
+  const [search, setSearch] = useState(initialSearch),
+    [findOpen, setFindOpen] = useState(Boolean(initialSearch));
+  const query = useDeferredValue(findOpen ? search.trim().toLowerCase() : "");
+  const [filter, setFilter] = useState("all"),
+    [expandAll, setExpandAll] = useState(
+      () => readPreference(SESSION_PREFS.processes, false) === true,
+    );
   const [outline, setOutline] = useState(
-    () => readPreference(SESSION_PREFS.outline, false) === true,
-  );
-  const [activeTurn, setActiveTurn] = useState(null);
-  const jumpFrame = useRef(null);
-  const jumping = useRef(false);
-  const [hitIndex, setHitIndex] = useState(0);
-  const [fullBusy, setFullBusy] = useState(false);
-  const [fullError, setFullError] = useState(false);
-  const completeQuery = preview ? "" : query;
+      () =>
+        window.innerWidth >= 1024 &&
+        readPreference(SESSION_PREFS.outline, true) === true,
+    ),
+    [showInjected, setShowInjected] = useState(false),
+    [includeThinking, setIncludeThinking] = useState(false);
+  const [overrides, setOverrides] = useState(new Map()),
+    [activeTurn, setActiveTurn] = useState(null),
+    [hitIndex, setHitIndex] = useState(0),
+    [atBottom, setAtBottom] = useState(false);
+  const [fullBusy, setFullBusy] = useState(false),
+    [fullError, setFullError] = useState(false);
+  const fullPending = useRef(null);
+  const style = sessionReaderStyle(session.appId);
   const turns = useMemo(() => buildSessionTurns(messages ?? []), [messages]);
-  const effectiveFilter = query ? "all" : filter;
-  const visibleTurns = useMemo(
-    () =>
-      turns
-        .map((turn, index) => ({ turn, index }))
-        .filter(
-          ({ turn }) =>
-            effectiveFilter !== "changes" || turn.steps.some(isChangeStep),
-        ),
-    [turns, effectiveFilter],
-  );
+  const completeQuery = preview ? "" : query;
   const hits = useMemo(
-    () =>
-      completeQuery ? turns.filter((turn) => textHits(turnText(turn), completeQuery)) : [],
+    () => findSessionMatches(turns, completeQuery),
     [turns, completeQuery],
   );
-  const virtual = visibleTurns.length > 60;
+  const effectiveFilter = query ? "all" : filter;
+  const rows = useMemo(
+    () =>
+      sessionReaderRows(turns, {
+        filter: effectiveFilter,
+        expandAll,
+        overrides,
+        query: completeQuery,
+        appId: session.appId,
+        showInjected,
+      }),
+    [
+      turns,
+      effectiveFilter,
+      expandAll,
+      overrides,
+      completeQuery,
+      session.appId,
+      showInjected,
+    ],
+  );
+  const visibleTurns = useMemo(
+    () =>
+      turns.filter(
+        (turn) =>
+          effectiveFilter !== "changes" || turn.steps.some(isChangeStep),
+      ),
+    [turns, effectiveFilter],
+  );
+  const virtual = rows.length > 60;
   const virtualizer = useVirtualizer({
-    count: virtual ? visibleTurns.length : 0,
+    count: virtual ? rows.length : 0,
     getScrollElement: () => scrollRef.current,
-    getItemKey: (index) => visibleTurns[index].turn.key,
-    estimateSize: () => 320,
-    overscan: 3,
+    getItemKey: (index) => rows[index].key,
+    estimateSize: (index) =>
+      ({
+        question: 110,
+        answer: 180,
+        step: 40,
+        timeline: 36,
+        event: 32,
+        divider: 40,
+        unfinished: 28,
+      })[rows[index]?.kind] || 40,
+    overscan: 8,
   });
   const jumpTo = useCallback(
-    (key, part = "question", find = false) => {
-      const index = visibleTurns.findIndex(({ turn }) => {
-        return turn.key === key;
+    (key, part = "question", hit = null) => {
+      let index = rows.findIndex((row) => {
+        return (
+          row.turn.key === key &&
+          (hit?.stepKey
+            ? row.step?.key === hit.stepKey ||
+              row.step?.children?.some((child) => child.key === hit.stepKey)
+            : row.kind === (part === "answer" ? "answer" : "question"))
+        );
       });
+      if (index < 0)
+        index = rows.findIndex((row) => {
+          return row.turn.key === key;
+        });
       if (index < 0) return;
       cancelAnimationFrame(jumpFrame.current);
       jumping.current = true;
@@ -229,510 +185,874 @@ export function SessionReader({
       let attempts = 0;
       const locate = () => {
         const root = scrollRef.current;
-        const section = root?.querySelector(`[data-turn-key="${key}"]`);
-        // A truncated summary can contain a clipped mark. Prefer the full
-        // message/argument/output block so a reported match becomes readable.
-        const marks = find ? [...(section?.querySelectorAll("[data-session-hit]") || [])] : [];
-        const mark = marks.find(hit => !hit.closest("summary")) || marks[0];
-        const target =
-          mark ||
-          section?.querySelector(`[data-turn-part="${part}"]`) ||
-          section;
-        if (target && (!find || mark || attempts >= 15)) {
-          // Nested output/code panes scroll first, then the reader. Keep the
-          // surrounding page fixed and preserve horizontal code scroll.
+        const row = root?.querySelector(
+          `[data-reader-row="${rows[index].key}"]`,
+        );
+        const scope = hit?.stepKey
+          ? row?.querySelector(`[data-step-key="${hit.stepKey}"]`) || row
+          : row;
+        const all = hit
+          ? [...(scope?.querySelectorAll("[data-session-hit]") || [])]
+          : [];
+        const marks = all.filter((mark) => !mark.closest("summary"));
+        const mark =
+          marks[
+            Math.min(hit?.occurrence || 0, Math.max(0, marks.length - 1))
+          ] || all[0];
+        const target = mark || row;
+        if (target && (!hit || mark || attempts >= 15)) {
+          root
+            .querySelectorAll("[data-active-hit]")
+            .forEach((node) => node.removeAttribute("data-active-hit"));
+          if (mark) mark.dataset.activeHit = "true";
           let parent = target.parentElement;
           while (parent && parent !== root) {
-            const style = getComputedStyle(parent);
             if (
-              /(auto|scroll)/.test(style.overflowY) &&
+              /(auto|scroll)/.test(getComputedStyle(parent).overflowY) &&
               parent.scrollHeight > parent.clientHeight
-            ) {
+            )
               parent.scrollTop +=
                 target.getBoundingClientRect().top -
                 parent.getBoundingClientRect().top -
                 parent.clientHeight / 3;
-            }
             parent = parent.parentElement;
           }
-          if (root)
-            root.scrollTop +=
-              target.getBoundingClientRect().top -
-              root.getBoundingClientRect().top -
-              (find ? 72 : 16);
+          root.scrollTop +=
+            target.getBoundingClientRect().top -
+            root.getBoundingClientRect().top -
+            (hit ? 64 : 16);
         }
-        // Disclosure mounting and virtual measurements settle over several
-        // frames. Retry while the target appears, then correct the final offset.
         if (++attempts < 18) jumpFrame.current = requestAnimationFrame(locate);
         else jumping.current = false;
       };
       jumpFrame.current = requestAnimationFrame(locate);
     },
-    [visibleTurns, virtual, virtualizer],
+    [rows, virtual, virtualizer],
   );
   useEffect(() => () => cancelAnimationFrame(jumpFrame.current), []);
-  useEffect(() => {
-    const root = scrollRef.current;
-    if (!root) return;
-    let frame;
-    setActiveTurn((current) => current ?? visibleTurns[0]?.turn.key ?? null);
-    const cancelJump = () => {
-      cancelAnimationFrame(jumpFrame.current);
-      jumping.current = false;
-    };
-    root.addEventListener("wheel", cancelJump, { passive: true });
-    root.addEventListener("touchstart", cancelJump, { passive: true });
-    const update = () => {
-      if (jumping.current) return;
-      const top = root.getBoundingClientRect().top + 80;
-      const sections = [...root.querySelectorAll("[data-turn-key]")];
-      const current = sections.find(
-        (section) => section.getBoundingClientRect().bottom > top,
-      );
-      if (current) setActiveTurn(current.dataset.turnKey);
-    };
-    const onScroll = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(update);
-    };
-    root.addEventListener("scroll", onScroll, { passive: true });
-    update();
-    return () => {
-      root.removeEventListener("scroll", onScroll);
-      root.removeEventListener("wheel", cancelJump);
-      root.removeEventListener("touchstart", cancelJump);
-      cancelAnimationFrame(frame);
-    };
-  }, [visibleTurns, messages]);
-  const stepHit = (direction) => {
-    if (!hits.length) return;
-    const next = (hitIndex + direction + hits.length) % hits.length;
-    setHitIndex(next);
-    jumpTo(hits[next].key, "question", true);
-  };
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
-    setHitIndex(0);
-    if (hits.length) jumpTo(hits[0].key, "question", true);
-  }, [hits, jumpTo]);
-  useEffect(() => {
-    const handleKey = (event) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
-        event.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
-      }
-      if (event.key === "Escape") {
-        if (search) {
-          setSearch("");
-          searchRef.current?.focus();
-        } else onBack();
-      }
+    const root = scrollRef.current;
+    if (!root) return;
+    const cancel = () => {
+      jumping.current = false;
+      cancelAnimationFrame(jumpFrame.current);
     };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [search, onBack]);
-  const requestFull = async () => {
+    root.addEventListener("wheel", cancel, { passive: true });
+    root.addEventListener("touchstart", cancel, { passive: true });
+    return () => {
+      root.removeEventListener("wheel", cancel);
+      root.removeEventListener("touchstart", cancel);
+    };
+  }, []);
+  useEffect(() => {
+    const pane = outlineRef.current,
+      current = pane?.querySelector(`[data-outline-turn="${activeTurn}"]`);
+    if (!pane || !current) return;
+    const top = current.offsetTop - pane.offsetTop,
+      bottom = top + current.offsetHeight;
+    if (top < pane.scrollTop) pane.scrollTop = top;
+    else if (bottom > pane.scrollTop + pane.clientHeight)
+      pane.scrollTop = bottom - pane.clientHeight;
+  }, [activeTurn, outline]);
+  const requestFull = useCallback(async () => {
+    if (streaming) return null;
+    if (fullPending.current) return fullPending.current;
     setFullBusy(true);
     setFullError(false);
-    try {
-      return onLoadFull ? await onLoadFull() : messages;
-    } catch {
-      setFullError(true);
-      return null;
-    } finally {
-      setFullBusy(false);
+    const task = (async () => {
+      try {
+        return onLoadFull ? await onLoadFull() : messages;
+      } catch {
+        setFullError(true);
+        return null;
+      } finally {
+        setFullBusy(false);
+        fullPending.current = null;
+      }
+    })();
+    fullPending.current = task;
+    return task;
+  }, [streaming, onLoadFull, messages]);
+  useEffect(() => {
+    if (query && preview && !streaming && !fullBusy && !fullError)
+      void requestFull();
+  }, [query, preview, streaming, fullBusy, fullError, requestFull]);
+  useEffect(() => {
+    setHitIndex(0);
+    if (hits.length) {
+      const initial = pendingMessage.current;
+      const index =
+        initial == null
+          ? 0
+          : Math.max(
+              0,
+              hits.findIndex((hit) => hit.messageIndex === initial),
+            );
+      pendingMessage.current = undefined;
+      setHitIndex(index);
+      jumpTo(hits[index].turnKey, hits[index].part, hits[index]);
     }
+  }, [hits, jumpTo]);
+  const stepHit = (direction) => {
+    if (!hits.length) return;
+    const index = (hitIndex + direction + hits.length) % hits.length;
+    setHitIndex(index);
+    jumpTo(hits[index].turnKey, hits[index].part, hits[index]);
+  };
+  const openFind = () => {
+    setFindOpen(true);
+    if (searchRef.current) searchRef.current.focus();
+    else requestAnimationFrame(() => searchRef.current?.focus());
+  };
+  const closeFind = () => {
+    setFindOpen(false);
+    setSearch("");
+    searchButton.current?.focus();
   };
   useEffect(() => {
-    if (query && preview && !fullBusy && !fullError) void requestFull();
+    const handler = (event) => {
+      if (event.defaultPrevented || document.querySelector('[role="dialog"]'))
+        return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        openFind();
+        return;
+      }
+      if (event.key === "Escape") {
+        if (findOpen) closeFind();
+        else if (outline && window.innerWidth < 1024) setOutline(false);
+        else onBack();
+        return;
+      }
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.target?.closest(
+          "input,textarea,[contenteditable=true],[role=menu]",
+        )
+      )
+        return;
+      if (["j", "k"].includes(event.key)) {
+        const current = Math.max(
+          0,
+          visibleTurns.findIndex((turn) => turn.key === activeTurn),
+        );
+        const next = visibleTurns[current + (event.key === "j" ? 1 : -1)];
+        if (next) {
+          event.preventDefault();
+          jumpTo(next.key);
+        }
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
   });
-  const exportMarkdown = async () => {
-    const fullMessages = await requestFull();
-    if (!fullMessages) return;
-    const blob = new Blob(
-      [exportSessionMarkdown(session, fullMessages, formatTime, roleKey)],
-      { type: "text/markdown;charset=utf-8" },
+  const markdown = async (turnKey) => {
+    const full = await requestFull();
+    if (!full) return null;
+    const all = buildSessionTurns(full);
+    return conversationMarkdown(
+      session,
+      turnKey ? all.filter((turn) => turn.key === turnKey) : all,
+      { includeThinking, formatTime },
     );
-    const url = URL.createObjectURL(blob);
+  };
+  const exportMarkdown = async () => {
+    const text = await markdown();
+    if (text == null) return;
+    const url = URL.createObjectURL(
+      new Blob([text], { type: "text/markdown;charset=utf-8" }),
+    );
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `${(session.title || session.sessionId || "session").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 80)}.md`;
+    anchor.download = `${(session.title || session.sessionId).replace(/[\\/:*?"<>|]+/g, "-").slice(0, 80)}.md`;
     anchor.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const renderTurn = ({ turn, index }) => {
+  const toggleOutline = () => {
+    setOutline(!outline);
+    writePreference(SESSION_PREFS.outline, !outline);
+  };
+  const timeline = (row) => {
+    const steps = row.turn.steps;
+    const workCount =
+      steps.filter((step) => ["tool", "result"].includes(step.kind)).length ||
+      steps.length;
+    const commands = steps.filter(
+      (step) => toolCategory(step.call) === "command",
+    ).length;
+    const files = new Set(
+      steps
+        .filter(isChangeStep)
+        .flatMap(
+          (step) =>
+            step.call?.patch?.files?.map((file) => file.path) || [
+              toolPath(step.call),
+            ],
+        )
+        .filter(Boolean),
+    ).size;
+    const failures = steps.filter(isFailedStep).length,
+      duration = steps.reduce((total, step) => {
+        return total + (step.durationMs || 0);
+      }, 0);
     return (
-      <SessionTurn
-        key={turn.key}
-        turn={turn}
-        index={index}
-        filter={effectiveFilter}
-        expandAll={expandAll}
-        query={query}
-        onCopy={onCopy}
-        session={session}
-      />
+      <div className="cs-timeline">
+        <button
+          type="button"
+          aria-expanded={row.open}
+          onClick={() =>
+            setOverrides((current) =>
+              new Map(current).set(row.turn.key, !row.open),
+            )
+          }
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <ChevronRight
+              size={14}
+              className={row.open ? "rotate-90 shrink-0" : "shrink-0"}
+            />
+            <span className="truncate">
+              {copy("clisessions.process", { count: workCount })}
+              {commands
+                ? ` · ${copy("clisessions.process_commands", { count: commands })}`
+                : ""}
+              {files
+                ? ` · ${copy("clisessions.process_files", { count: files })}`
+                : ""}
+              {failures ? (
+                <span className="cs-danger-text">
+                  <span aria-hidden="true"> · </span>
+                  <span>
+                    {copy("clisessions.process_failed", { count: failures })}
+                  </span>
+                </span>
+              ) : null}
+              {duration ? ` · ${(duration / 1000).toFixed(1)}s` : ""}
+              {row.hiddenFailures
+                ? ` · ${copy("clisessions.more_failures", { count: row.hiddenFailures })}`
+                : ""}
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="cs-icon"
+          aria-label={copy("clisessions.copy_turn")}
+          disabled={streaming || fullBusy}
+          onClick={() => {
+            void markdown(row.turn.key).then((text) => {
+              if (text != null) onCopy(text);
+            });
+          }}
+        >
+          <Copy size={13} />
+        </button>
+      </div>
     );
   };
-
-  let readerContent;
-  if (error) {
-    readerContent = (
-      <div role="alert" className="mx-auto max-w-xl p-6 text-sm">
-        <p className="font-medium">{copy("clisessions.read_failed")}</p>
-        <p className="mt-2 text-oai-gray-600 dark:text-oai-gray-400">
-          {copy("clisessions.read_failed_hint")}
-        </p>
-        <div className="mt-3 flex gap-3">
-          <button
-            type="button"
-            onClick={onReload}
-            className="min-h-10 rounded-lg bg-oai-brand-600 px-4 text-white hover:bg-oai-brand-700"
-          >
-            {copy("clisessions.reload")}
-          </button>
-          <button
-            type="button"
-            onClick={onBack}
-            className="min-h-10 rounded-lg px-3 hover:bg-oai-gray-100 dark:hover:bg-oai-gray-800"
-          >
-            {copy("clisessions.back")}
-          </button>
+  const renderRow = (row) => {
+    let content;
+    if (row.kind === "divider") {
+      content = <div className="cs-turn-divider" />;
+    } else if (row.kind === "question") {
+      content = (
+        <MessageContent
+          message={row.turn.question}
+          query={query}
+          onCopy={onCopy}
+        />
+      );
+    } else if (row.kind === "answer") {
+      content = (
+        <MessageContent
+          message={row.turn.final}
+          query={query}
+          onCopy={onCopy}
+          hideHeader
+        />
+      );
+    } else if (row.kind === "timeline") {
+      content = timeline(row);
+    } else if (row.kind === "step") {
+      content = (
+        <div data-step-key={row.step.key}>
+          <ProcessStep
+            step={row.step}
+            query={query}
+            onCopy={onCopy}
+            projectDir={session.projectDir}
+          />
         </div>
-        <details className="mt-3 text-xs text-oai-gray-600 dark:text-oai-gray-400">
-          <summary className="min-h-10 cursor-pointer py-3">
-            {copy("clisessions.error_details")}
-          </summary>
-          <pre className="whitespace-pre-wrap break-words">{error}</pre>
+      );
+    } else if (row.kind === "event") {
+      content = (
+        <div className="my-2 text-xs cs-muted">
+          {copy(`clisessions.event.${row.step.block.kind}`)}
+          {row.step.block.text ? ` · ${row.step.block.text}` : ""}
+        </div>
+      );
+    } else if (row.kind === "injected") {
+      content = (
+        <details className="my-2 text-xs cs-muted">
+          <summary>{copy("clisessions.injected")}</summary>
+          <MessageContent
+            message={row.message}
+            query={query}
+            onCopy={onCopy}
+            compact
+          />
         </details>
-      </div>
-    );
-  } else if (messages === null) {
-    readerContent = (
-      <p className="p-6 text-sm text-oai-gray-600 dark:text-oai-gray-400">
-        {copy("clisessions.loading")}
-      </p>
-    );
-  } else if (visibleTurns.length === 0) {
-    readerContent = (
-      <p className="p-6 text-sm text-oai-gray-600 dark:text-oai-gray-400">
-        {copy(
-          effectiveFilter === "changes" && messages.length
-            ? "clisessions.no_changes"
-            : "clisessions.empty_transcript",
-        )}
-      </p>
-    );
-  } else if (virtual) {
-    readerContent = (
+      );
+    } else if (row.kind === "unfinished") {
+      content = (
+        <p className="py-1 text-xs cs-muted">
+          {copy(
+            row.turn.aborted
+              ? "clisessions.event.aborted"
+              : "clisessions.no_final",
+          )}
+        </p>
+      );
+    }
+    return (
       <div
-        className="relative w-full"
-        style={{ height: virtualizer.getTotalSize() }}
+        data-reader-row={row.key}
+        data-turn-key={row.turn.key}
+        data-turn-part={
+          row.kind === "answer"
+            ? "answer"
+            : row.kind === "question"
+              ? "question"
+              : undefined
+        }
+        className="cs-reader-row"
       >
-        {virtualizer.getVirtualItems().map((item) => (
-          <div
-            key={item.key}
-            ref={virtualizer.measureElement}
-            data-index={item.index}
-            className="absolute left-0 top-0 w-full"
-            style={{ transform: `translateY(${item.start}px)` }}
-          >
-            {renderTurn(visibleTurns[item.index])}
-          </div>
-        ))}
+        <div className={row.agent ? "cs-agent-row" : ""}>
+          {row.first ? (
+            <>
+              <span className="cs-agent-avatar">
+                <ProviderIcon provider={session.appId} size={18} />
+              </span>
+              <div className="cs-agent-header">
+                <span className="sr-only">
+                  {copy("clisessions.role.assistant")}
+                </span>
+                <span>{sessionAppLabel(session.appId)}</span>
+                <span className="tabular-nums">
+                  {row.turn.final?.ts
+                    ? new Date(row.turn.final.ts).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : ""}
+                </span>
+                <span className="truncate">{row.turn.final?.model || ""}</span>
+              </div>
+            </>
+          ) : null}
+          {content}
+        </div>
       </div>
     );
-  } else {
-    readerContent = visibleTurns.map(renderTurn);
-  }
-
+  };
+  const available = Boolean(messages?.length) && !error && !streaming;
+  const renderPlaceholder = () => {
+    if (messages === null) {
+      return <p className="cs-muted">{copy("clisessions.loading")}</p>;
+    }
+    if (!rows.length && !error) {
+      return (
+        <p className="cs-muted">
+          {copy(
+            streaming
+              ? "clisessions.loading"
+              : effectiveFilter === "changes"
+                ? "clisessions.no_changes"
+                : "clisessions.empty_transcript",
+          )}
+        </p>
+      );
+    }
+    return null;
+  };
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="shrink-0 border-b border-oai-gray-200 px-3 py-3 dark:border-oai-gray-800 sm:px-5">
-        <div className="flex items-center gap-2">
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      data-reader-style={session.appId}
+      style={{ "--reader-accent": `var(--cs-${style.accent})` }}
+    >
+      <header className="cs-reader-header">
+        <button
+          type="button"
+          className="cs-icon"
+          aria-label={copy("clisessions.back")}
+          onClick={onBack}
+        >
+          <ArrowLeft size={16} />
+        </button>
+        <ProviderIcon provider={session.appId} size={16} />
+        <h1
+          ref={titleRef}
+          tabIndex={-1}
+          className="min-w-0 flex-1 truncate text-sm font-semibold outline-none"
+        >
+          {session.title || copy("clisessions.untitled")}
+        </h1>
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
-            aria-label={copy("clisessions.back")}
-            title={copy("clisessions.back")}
-            className={sessionIconButton}
-            onClick={onBack}
+            className="cs-icon"
+            disabled={!hasPrev}
+            aria-label={copy("clisessions.previous_session")}
+            onClick={onPrev}
           >
-            <ArrowLeft size={18} />
+            <ChevronLeft size={16} />
           </button>
-          <div className="min-w-0 flex-1">
-            <h1
-              ref={titleRef}
-              tabIndex={-1}
-              className="truncate text-base font-semibold outline-none"
-            >
-              {session.title || copy("clisessions.untitled")}
-            </h1>
-            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-oai-gray-600 dark:text-oai-gray-400">
-              <ProviderIcon provider={session.appId} size={13} />
-              {sessionAppLabel(session.appId)} ·{" "}
-              {formatTime(session.lastActiveAt ?? session.createdAt)}
-            </p>
-          </div>
           <button
             type="button"
-            aria-label={copy("clisessions.reload")}
-            title={copy("clisessions.reload")}
-            onClick={onReload}
-            disabled={messages === null}
-            className={sessionIconButton}
+            className="cs-icon"
+            disabled={!hasNext}
+            aria-label={copy("clisessions.next_session")}
+            onClick={onNext}
           >
-            <RefreshCw
-              size={15}
-              className={
-                messages === null
-                  ? "animate-spin motion-reduce:animate-none"
-                  : ""
-              }
-            />
+            <ChevronRight size={16} />
           </button>
-          <details className="relative">
-            <summary
-              aria-label={copy("clisessions.details")}
-              title={copy("clisessions.details")}
-              className={`${sessionIconButton} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
-            >
-              <MoreHorizontal size={18} />
-            </summary>
-            <div className="absolute right-0 top-full z-20 w-56 rounded-lg border border-oai-gray-200 bg-oai-white p-1 shadow-lg dark:border-oai-gray-700 dark:bg-oai-gray-900">
-              {[
-                ["copy_resume", session.resumeCommand],
-                ["copy_id", session.sessionId],
-                ["copy_path", session.sourcePath],
-              ]
-                .filter(([, value]) => value)
-                .map(([label, value]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={(event) => {
-                      onCopy(value);
-                      event.currentTarget.closest("details").open = false;
-                    }}
-                    className="flex min-h-10 w-full items-center gap-2 rounded px-3 text-left text-xs hover:bg-oai-gray-100 dark:hover:bg-oai-gray-800"
-                  >
-                    <Copy size={13} />
-                    {copy(`clisessions.${label}`)}
-                  </button>
-                ))}
-            </div>
-          </details>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-2 text-xs text-oai-gray-600 dark:text-oai-gray-400">
-          <span className="min-w-0 flex-1 truncate" title={session.projectDir}>
-            {session.projectDir || copy("clisessions.unknown_project")}
+        <button
+          type="button"
+          className="cs-button cs-primary"
+          disabled={!session.resumeCommand}
+          onClick={() =>
+            terminalAvailable
+              ? onLaunch?.(session)
+              : onCopy(session.resumeCommand)
+          }
+        >
+          <Play size={14} />
+          {copy(
+            terminalAvailable
+              ? "clisessions.resume"
+              : "clisessions.copy_resume",
+          )}
+        </button>
+        <SessionMenu
+          items={[
+            {
+              label: copy("clisessions.copy_markdown"),
+              disabled: !available || fullBusy,
+              onClick: () => {
+                void markdown().then((text) => {
+                  if (text != null) onCopy(text);
+                });
+              },
+            },
+            {
+              label: copy("clisessions.export"),
+              disabled: !available || fullBusy,
+              onClick: () => void exportMarkdown(),
+            },
+            {
+              label: copy("clisessions.include_thinking"),
+              checked: includeThinking,
+              onClick: () => setIncludeThinking(!includeThinking),
+            },
+            { separator: true },
+            {
+              label: copy("clisessions.copy_resume"),
+              disabled: !session.resumeCommand,
+              onClick: () => onCopy(session.resumeCommand),
+            },
+            {
+              label: copy("clisessions.copy_cd_resume"),
+              disabled: !session.resumeCommand || !session.projectDir,
+              onClick: () =>
+                onCopy(
+                  `cd '${session.projectDir.replaceAll("'", "'\\''")}' && ${session.resumeCommand}`,
+                ),
+            },
+            {
+              label: copy("clisessions.copy_id"),
+              onClick: () => onCopy(session.sessionId),
+            },
+            {
+              label: copy("clisessions.copy_path"),
+              onClick: () => onCopy(session.sourcePath),
+            },
+            {
+              label: copy("clisessions.terminal_settings"),
+              onClick: onSettings,
+            },
+            { label: copy("clisessions.reload"), onClick: onReload },
+            { separator: true },
+            {
+              label: copy("clisessions.delete"),
+              danger: true,
+              disabled:
+                !onDelete ||
+                session.canDelete === false ||
+                ["agy", "mcode", "dsh", "copilot"].includes(session.appId),
+              onClick: () => onDelete?.([session]),
+            },
+          ]}
+        />
+      </header>
+      <div className="cs-reader-toolbar shrink-0">
+        <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="min-w-0 flex-1 basis-48">
+            {session.projectDir ? (
+              <PathChip path={session.projectDir} projectRelative={false} />
+            ) : (
+              <span className="cs-muted">
+                {copy("clisessions.unknown_project")}
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <div className="cs-segments">
+              {["all", "conversation", "changes"].map((value) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-pressed={effectiveFilter === value}
+                  onClick={() => {
+                    setSearch("");
+                    setFilter(value);
+                  }}
+                >
+                  {copy(`clisessions.filter.${value}`)}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="cs-icon"
+              aria-label={copy("clisessions.outline")}
+              aria-pressed={outline}
+              onClick={toggleOutline}
+            >
+              <List size={16} />
+            </button>
+            <SessionMenu
+              label={copy("clisessions.reader_settings")}
+              items={[
+                {
+                  label: copy(
+                    expandAll
+                      ? "clisessions.collapse_processes"
+                      : "clisessions.expand_processes",
+                  ),
+                  checked: expandAll,
+                  onClick: () => {
+                    setExpandAll(!expandAll);
+                    setOverrides(new Map());
+                    writePreference(SESSION_PREFS.processes, !expandAll);
+                  },
+                },
+                {
+                  label: copy("clisessions.show_injected"),
+                  checked: showInjected,
+                  onClick: () => setShowInjected(!showInjected),
+                },
+              ]}
+            >
+              <SlidersHorizontal size={16} />
+            </SessionMenu>
+            <button
+              type="button"
+              className="cs-icon"
+              aria-label={copy("clisessions.export")}
+              disabled={!available || fullBusy}
+              onClick={() => void exportMarkdown()}
+            >
+              <Download size={16} />
+            </button>
+            {!findOpen ? (
+              <button
+                type="button"
+                ref={searchButton}
+                className="cs-icon"
+                aria-label={copy("clisessions.find")}
+                onClick={openFind}
+              >
+                <Search size={16} />
+              </button>
+            ) : null}
+          </div>
+          {findOpen ? (
+            <div role="search" className="flex min-w-0 items-center gap-0.5">
+              <input
+                ref={searchRef}
+                className="cs-search max-w-[180px]"
+                aria-label={copy("clisessions.find")}
+                placeholder={copy("clisessions.find")}
+                value={search}
+                onChange={(event) => {
+                  setFullError(false);
+                  setSearch(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    stepHit(event.shiftKey ? -1 : 1);
+                  }
+                }}
+              />
+              <span
+                role="status"
+                className="px-1 text-xs tabular-nums cs-muted"
+              >
+                {preview && query
+                  ? copy(
+                      fullError
+                        ? "clisessions.content_retry"
+                        : "clisessions.loading",
+                    )
+                  : copy("clisessions.find_count", {
+                      current: hits.length
+                        ? Math.min(hitIndex + 1, hits.length)
+                        : 0,
+                      count: hits.length,
+                    })}
+              </span>
+              <button
+                type="button"
+                className="cs-icon"
+                aria-label={copy("clisessions.find_previous")}
+                disabled={!hits.length}
+                onClick={() => stepHit(-1)}
+              >
+                <ArrowUp size={15} />
+              </button>
+              <button
+                type="button"
+                className="cs-icon"
+                aria-label={copy("clisessions.find_next")}
+                disabled={!hits.length}
+                onClick={() => stepHit(1)}
+              >
+                <ArrowDown size={15} />
+              </button>
+              <button
+                type="button"
+                className="cs-icon"
+                aria-label={copy("clisessions.find_clear")}
+                onClick={closeFind}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          ) : null}
+        </div>
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs cs-muted">
+          <span>
+            {formatTime(session.createdAt)}
+            {session.lastActiveAt && session.lastActiveAt !== session.createdAt
+              ? ` – ${formatTime(session.lastActiveAt)}`
+              : ""}
           </span>
-          {messages !== null && !error ? (
+          {!error && messages !== null ? (
             <span>
               {copy("clisessions.turn_count", { count: turns.length })}
             </span>
           ) : null}
+          {streaming ? (
+            <span role="status">
+              {copy("clisessions.stream_progress", {
+                loaded: messages?.length || 0,
+                total: progress?.total || 0,
+              })}
+            </span>
+          ) : null}
           <UsageChips usage={usage} />
         </div>
-      </header>
-      <div className="shrink-0 space-y-2 border-b border-oai-gray-100 px-4 py-2 dark:border-oai-gray-800 sm:px-6">
-        <div className="flex items-center gap-1 overflow-x-auto">
-          <div className="mr-auto inline-flex shrink-0 rounded-lg bg-oai-gray-100 p-0.5 dark:bg-oai-gray-800">
-            {["all", "conversation", "changes"].map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={effectiveFilter === value}
-                onClick={() => {
-                  setSearch("");
-                  setFilter(value);
-                }}
-                className={`min-h-10 rounded-md px-3 text-xs ${effectiveFilter === value ? "bg-oai-white shadow-sm dark:bg-oai-gray-700" : "text-oai-gray-600 dark:text-oai-gray-300"}`}
-              >
-                {copy(`clisessions.filter.${value}`)}
-              </button>
-            ))}
-          </div>
-          {effectiveFilter === "all" ? (
+        {fullError ? (
+          <div
+            role="alert"
+            className="mt-2 flex items-center gap-2 text-xs cs-danger-text"
+          >
+            {copy("clisessions.content_failed")}
             <button
               type="button"
-              aria-pressed={expandAll}
-              onClick={() => {
-                setExpandAll(!expandAll);
-                writePreference(SESSION_PREFS.processes, !expandAll);
-              }}
-              className="min-h-10 shrink-0 px-2 text-xs text-oai-gray-600 dark:text-oai-gray-400"
+              className="cs-button"
+              onClick={() => void requestFull()}
             >
-              {copy(
-                expandAll
-                  ? "clisessions.collapse_processes"
-                  : "clisessions.expand_processes",
-              )}
+              {copy("clisessions.content_retry")}
             </button>
-          ) : null}
-          <button
-            type="button"
-            aria-label={copy("clisessions.outline")}
-            title={copy("clisessions.outline")}
-            aria-pressed={outline}
-            onClick={() => {
-              setOutline(!outline);
-              writePreference(SESSION_PREFS.outline, !outline);
-            }}
-            className={sessionIconButton}
-          >
-            <List size={16} />
-          </button>
-          <button
-            type="button"
-            aria-label={copy("clisessions.export")}
-            title={copy("clisessions.export")}
-            disabled={!messages?.length || Boolean(error) || fullBusy}
-            onClick={exportMarkdown}
-            className={sessionIconButton}
-          >
-            <Download size={16} />
-          </button>
-        </div>
-        <div className="flex items-center gap-1" role="search">
-          <Search
-            size={14}
-            className="shrink-0 text-oai-gray-600 dark:text-oai-gray-400"
-          />
-          <input
-            ref={searchRef}
-            aria-label={copy("clisessions.find")}
-            placeholder={copy("clisessions.find")}
-            value={search}
-            onChange={(event) => { setFullError(false); setSearch(event.target.value); }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                stepHit(event.shiftKey ? -1 : 1);
+            <button type="button" className="cs-button" onClick={onReload}>
+              {copy("clisessions.reload")}
+            </button>
+          </div>
+        ) : null}
+      </div>
+      <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            ref={scrollRef}
+            className="cs-reader-scroll overflow-y-auto"
+            onScroll={(event) => {
+              const root = event.currentTarget;
+              setAtBottom(
+                root.scrollTop + root.clientHeight >= root.scrollHeight - 24,
+              );
+              if (!jumping.current) {
+                const top = root.getBoundingClientRect().top + 80;
+                const row = [...root.querySelectorAll("[data-turn-key]")].find(
+                  (node) => node.getBoundingClientRect().bottom > top,
+                );
+                if (row) setActiveTurn(row.dataset.turnKey);
               }
             }}
-            className="h-10 min-w-0 flex-1 rounded-md border border-oai-gray-300 bg-oai-white px-3 text-sm placeholder:text-oai-gray-500 dark:placeholder:text-oai-gray-400 outline-none focus:border-oai-brand-500 dark:border-oai-gray-700 dark:bg-oai-gray-900"
-          />
-          {query ? (
-            <>
-              <span
-                role="status"
-                className="max-w-28 text-xs tabular-nums text-oai-gray-600 dark:text-oai-gray-400"
+          >
+            {error ? (
+              <div role="alert" className="mx-auto max-w-xl py-6">
+                <p className="font-medium">{copy("clisessions.read_failed")}</p>
+                <p className="mt-2 cs-muted">
+                  {copy("clisessions.read_failed_hint")}
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    className="cs-button cs-primary"
+                    onClick={onReload}
+                  >
+                    {copy("clisessions.reload")}
+                  </button>
+                  <button type="button" className="cs-button" onClick={onBack}>
+                    {copy("clisessions.back")}
+                  </button>
+                </div>
+                <details className="mt-2 cs-muted">
+                  <summary>{copy("clisessions.error_details")}</summary>
+                  <pre className="whitespace-pre-wrap break-words">{error}</pre>
+                </details>
+              </div>
+            ) : null}
+            {renderPlaceholder()}
+            {virtual ? (
+              <div
+                className="relative w-full"
+                style={{ height: virtualizer.getTotalSize() }}
               >
-                {preview ? copy(fullError ? "clisessions.content_retry" : "clisessions.loading") : copy("clisessions.find_count", {
-                  current: hits.length ? hitIndex + 1 : 0,
-                  count: hits.length,
-                })}
+                {virtualizer.getVirtualItems().map((item) => (
+                  <div
+                    key={item.key}
+                    data-index={item.index}
+                    ref={virtualizer.measureElement}
+                    className="absolute left-0 top-0 w-full"
+                    style={{ transform: `translateY(${item.start}px)` }}
+                  >
+                    {renderRow(rows[item.index])}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              rows.map((row) => (
+                <React.Fragment key={row.key}>{renderRow(row)}</React.Fragment>
+              ))
+            )}
+          </div>
+          {!atBottom && Boolean(rows[7]) && !error ? (
+            <button
+              type="button"
+              className="cs-button absolute bottom-4 right-6 shadow-md"
+              onClick={() => {
+                if (virtual)
+                  virtualizer.scrollToIndex(rows.length - 1, { align: "end" });
+                else
+                  scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+              }}
+            >
+              {copy("clisessions.latest")}
+              <ArrowDown size={14} />
+            </button>
+          ) : null}
+        </div>
+        {outline && turns.length && !error ? (
+          <nav className="cs-outline" aria-label={copy("clisessions.outline")}>
+            <div className="flex h-9 shrink-0 items-center justify-between px-4 text-xs cs-muted">
+              <span>
+                {copy("clisessions.outline")} · {visibleTurns.length}
               </span>
               <button
                 type="button"
-                aria-label={copy("clisessions.find_previous")}
-                onClick={() => stepHit(-1)}
-                disabled={!hits.length}
-                className={sessionIconButton}
-              >
-                <ArrowUp size={14} />
-              </button>
-              <button
-                type="button"
-                aria-label={copy("clisessions.find_next")}
-                onClick={() => stepHit(1)}
-                disabled={!hits.length}
-                className={sessionIconButton}
-              >
-                <ArrowDown size={14} />
-              </button>
-              <button
-                type="button"
-                aria-label={copy("clisessions.find_clear")}
-                onClick={() => setSearch("")}
-                className={sessionIconButton}
+                className="cs-icon lg:hidden"
+                aria-label={copy("clisessions.close_outline")}
+                onClick={() => setOutline(false)}
               >
                 <X size={14} />
               </button>
-            </>
-          ) : null}
-        </div>
-        {fullError ? <div role="alert" className="flex items-center gap-3 text-xs text-red-700 dark:text-red-400">
-          <span>{copy("clisessions.content_failed")}</span>
-          <button type="button" onClick={() => { void requestFull(); }} className="min-h-10 underline">{copy("clisessions.content_retry")}</button>
-        </div> : null}
-      </div>
-      <div className="relative flex min-h-0 flex-1">
-        <div
-          ref={scrollRef}
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
-        >
-          {readerContent}
-        </div>
-        {outline && !error ? (
-          <nav
-            aria-label={copy("clisessions.outline")}
-            className="absolute bottom-0 right-0 top-0 z-10 w-56 max-w-[85%] shrink-0 overflow-y-auto border-l border-oai-gray-200 bg-oai-white p-3 shadow-lg dark:border-oai-gray-800 dark:bg-oai-gray-900 md:static md:shadow-none"
-          >
-            <div className="mb-2 flex items-center justify-between px-2 text-xs font-medium text-oai-gray-600 dark:text-oai-gray-400">
-              <span>{copy("clisessions.outline")}</span>
-              <button
-                type="button"
-                aria-label={copy("clisessions.close_outline")}
-                onClick={() => setOutline(false)}
-                className={`${sessionIconButton} md:hidden`}
-              >
-                <X size={16} />
-              </button>
             </div>
-            {visibleTurns.map(({ turn, index }) => (
-              <div key={turn.key} className="mb-2">
-                <button
-                  type="button"
-                  aria-current={
-                    activeTurn === turn.key ? "location" : undefined
+            <div ref={outlineRef} className="cs-outline-scroll">
+              {visibleTurns.map((turn) => (
+                <div
+                  key={turn.key}
+                  data-outline-turn={turn.key}
+                  data-active={
+                    activeTurn === turn.key ||
+                    (activeTurn === null && visibleTurns[0] === turn)
                   }
-                  onClick={() => {
-                    jumpTo(turn.key);
-                    if (window.matchMedia("(max-width: 767px)").matches)
-                      setOutline(false);
-                  }}
-                  className={`flex min-h-10 w-full gap-2 rounded-lg px-2 py-2 text-left text-xs ${activeTurn === turn.key ? "bg-oai-brand-50 text-oai-brand-700 dark:bg-oai-brand-950/40 dark:text-oai-brand-300" : "text-oai-gray-600 hover:bg-oai-gray-100 dark:text-oai-gray-400 dark:hover:bg-oai-gray-800"}`}
+                  className="cs-outline-entry"
                 >
-                  <span className="tabular-nums">{index + 1}</span>
-                  <span className="line-clamp-2 break-words">
-                    {turnPreview(turn) ||
-                      copy("clisessions.turn", { count: index + 1 })}
-                  </span>
-                </button>
-                {turn.final && effectiveFilter !== "changes" ? (
+                  {turn.question ? (
+                    <button
+                      type="button"
+                      className="cs-outline-question text-xs"
+                      aria-current={
+                        activeTurn === turn.key ? "location" : undefined
+                      }
+                      onClick={() => {
+                        jumpTo(turn.key);
+                        if (window.innerWidth < 1024) setOutline(false);
+                      }}
+                    >
+                      <span className="line-clamp-2 break-words">
+                        {turns.indexOf(turn) + 1} {turnPreview(turn)}
+                      </span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
+                    className="cs-outline-answer"
                     aria-label={copy("clisessions.jump_answer", {
-                      count: index + 1,
+                      count: turns.indexOf(turn) + 1,
                     })}
                     onClick={() => {
                       jumpTo(turn.key, "answer");
-                      if (window.matchMedia("(max-width: 767px)").matches)
-                        setOutline(false);
+                      if (window.innerWidth < 1024) setOutline(false);
                     }}
-                    className="ml-5 flex min-h-10 w-[calc(100%-1.25rem)] items-start gap-1 rounded-md px-2 py-2 text-left text-xs text-oai-gray-600 hover:bg-oai-gray-100 dark:text-oai-gray-400 dark:hover:bg-oai-gray-800"
                   >
-                    <ArrowDown size={12} className="mt-0.5 shrink-0" />
-                    <span className="line-clamp-2 break-words">
-                      {turn.final.content.replace(/[#*`]/g, "").slice(0, 100)}
+                    <ProviderIcon provider={session.appId} size={15} />
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 break-words">
+                        {snippet(turn.final?.content) ||
+                          copy("clisessions.no_final")}
+                      </span>
+                      {turn.steps.length ? (
+                        <span className="cs-muted">
+                          {copy("clisessions.process", {
+                            count: turn.steps.length,
+                          })}
+                        </span>
+                      ) : null}
+                      {turn.steps.some(isFailedStep) || turn.aborted ? (
+                        <span className="cs-danger-text">
+                          {" "}
+                          ·{" "}
+                          {copy("clisessions.process_failed", {
+                            count: turn.steps.filter(isFailedStep).length,
+                          })}
+                        </span>
+                      ) : null}
                     </span>
                   </button>
-                ) : null}
-                {turn.steps.some(isFailedStep) || !turn.final ? (
-                  <p className="ml-7 text-xs text-oai-gray-600 dark:text-oai-gray-400">
-                    {turn.steps.some(isFailedStep)
-                      ? copy("clisessions.process_failed", {
-                          count: turn.steps.filter(isFailedStep).length,
-                        })
-                      : copy("clisessions.no_final")}
-                  </p>
-                ) : null}
-              </div>
-            ))}
+                </div>
+              ))}
+            </div>
           </nav>
         ) : null}
       </div>

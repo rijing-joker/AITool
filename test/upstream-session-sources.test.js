@@ -111,9 +111,9 @@ test("OMP reads Pi-format sessions with title slot, profiles and resume env", as
   const native = list.find(row => row.sessionId === "omp-session");
   assert.equal(native.title, "Investigate importer");
   assert.equal(native.projectDir, "/repo");
-  assert.equal(native.resumeCommand, "omp --resume omp-session");
+  assert.equal(native.resumeCommand, `omp --resume '${native.sourcePath}'`);
   const profile = list.find(row => row.sessionId === "omp-profile");
-  assert.equal(profile.resumeCommand, "env OMP_PROFILE='work' PI_PROFILE='work' omp --resume omp-profile");
+  assert.equal(profile.resumeCommand, `env OMP_PROFILE='work' PI_PROFILE='work' omp --resume '${profile.sourcePath}'`);
   const read = await sessions.readSession({ app: "omp", sourcePath: file, home: x.home, env: {} });
   assert.deepEqual(read.messages.map(row => row.content), ["Fix it", "Done"]);
   assert.equal(read.usage.model, "claude-sonnet-4-5");

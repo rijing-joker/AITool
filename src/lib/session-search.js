@@ -6,7 +6,7 @@ const { Worker, isMainThread, parentPort, workerData } = require("node:worker_th
 const { createHash } = require("node:crypto");
 const sessions = require("./sessions");
 const { writeFileAtomic, withFileLock } = require("./fs");
-const MAX_CHARS = 20000, MAX_SESSIONS = 50000, MAX_DB_BYTES = 256 * 1024 * 1024;
+const MAX_CHARS = 65536, MAX_SESSIONS = 50000, MAX_DB_BYTES = 256 * 1024 * 1024;
 const keyOf = (app, source) => JSON.stringify([app, source]);
 const revisionOf = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 function openDatabase(file, readOnly = false) {
@@ -15,14 +15,15 @@ function openDatabase(file, readOnly = false) {
   db.function("lowerUnicode", value => String(value || "").toLowerCase());
   if (readOnly) { db.exec("PRAGMA busy_timeout=3000"); return db; }
   db.exec("PRAGMA busy_timeout=3000; PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON;");
+  if (db.prepare("PRAGMA user_version").get().user_version !== 2) db.exec("DROP TABLE IF EXISTS messages; DROP TABLE IF EXISTS sources; PRAGMA user_version=2;");
   db.exec("CREATE TABLE IF NOT EXISTS sources (key TEXT PRIMARY KEY, app TEXT, path TEXT, revision TEXT, metadata TEXT);");
-  db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS messages USING fts5(source UNINDEXED, message UNINDEXED, text, tokenize='trigram');");
+  db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS messages USING fts5(source UNINDEXED, message UNINDEXED, offset UNINDEXED, text, tokenize='trigram');");
   return db;
 }
 function visibleText(message) {
   if (message.injected || !["user", "assistant"].includes(message.role)) return "";
   // Content is the reader's visible prose. Thinking and tools are separate.
-  return typeof message.content === "string" ? message.content.slice(0, MAX_CHARS) : "";
+  return Array.isArray(message.blocks) ? message.blocks.filter(block => block.type === "text").map(block => block.text || "").join("\n") : typeof message.content === "string" ? message.content : "";
 }
 async function buildIndex({ home, env, file }) {
   const db = openDatabase(file), seen = new Set(), completed = new Set();
@@ -40,7 +41,7 @@ async function buildIndex({ home, env, file }) {
     status.total = inventory.length;
     parentPort.postMessage(status);
     const lookup = db.prepare("SELECT revision FROM sources WHERE key=?"), erase = db.prepare("DELETE FROM messages WHERE source=?");
-    const source = db.prepare("INSERT OR REPLACE INTO sources VALUES (?,?,?,?,?)"), message = db.prepare("INSERT INTO messages(source,message,text) VALUES (?,?,?)");
+    const source = db.prepare("INSERT OR REPLACE INTO sources VALUES (?,?,?,?,?)"), message = db.prepare("INSERT INTO messages(source,message,offset,text) VALUES (?,?,?,?)");
     for (const row of inventory) {
       const key = keyOf(row.appId, row.sourcePath); seen.add(key);
       try {
@@ -54,7 +55,11 @@ async function buildIndex({ home, env, file }) {
           try {
             erase.run(key);
             source.run(key, row.appId, row.sourcePath, revision, JSON.stringify(row));
-            for (const [index, text] of texts) message.run(key, index, text);
+            for (const [index, text] of texts) for (let offset = 0; offset < text.length; offset += MAX_CHARS) {
+              message.run(key, index, offset, text.slice(offset, offset + MAX_CHARS + 256));
+              const pages = Number(db.prepare("PRAGMA page_count").get().page_count), pageSize = Number(db.prepare("PRAGMA page_size").get().page_size);
+              if (pages * pageSize > MAX_DB_BYTES) { status.limited = true; throw new Error("Index capacity reached"); }
+            }
             const pages = Number(db.prepare("PRAGMA page_count").get().page_count), pageSize = Number(db.prepare("PRAGMA page_size").get().page_size);
             if (pages * pageSize > MAX_DB_BYTES) { status.limited = true; throw new Error("Index capacity reached"); }
             db.exec("COMMIT");
@@ -80,6 +85,7 @@ async function buildIndex({ home, env, file }) {
 function createManager({ home = os.homedir(), env = process.env, root = path.join(home, ".aitool", "session-search") } = {}) {
   const settingsFile = path.join(root, "settings.json"), file = path.join(root, "session-index.db");
   const queries = new Set();
+  let checkedVersion = false;
   let worker = null, progress = { running: false, processed: 0, total: 0, skipped: 0, limited: false };
   let lifecycle = Promise.resolve(), searchGeneration = 0;
   // Reserve starts before their first await. Disabling must finish terminating
@@ -96,7 +102,16 @@ function createManager({ home = os.homedir(), env = process.env, root = path.joi
       return { enabled: JSON.parse(await fs.readFile(settingsFile, "utf8")).enabled === true };
     } catch { return { enabled: false }; }
   }
-  async function status() { const prefs = await preferences(); return { ...prefs, revision: revisionOf(prefs), ...progress, maxMessageCharacters: MAX_CHARS }; }
+  async function status() {
+    const prefs = await preferences();
+    if (prefs.enabled && !checkedVersion && !worker) {
+      checkedVersion = true;
+      try {
+        const stat = await fs.lstat(file);
+        if (stat.isFile() && !stat.isSymbolicLink() && await require("./session-worker").run({ type: "indexVersion", file }) !== 2) { progress = { ...progress, running: true }; void serialize(refreshIndex).catch(() => { progress = { ...progress, running: false, error: "index-failed" }; }); }
+      } catch { /* A missing index is built by enable/refresh. */ }
+    }
+    return { ...prefs, revision: revisionOf(prefs), ...progress, maxMessageCharacters: null, schemaVersion: 2 }; }
   async function refreshIndex() {
     if (!(await preferences()).enabled) throw Object.assign(new Error("Session content search is disabled"), { status: 409 });
     if (worker) return status();
@@ -124,7 +139,7 @@ function createManager({ home = os.homedir(), env = process.env, root = path.joi
     if (typeof enabled !== "boolean") throw Object.assign(new Error("Invalid search setting"), { status: 400 });
     return serialize(() => withFileLock(settingsFile, async () => {
       if (expectedRevision !== revisionOf(await preferences())) throw Object.assign(new Error("Search settings changed; reload"), { status: 409 });
-      if (!enabled) searchGeneration++;
+      if (!enabled) { searchGeneration++; checkedVersion = false; }
       await writeFileAtomic(settingsFile, JSON.stringify({ enabled }), { mode: 0o600 });
       if (enabled) return refreshIndex();
       await cancelIndex();
@@ -162,29 +177,62 @@ function createManager({ home = os.homedir(), env = process.env, root = path.joi
       }
       if (pending.generation !== searchGeneration || !(await preferences()).enabled) return { hits: [], ...await status() };
       for (const row of rows) {
-        if (hits.has(row.key)) { hits.get(row.key).matchCount++; continue; }
-        if (hits.size >= 200) break;
-        try {
-          if (await sessions.sessionRevision({ app: row.app, sourcePath: row.path, home, env }) !== row.revision) continue;
-          const at = row.text.toLowerCase().indexOf(needle), start = Math.max(0, at - 40);
-          hits.set(row.key, { ...JSON.parse(row.metadata), appId: row.app, sourcePath: row.path, revision: row.revision,
-            messageIndex: row.message, snippet: row.text.slice(start, start + 180), matchCount: 1 });
-        } catch { /* Deleted, redirected or changed sources never produce stale hits. */ }
+        let hit = hits.get(row.key);
+        if (!hit) {
+          if (hits.size >= 200) continue;
+          try {
+            if (await sessions.sessionRevision({ app: row.app, sourcePath: row.path, home, env }) !== row.revision) continue;
+            hit = { ...JSON.parse(row.metadata), appId: row.app, sourcePath: row.path, revision: row.revision, messageIndex: row.message, snippets: [], matchCount: 0, matchedMessages: new Set() };
+            hits.set(row.key, hit);
+          } catch { continue; }
+        }
+        if (hit.matchedMessages.has(row.message)) continue;
+        hit.matchedMessages.add(row.message); hit.matchCount++;
+        const at = row.text.toLowerCase().indexOf(needle), start = Math.max(0, at - 40);
+        const snippet = row.text.slice(start, start + Math.max(180, needle.length));
+        const highlights = []; let cursor = 0;
+        while ((cursor = snippet.toLowerCase().indexOf(needle, cursor)) >= 0) { highlights.push({ start: cursor, end: cursor + needle.length }); cursor += needle.length; }
+        if (hit.snippets.length < 3) hit.snippets.push({ text: snippet, messageIndex: row.message, offset: Number(row.offset || 0) + start, highlights });
+        hit.snippet ||= snippet;
       }
+      for (const hit of hits.values()) delete hit.matchedMessages;
       const snapshot = await status();
       return { hits: snapshot.enabled && pending.generation === searchGeneration ? [...hits.values()] : [], ...snapshot };
     } finally { /* Workers own and close the database handles. */ }
   }
-  return { status, configure, refresh: () => serialize(refreshIndex), cancel: () => serialize(cancelIndex), search };
+  async function forget(app, source) {
+    return serialize(async () => {
+      await cancelIndex();
+      if (!(await preferences()).enabled) return;
+      try { await fs.access(file); } catch { return; }
+      await new Promise((resolve, reject) => {
+        const instance = new Worker(__filename, { workerData: { file, forget: keyOf(app, source) } });
+        instance.once("message", resolve); instance.once("error", reject);
+        instance.once("exit", code => { if (code) reject(new Error("Index cleanup failed")); });
+      });
+    });
+  }
+  return { status, configure, forget, refresh: () => serialize(refreshIndex), cancel: () => serialize(cancelIndex), search };
 }
 if (!isMainThread && workerData?.file) {
-  if (workerData.query !== undefined) {
+  if (workerData.forget) {
+    const db = openDatabase(workerData.file);
+    try {
+      db.exec("BEGIN IMMEDIATE");
+      db.prepare("DELETE FROM messages WHERE source=?").run(workerData.forget);
+      db.prepare("DELETE FROM sources WHERE key=?").run(workerData.forget);
+      db.exec("COMMIT"); parentPort.postMessage({ ok: true });
+    } finally { db.close(); }
+  } else if (workerData.query !== undefined) {
     const db = openDatabase(workerData.file, true), needle = workerData.query, apps = workerData.apps;
     try {
   const condition = [...needle].length >= 3 ? "messages MATCH ?" : "instr(lowerUnicode(messages.text),?)>0";
   const value = [...needle].length >= 3 ? '"' + needle.replace(/"/g, '""') + '"' : needle;
-  const rows = db.prepare(`SELECT sources.*, messages.message, messages.text FROM messages JOIN sources ON messages.source=sources.key WHERE ${condition} AND sources.app IN (SELECT value FROM json_each(?)) LIMIT 2000`).all(value, JSON.stringify(apps));
-      parentPort.postMessage(rows);
+  const rows = db.prepare(`SELECT sources.*, messages.message, messages.offset, messages.text FROM messages JOIN sources ON messages.source=sources.key WHERE ${condition} AND sources.app IN (SELECT value FROM json_each(?)) LIMIT 2000`).all(value, JSON.stringify(apps));
+      parentPort.postMessage(rows.map(row => {
+        const at = row.text.toLowerCase().indexOf(needle), start = Math.max(0, at - 40);
+        return { ...row, offset: Number(row.offset || 0) + start, text: row.text.slice(start, start + Math.max(180, needle.length)) };
+      }));
     } finally { db.close(); }
   } else buildIndex(workerData).catch(() => { process.exitCode = 1; });
 }

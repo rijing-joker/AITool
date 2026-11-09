@@ -19,7 +19,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 844 } });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    await page.addInitScript(() => localStorage.setItem("tokentracker-locale", "en"));
+    await page.addInitScript(() => { localStorage.setItem("tokentracker-locale", "en"); localStorage.setItem("aitool.cli-sessions.collapsed", "[]"); });
     await page.route("**/*", async route => {
       const request = new URL(route.request().url());
       if (request.origin !== url.origin) return route.abort();
@@ -31,6 +31,7 @@ try {
     });
     await page.goto(url.href);
     await page.getByText("Reader fixture", { exact: true }).click();
+    await page.getByLabel("Find in transcript", { exact: true }).click();
     await page.getByLabel("Find in transcript", { exact: true }).fill("SEARCHTAIL");
     await page.waitForTimeout(600);
     const bounds = await page.locator("mark").first().evaluate(mark => {
@@ -39,12 +40,12 @@ try {
     });
     assert.ok(bounds.scroll > 0 && bounds.hitTop >= bounds.paneTop && bounds.hitBottom <= bounds.paneBottom && bounds.hitTop > 0 && bounds.hitBottom < bounds.height, JSON.stringify(bounds));
     await page.getByLabel("Clear transcript search").click();
-    await page.getByRole("button", { name: "Outline", exact: true }).click();
+    if (width < 1024) await page.getByRole("button", { name: "Outline", exact: true }).click();
     await page.getByRole("button", { name: "1 Question 1", exact: true }).click();
     await page.waitForTimeout(400);
-    await page.locator('[data-turn-key="turn-0"]').evaluate(section => { section.closest(".overflow-y-auto").scrollTop = 6000; });
+    await page.locator('[data-turn-key="turn-0"]').first().evaluate(section => { section.closest(".overflow-y-auto").scrollTop = 6000; });
     await page.waitForTimeout(250);
-    if (width < 768) await page.getByRole("button", { name: "Outline", exact: true }).click();
+    if (width < 1024) await page.getByRole("button", { name: "Outline", exact: true }).click();
     const current = await page.locator('nav button[aria-current="location"]').innerText();
     assert.ok(!current.endsWith("Question 1"), current);
     await page.getByRole("button", { name: "Jump to reply in turn 21" }).click();

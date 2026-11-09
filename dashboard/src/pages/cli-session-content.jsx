@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -19,6 +19,9 @@ import {
   Network,
   Bot,
 } from "lucide-react";
+import { PathChip, TranscriptImage } from "./cli-session-media";
+import { SessionActionsContext } from "./cli-session-lazy";
+import { sessionReaderStyle } from "./cli-session-styles";
 import { ProviderIcon } from "../ui/dashboard/components/ProviderIcon";
 import { ContentLoadControl, useSessionText } from "./cli-session-lazy";
 import { copy } from "../lib/copy";
@@ -211,31 +214,6 @@ function compactTokenCount(value) {
   return String(value);
 }
 
-function TranscriptImage({ image, index }) {
-  const [failed, setFailed] = useState(false);
-  if (image.dataUrl && !failed) {
-    return (
-      <img
-        src={image.dataUrl}
-        alt={copy("clisessions.image.alt", { count: index + 1 })}
-        loading="lazy"
-        onError={() => setFailed(true)}
-        className="max-h-48 max-w-full rounded-lg border border-oai-gray-200 dark:border-oai-gray-700"
-      />
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 rounded-lg border border-dashed border-oai-gray-300 px-2 py-1 text-xs text-oai-gray-500 dark:border-oai-gray-700 dark:text-oai-gray-400">
-      <ImageIcon size={11} aria-hidden="true" />
-      {copy(
-        failed
-          ? "clisessions.image.unavailable"
-          : "clisessions.image.oversized",
-      )}
-    </span>
-  );
-}
-
 function PatchDiff({ patch, query, onCopy }) {
   const [showAll, setShowAll] = useState(false);
   const truncated =
@@ -309,6 +287,46 @@ function PatchDiff({ patch, query, onCopy }) {
   );
 }
 
+function PlainQuestion({ text, query, onCopy, complete }) {
+  const parts = [],
+    expression = /```([^\n]*)\n([\s\S]*?)(?:```|$)/g;
+  let start = 0,
+    match;
+  while ((match = expression.exec(text))) {
+    if (match.index > start) {
+      parts.push(
+        <HighlightedText
+          key={`text-${start}`}
+          text={text.slice(start, match.index).replace(/\n+$/, "")}
+          query={query}
+        />,
+      );
+    }
+    parts.push(
+      <SessionCodeBlock
+        key={`code-${match.index}`}
+        onCopy={onCopy}
+        complete={complete}
+      >
+        <code className={match[1] ? `language-${match[1]}` : undefined}>
+          {query ? <HighlightedText text={match[2]} query={query} /> : match[2]}
+        </code>
+      </SessionCodeBlock>,
+    );
+    start = expression.lastIndex;
+  }
+  if (start < text.length) {
+    parts.push(
+      <HighlightedText
+        key={`text-${start}`}
+        text={text.slice(start)}
+        query={query}
+      />,
+    );
+  }
+  return <div className="cs-plain-text">{parts}</div>;
+}
+
 function codeText(node) {
   if (typeof node === "string") return node;
   if (Array.isArray(node)) return node.map(codeText).join("");
@@ -321,23 +339,31 @@ function SessionCodeBlock({ children, onCopy, complete }) {
     element?.props?.className?.replace(/^language-/, "") ||
     copy("clisessions.code");
   return (
-    <div className="my-3 max-w-full overflow-hidden rounded-lg bg-oai-gray-50 dark:bg-oai-gray-800/60">
-      <div className="flex items-center justify-between px-3 text-xs text-oai-gray-600 dark:text-oai-gray-400">
+    <div className="cs-code">
+      <div className="cs-code-header">
         <span>{language}</span>
         <button
           type="button"
           aria-label={copy("clisessions.copy_code")}
           disabled={!complete}
-          title={complete ? copy("clisessions.copy_code") : copy("clisessions.expand_content")}
+          title={
+            complete
+              ? copy("clisessions.copy_code")
+              : copy("clisessions.expand_content")
+          }
           onClick={() => onCopy(codeText(children).replace(/\n$/, ""))}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-oai-gray-100 disabled:opacity-40 dark:hover:bg-oai-gray-700"
         >
-          <Copy size={14} />
+          {copy("clisessions.copy_short")}
         </button>
       </div>
-      <pre className="max-h-96 overflow-auto whitespace-pre px-3 pb-3 text-xs leading-6">
-        {children}
-      </pre>
+      <div
+        className="cs-code-body"
+        tabIndex={0}
+        role="region"
+        aria-label={copy("clisessions.code")}
+      >
+        <pre>{children}</pre>
+      </div>
     </div>
   );
 }
@@ -370,29 +396,40 @@ function highlightMarkdown(query) {
 }
 
 function safeLink(url) {
-  return /^(https?:\/\/|mailto:)/i.test(url) ? url : "";
+  return /^(https?:\/\/|mailto:|file:\/\/|\/)/i.test(url) ? url : "";
 }
 
 const markdownComponents = {
   a: ({ href, children }) => {
-    return href ? (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    ) : (
-      <span>{children}</span>
-    );
+    if (/^(?:file:\/\/|\/)/i.test(href || "")) {
+      return <PathChip path={href}>{children}</PathChip>;
+    }
+    if (href) {
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer">
+          {children}
+        </a>
+      );
+    }
+    return <span>{children}</span>;
   },
-  // Session content stays local: rendering a transcript never fetches remote
-  // images (which can contain tracking URLs or private query parameters).
   img: ({ src, alt }) => {
-    return src ? (
-      <a href={src} target="_blank" rel="noopener noreferrer">
-        {alt || copy("clisessions.remote_image")}
-      </a>
-    ) : (
-      <span>{alt}</span>
-    );
+    if (/^(?:file:\/\/|\/)/i.test(src || "")) {
+      return (
+        <TranscriptImage
+          image={{
+            path: src.startsWith("file:")
+              ? decodeURIComponent(new URL(src).pathname)
+              : src,
+            alt,
+          }}
+        />
+      );
+    }
+    if (/^https?:/.test(src || "")) {
+      return <TranscriptImage image={{ url: src, alt }} remote />;
+    }
+    return <span>{alt}</span>;
   },
   table: ({ children }) => (
     <div className="max-w-full overflow-x-auto">
@@ -407,6 +444,7 @@ export function MessageContent({
   onCopy,
   compact = false,
   appId,
+  hideHeader = false,
 }) {
   const [expanded, setExpanded] = useState(false);
   const lazy = useSessionText(message.content, message.contentRef, expanded);
@@ -428,18 +466,60 @@ export function MessageContent({
     );
   }, [text, query, forced]);
   const hitAt = forced ? full.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  const plainBody = full.length > 65536;
+  const renderBody = () => {
+    if (user) {
+      return (
+        <PlainQuestion
+          text={text}
+          query={query}
+          onCopy={onCopy}
+          complete={lazy.complete && text === full}
+        />
+      );
+    }
+    if (plainBody) {
+      return (
+        <p className="whitespace-pre-wrap">
+          <HighlightedText text={text} query={query} />
+        </p>
+      );
+    }
+    return (
+      <div className="[&_p]:my-2 [&_p:first-child]:mt-0 [&_h1]:my-3 [&_h1]:text-xl [&_h2]:my-3 [&_h2]:text-lg [&_h3]:my-2 [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_pre]:my-3 [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-oai-gray-50 [&_pre]:p-3 dark:[&_pre]:bg-oai-gray-800/60 [&_code]:font-mono [&_code]:text-xs [&_blockquote]:border-l-2 [&_blockquote]:border-oai-gray-300 [&_blockquote]:pl-3 [&_a]:text-oai-brand-600 [&_a]:underline dark:[&_a]:text-oai-brand-400 [&_table]:w-full [&_th]:border [&_th]:border-oai-gray-200 [&_th]:p-2 [&_td]:border [&_td]:border-oai-gray-200 [&_td]:p-2 dark:[&_td]:border-oai-gray-700 dark:[&_th]:border-oai-gray-700 [&_mark]:rounded-sm [&_mark]:bg-amber-200 [&_mark]:text-oai-black dark:[&_mark]:bg-amber-900 dark:[&_mark]:text-amber-100">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          rehypePlugins={plugins}
+          components={{
+            ...markdownComponents,
+            pre: ({ children }) => (
+              <SessionCodeBlock
+                onCopy={onCopy}
+                complete={lazy.complete && text === full}
+              >
+                {children}
+              </SessionCodeBlock>
+            ),
+          }}
+          urlTransform={safeLink}
+        >
+          {text}
+        </ReactMarkdown>
+      </div>
+    );
+  };
   return (
-    <div
-      className={`group min-w-0 ${user ? "ml-auto flex max-w-[92%] flex-col items-end" : "w-full"}`}
-    >
+    <div className={`group cs-message ${user ? "cs-message-user" : "w-full"}`}>
       <div
-        className={`mb-1 flex min-h-6 items-center gap-2 text-xs text-oai-gray-600 dark:text-oai-gray-400 ${user ? "justify-end" : ""}`}
+        className={
+          hideHeader && !user ? "cs-message-copy" : "cs-message-header"
+        }
       >
         {!user && appId ? <ProviderIcon provider={appId} size={16} /> : null}
-        <span className={compact ? "sr-only" : ""}>
+        <span className={compact || user || hideHeader ? "sr-only" : ""}>
           {copy(`clisessions.role.${roleKey(message.role)}`)}
         </span>
-        {message.ts != null ? (
+        {!hideHeader && message.ts != null ? (
           <span className="tabular-nums" title={formatTime(message.ts)}>
             {new Date(message.ts).toLocaleTimeString([], {
               hour: "2-digit",
@@ -448,10 +528,10 @@ export function MessageContent({
             })}
           </span>
         ) : null}
-        {message.model ? (
+        {!hideHeader && message.model ? (
           <span className="max-w-44 truncate">{message.model}</span>
         ) : null}
-        {message.usage ? (
+        {!hideHeader && message.usage ? (
           <span
             className="tabular-nums"
             title={copy("clisessions.msg_tokens", {
@@ -472,7 +552,12 @@ export function MessageContent({
             type="button"
             aria-label={copy("clisessions.copy_message")}
             title={copy("clisessions.copy_message")}
-            onClick={() => { void lazy.load(true).then(onCopy).catch(() => {}); }}
+            onClick={() => {
+              void lazy
+                .load(true)
+                .then(onCopy)
+                .catch(() => {});
+            }}
             className="inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-oai-gray-100 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:hover:bg-oai-gray-800"
           >
             <Copy size={13} aria-hidden="true" />
@@ -480,33 +565,9 @@ export function MessageContent({
         ) : null}
       </div>
       <div
-        className={`min-w-0 max-w-full text-sm leading-7 [overflow-wrap:anywhere] ${user ? "rounded-2xl rounded-tr-sm bg-oai-brand-50 px-4 py-2.5 dark:bg-oai-brand-950" : compact ? "text-oai-gray-600 dark:text-oai-gray-400" : ""}`}
+        className={`cs-message-body min-w-0 max-w-full text-sm leading-7 [overflow-wrap:anywhere] ${user ? "cs-message-bubble" : compact ? "cs-muted" : "pr-7"}`}
       >
-        <div ref={contentRef}>
-          {60000 < full.length ? (
-            <p className="whitespace-pre-wrap">
-              <HighlightedText text={text} query={query} />
-            </p>
-          ) : (
-            <div className="[&_p]:my-2 [&_p:first-child]:mt-0 [&_h1]:my-3 [&_h1]:text-xl [&_h2]:my-3 [&_h2]:text-lg [&_h3]:my-2 [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_pre]:my-3 [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-oai-gray-50 [&_pre]:p-3 dark:[&_pre]:bg-oai-gray-800/60 [&_code]:font-mono [&_code]:text-xs [&_blockquote]:border-l-2 [&_blockquote]:border-oai-gray-300 [&_blockquote]:pl-3 [&_a]:text-oai-brand-600 [&_a]:underline dark:[&_a]:text-oai-brand-400 [&_table]:w-full [&_th]:border [&_th]:border-oai-gray-200 [&_th]:p-2 [&_td]:border [&_td]:border-oai-gray-200 [&_td]:p-2 dark:[&_td]:border-oai-gray-700 dark:[&_th]:border-oai-gray-700 [&_mark]:rounded-sm [&_mark]:bg-amber-200 [&_mark]:text-oai-black dark:[&_mark]:bg-amber-900 dark:[&_mark]:text-amber-100">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                rehypePlugins={plugins}
-                components={{
-                  ...markdownComponents,
-                  pre: ({ children }) => (
-                    <SessionCodeBlock onCopy={onCopy} complete={lazy.complete && text === full}>
-                      {children}
-                    </SessionCodeBlock>
-                  ),
-                }}
-                urlTransform={safeLink}
-              >
-                {text}
-              </ReactMarkdown>
-            </div>
-          )}
-        </div>
+        <div ref={contentRef}>{renderBody()}</div>
         {rawHit ? (
           <div className="mt-2 rounded-md bg-oai-gray-50 px-3 py-2 text-xs dark:bg-oai-gray-800">
             <p className="mb-1 text-oai-gray-600 dark:text-oai-gray-400">
@@ -537,7 +598,9 @@ export function MessageContent({
             )}
           </button>
         ) : null}
-        {expanded || lazy.error || lazy.busy ? <ContentLoadControl content={lazy} /> : null}
+        {expanded || lazy.error || lazy.busy ? (
+          <ContentLoadControl content={lazy} />
+        ) : null}
         {message.images?.length ? (
           <div className="mt-2 flex flex-wrap gap-2">
             {message.images.map((image, index) => (
@@ -551,28 +614,72 @@ export function MessageContent({
 }
 
 export function ProcessStep(props) {
-  return props.step.kind === "group" ? <ProcessGroup {...props} /> : <SingleProcessStep {...props} />;
+  return props.step.kind === "group" ? (
+    <ProcessGroup {...props} />
+  ) : (
+    <SingleProcessStep {...props} />
+  );
 }
 
 function ProcessGroup({ step, query, onCopy, projectDir }) {
   const [expanded, setExpanded] = useState(false);
-  const forced = step.children.some(child => { return textHits(stepText(child), query); });
+  const forced = step.children.some((child) => {
+    return textHits(stepText(child), query);
+  });
   const Icon = step.category === "mcp" ? Network : Search;
-  const targets = step.children.map(child => { return toolTarget(child.call, projectDir); }).filter(Boolean).join(" · ");
+  const targets = step.children
+    .map((child) => {
+      return toolTarget(child.call, projectDir);
+    })
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <details open={expanded || forced} data-session-group=""
-      onToggle={event => { if (!forced) setExpanded(event.currentTarget.open); }}
-      className="min-w-0">
+    <details
+      open={expanded || forced}
+      data-session-group=""
+      onToggle={(event) => {
+        if (!forced) setExpanded(event.currentTarget.open);
+      }}
+      className="min-w-0"
+    >
       <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-2 text-xs text-oai-gray-600 hover:bg-oai-gray-50 dark:text-oai-gray-400 dark:hover:bg-oai-gray-800/50 [&::-webkit-details-marker]:hidden">
-        <ChevronRight size={12} className={`shrink-0 ${expanded || forced ? "rotate-90" : ""}`} />
+        <ChevronRight
+          size={12}
+          className={`shrink-0 ${expanded || forced ? "rotate-90" : ""}`}
+        />
         <Icon size={14} className="shrink-0" />
-        <span className="max-w-[65%] shrink-0 truncate font-medium" title={step.server}>{copy(`clisessions.group_steps.${step.category}`, { count: step.children.length, server: step.server || "" })}</span>
-        <span className="min-w-0 flex-1 truncate" title={targets}><HighlightedText text={targets} query={query} /></span>
-        <CheckCircle2 size={14} className="shrink-0 text-emerald-700 dark:text-emerald-400" aria-label={copy("clisessions.status.success")} />
+        <span
+          className="max-w-[65%] shrink-0 truncate font-medium"
+          title={step.server}
+        >
+          {copy(`clisessions.group_steps.${step.category}`, {
+            count: step.children.length,
+            server: step.server || "",
+          })}
+        </span>
+        <span className="min-w-0 flex-1 truncate" title={targets}>
+          <HighlightedText text={targets} query={query} />
+        </span>
+        <CheckCircle2
+          size={14}
+          className="shrink-0 text-emerald-700 dark:text-emerald-400"
+          aria-label={copy("clisessions.status.success")}
+        />
       </summary>
-      {expanded || forced ? <div className="ml-4 border-l border-oai-gray-200 pl-2 dark:border-oai-gray-700">
-        {step.children.map(child => <ProcessStep key={child.key} step={child} query={query} onCopy={onCopy} projectDir={projectDir} />)}
-      </div> : null}
+      {expanded || forced ? (
+        <div className="ml-4 border-l border-oai-gray-200 pl-2 dark:border-oai-gray-700">
+          {step.children.map((child) => (
+            <div key={child.key} data-step-key={child.key}>
+              <ProcessStep
+                step={child}
+                query={query}
+                onCopy={onCopy}
+                projectDir={projectDir}
+              />
+            </div>
+          ))}
+        </div>
+      ) : null}
     </details>
   );
 }
@@ -590,32 +697,81 @@ function ProcessOutput({ output, reference, query }) {
 }
 
 function SingleProcessStep({ step, query, onCopy, projectDir }) {
+  const actions = useContext(SessionActionsContext);
+  const style = sessionReaderStyle(actions.appId);
   const [expanded, setExpanded] = useState(() => Boolean(isFailedStep(step)));
   const forced = textHits(stepText(step), query);
-  const input = useSessionText(typeof step.call?.input === "string" ? step.call.input : null, step.call?.inputRef, false);
-  const args = useSessionText(step.call?.arguments, step.call?.argumentsRef, false);
+  const input = useSessionText(
+    typeof step.call?.input === "string" ? step.call.input : null,
+    step.call?.inputRef,
+    false,
+  );
+  const args = useSessionText(
+    step.call?.arguments,
+    step.call?.argumentsRef,
+    false,
+  );
   const nativeArgs = useSessionText(null, step.call?.argsRef, false);
   const callPatch = useSessionText(null, step.call?.patchRef, false);
-  const resultPatch = useSessionText(null, step.result?.structuredPatchRef, false);
-  const resultDiff = useSessionText(step.result?.diff, step.result?.diffRef, false);
+  const resultPatch = useSessionText(
+    null,
+    step.result?.structuredPatchRef,
+    false,
+  );
+  const resultDiff = useSessionText(
+    step.result?.diff,
+    step.result?.diffRef,
+    false,
+  );
   useEffect(() => {
-    if (expanded || forced) for (const field of [input, args, nativeArgs, callPatch, resultPatch, resultDiff]) {
-      if (!field.complete && !field.busy && !field.error) void field.load(true).catch(() => {});
-    }
+    if (expanded || forced)
+      for (const field of [
+        input,
+        args,
+        nativeArgs,
+        callPatch,
+        resultPatch,
+        resultDiff,
+      ]) {
+        if (!field.complete && !field.busy && !field.error)
+          void field.load(true).catch(() => {});
+      }
   });
-  const parsed = field => { try { return field.complete && field.text ? JSON.parse(field.text) : undefined; } catch { return undefined; } };
-  step = { ...step,
-    call: step.call && { ...step.call,
-      input: step.call.inputRef ? step.call.inputRef.encoding === "json" ? parsed(input) : input.text : step.call.input,
+  const parsed = (field) => {
+    try {
+      return field.complete && field.text ? JSON.parse(field.text) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  step = {
+    ...step,
+    call: step.call && {
+      ...step.call,
+      input: step.call.inputRef
+        ? step.call.inputRef.encoding === "json"
+          ? parsed(input)
+          : input.text
+        : step.call.input,
       arguments: step.call.argumentsRef ? args.text : step.call.arguments,
       args: step.call.argsRef ? parsed(nativeArgs) : step.call.args,
-      patch: parsed(callPatch) ?? step.call.patch },
-    result: step.result && { ...step.result, structuredPatch: step.result.structuredPatch ?? parsed(resultPatch),
-      diff: step.result.diffRef ? resultDiff.text : step.result.diff },
+      patch: parsed(callPatch) ?? step.call.patch,
+    },
+    result: step.result && {
+      ...step.result,
+      structuredPatch: step.result.structuredPatch ?? parsed(resultPatch),
+      diff: step.result.diffRef ? resultDiff.text : step.result.diff,
+    },
   };
-  const thinkingContent = useSessionText(step.message?.thinking, step.message?.thinkingRef, expanded || forced);
-  const outputs = step.outputParts || [{ key: "output", output: step.output, reference: step.outputRef }];
-  const hasOutput = outputs.some(part => part.output || part.reference);
+  const thinkingContent = useSessionText(
+    step.message?.thinking,
+    step.message?.thinkingRef,
+    expanded || forced,
+  );
+  const outputs = step.outputParts || [
+    { key: "output", output: step.output, reference: step.outputRef },
+  ];
+  const hasOutput = outputs.some((part) => part.output || part.reference);
   if (step.kind === "message") {
     return (
       <MessageContent
@@ -635,9 +791,15 @@ function SingleProcessStep({ step, query, onCopy, projectDir }) {
   const category = toolCategory(step.call);
   const StepIcon = thinking
     ? Brain
-    : { command: Terminal, edit: FilePenLine, read: FileText, search: Search, mcp: Network, agent: Bot, web: Globe }[
-        category
-      ] || Wrench;
+    : {
+        command: Terminal,
+        edit: FilePenLine,
+        read: FileText,
+        search: Search,
+        mcp: Network,
+        agent: Bot,
+        web: Globe,
+      }[category] || Wrench;
   const StatusIcon =
     !patch && status === "success"
       ? CheckCircle2
@@ -648,9 +810,15 @@ function SingleProcessStep({ step, query, onCopy, projectDir }) {
     `clisessions.${patch && ["success", "failed", "pending"].includes(status) ? "patch" : "status"}.${status}`,
   );
   const payload = step.call ? toolCallPayloadText(step.call) : "";
+  const nativeLabel =
+    !style.callTitles && category
+      ? copy(`clisessions.verb.${category === "tool" ? "other" : category}`)
+      : actions.appId === "claude" && step.call?.name === "Edit"
+        ? copy("clisessions.verb.update")
+        : step.call?.name;
   const label = thinking
     ? copy("clisessions.thinking")
-    : mcp?.name || step.call?.name || copy("clisessions.tool_output");
+    : mcp?.name || nativeLabel || copy("clisessions.tool_output");
   return (
     <details
       open={expanded || forced}
@@ -665,11 +833,24 @@ function SingleProcessStep({ step, query, onCopy, projectDir }) {
           className="shrink-0 group-open:rotate-90"
           aria-hidden="true"
         />
-        <StepIcon size={14} className="shrink-0" aria-hidden="true" />
-        <span className="max-w-[40%] shrink-0 truncate font-medium" title={step.call?.name}>
+        <span
+          className="shrink-0"
+          aria-hidden="true"
+          style={{ color: "var(--reader-accent)" }}
+        >
+          {thinking ? <StepIcon size={14} /> : style.glyph}
+        </span>
+        <span
+          className="max-w-[40%] shrink-0 truncate font-medium"
+          title={step.call?.name}
+        >
           <HighlightedText text={label} query={query} />
         </span>
-        {mcp ? <span className="hidden max-w-24 truncate sm:inline">{mcp.server}</span> : null}
+        {mcp ? (
+          <span className="hidden max-w-24 truncate sm:inline">
+            {mcp.server}
+          </span>
+        ) : null}
         {target ? (
           <span
             title={toolPath(step.call) || target}
@@ -722,54 +903,82 @@ function SingleProcessStep({ step, query, onCopy, projectDir }) {
           </span>
         ) : null}
       </summary>
-      {expanded || forced ? <div className="mb-2 ml-6 min-w-0 border-l border-oai-gray-200 pl-3 dark:border-oai-gray-700">
-        {[input, args, nativeArgs, callPatch, resultPatch, resultDiff].filter(field => field.error || field.busy).map((field, index) => <ContentLoadControl key={index} content={field} />)}
-        {facts.length ? <dl className="mb-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs leading-6">
-          {facts.map(fact => <React.Fragment key={fact.key}>
-            <dt className="text-oai-gray-600 dark:text-oai-gray-400">{copy(`clisessions.fact.${fact.key}`)}</dt>
-            <dd className="break-all"><HighlightedText text={fact.value} query={query} /></dd>
-          </React.Fragment>)}
-        </dl> : null}
-        {patch ? (
-          <PatchDiff patch={patch} query={query} onCopy={onCopy} />
-        ) : null}
-        {thinking || (!patch && payload && !facts.length) ? (
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-6 text-oai-gray-600 dark:text-oai-gray-400">
-            <HighlightedText
-              text={thinking ? thinkingContent.text : payload}
-              query={query}
-            />
-          </pre>
-        ) : null}
-        {thinking ? <ContentLoadControl content={thinkingContent} /> : null}
-        {facts.length && payload ? <details open={textHits(payload, query) || undefined}>
-          <summary className="min-h-10 cursor-pointer py-3 text-xs text-oai-gray-600 dark:text-oai-gray-400">{copy("clisessions.tool_parameters")}</summary>
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-6"><HighlightedText text={payload} query={query} /></pre>
-        </details> : null}
-        {patch &&
-        payload &&
-        textHits(payload, query) &&
-        !textHits(patch.body, query) ? (
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap text-xs">
-            <HighlightedText text={payload} query={query} />
-          </pre>
-        ) : null}
-        {step.message?.thinkingTruncated ? (
-          <p className="text-xs text-oai-gray-600 dark:text-oai-gray-400">
-            {copy("clisessions.thinking_truncated")}
-          </p>
-        ) : null}
-        {hasOutput ? (
-          <>
-            <p className="mt-2 text-xs font-medium text-oai-gray-600 dark:text-oai-gray-400">
-              {copy("clisessions.tool_output")}
-            </p>
-            {outputs.map(part => (
-              <ProcessOutput key={part.key} output={part.output} reference={part.reference} query={query} />
+      {expanded || forced ? (
+        <div className="mb-2 ml-6 min-w-0 border-l border-oai-gray-200 pl-3 dark:border-oai-gray-700">
+          {[input, args, nativeArgs, callPatch, resultPatch, resultDiff]
+            .filter((field) => field.error || field.busy)
+            .map((field, index) => (
+              <ContentLoadControl key={index} content={field} />
             ))}
-          </>
-        ) : null}
-      </div> : null}
+          {facts.length ? (
+            <dl className="mb-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs leading-6">
+              {facts.map((fact) => (
+                <React.Fragment key={fact.key}>
+                  <dt className="text-oai-gray-600 dark:text-oai-gray-400">
+                    {copy(`clisessions.fact.${fact.key}`)}
+                  </dt>
+                  <dd className="break-all">
+                    <HighlightedText text={fact.value} query={query} />
+                  </dd>
+                </React.Fragment>
+              ))}
+            </dl>
+          ) : null}
+          {patch ? (
+            <PatchDiff patch={patch} query={query} onCopy={onCopy} />
+          ) : null}
+          {thinking || (!patch && payload && !facts.length) ? (
+            <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-6 text-oai-gray-600 dark:text-oai-gray-400">
+              <HighlightedText
+                text={thinking ? thinkingContent.text : payload}
+                query={query}
+              />
+            </pre>
+          ) : null}
+          {thinking ? <ContentLoadControl content={thinkingContent} /> : null}
+          {facts.length && payload ? (
+            <details open={textHits(payload, query) || undefined}>
+              <summary className="min-h-10 cursor-pointer py-3 text-xs text-oai-gray-600 dark:text-oai-gray-400">
+                {copy("clisessions.tool_parameters")}
+              </summary>
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-6">
+                <HighlightedText text={payload} query={query} />
+              </pre>
+            </details>
+          ) : null}
+          {patch &&
+          payload &&
+          textHits(payload, query) &&
+          !textHits(patch.body, query) ? (
+            <pre className="max-h-72 overflow-auto whitespace-pre-wrap text-xs">
+              <HighlightedText text={payload} query={query} />
+            </pre>
+          ) : null}
+          {step.message?.thinkingTruncated ? (
+            <p className="text-xs text-oai-gray-600 dark:text-oai-gray-400">
+              {copy("clisessions.thinking_truncated")}
+            </p>
+          ) : null}
+          {hasOutput ? (
+            <>
+              <p className="mt-2 text-xs font-medium text-oai-gray-600 dark:text-oai-gray-400">
+                <span aria-hidden="true" className="mr-1 font-mono">
+                  {style.connector}
+                </span>
+                {copy("clisessions.tool_output")}
+              </p>
+              {outputs.map((part) => (
+                <ProcessOutput
+                  key={part.key}
+                  output={part.output}
+                  reference={part.reference}
+                  query={query}
+                />
+              ))}
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </details>
   );
 }

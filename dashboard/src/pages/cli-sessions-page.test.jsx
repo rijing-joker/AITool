@@ -13,6 +13,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { CliSessionsPage } from "./CliSessionsPage";
 
@@ -29,6 +30,8 @@ const { readSession } = createRequire(import.meta.url)(
 const { previewTranscript, contentPage } = createRequire(import.meta.url)(
   "../../../src/lib/session-transcript-cache.js",
 );
+
+vi.mock("../lib/local-api-auth", () => ({ getLocalApiAuthHeaders: async () => ({}) }));
 
 vi.mock("../lib/copy", () => ({
   copy: (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key),
@@ -49,8 +52,10 @@ const session = {
 };
 
 beforeEach(() => {
+  session.appId = "claude";
   vi.clearAllMocks();
   localStorage.clear();
+  localStorage.setItem("aitool.cli-sessions.collapsed", "[]");
 });
 afterEach(() => {
   cleanup();
@@ -67,7 +72,7 @@ async function openTranscript(messages, read = null) {
         return {
           json: async () => ({
             ok: true,
-            apps: [{ id: "claude", available: true }],
+            apps: [{ id: session.appId, available: true }],
           }),
         };
       if (path.startsWith("/api/cli-sessions/list"))
@@ -81,9 +86,17 @@ async function openTranscript(messages, read = null) {
   );
   render(<CliSessionsPage />);
   fireEvent.click(await screen.findByText(session.title));
-  await waitFor(() =>
-    expect(screen.getByLabelText("clisessions.export")).not.toBeDisabled(),
-  );
+  await waitFor(() => expect(screen.getByLabelText("clisessions.export")).not.toBeDisabled());
+  fireEvent.click(screen.getByLabelText("clisessions.find"));
+}
+
+async function expandProcesses() {
+  fireEvent.click(screen.getByLabelText("clisessions.reader_settings"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "clisessions.expand_processes" }));
+}
+async function refreshList() {
+  fireEvent.click(screen.getAllByLabelText("clisessions.details").find(node => !node.closest("[hidden]")));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "clisessions.refresh" }));
 }
 
 function expandStep(label) {
@@ -104,7 +117,7 @@ it("loads full lazy tool arguments and patch objects only after disclosure", asy
     return { ok: true, ...previewTranscript(full) };
   });
   expect(refs).toEqual([]);
-  fireEvent.click(screen.getByRole("button", { name: "clisessions.expand_processes" }));
+  await expandProcesses();
   expandStep("apply_patch");
   await waitFor(() => expect(refs.sort()).toEqual(["1:call:0:input", "1:call:0:patch"]));
   expect((await screen.findAllByText("test.txt")).length).toBeGreaterThan(0);
@@ -152,7 +165,8 @@ it("counts rejected lazy Codex patches before loading their bodies", async () =>
   }
 });
 
-it("keeps successful groups collapsed and opens matching children without merging failures", async () => {
+it("keeps Codex successful groups collapsed and opens matching children without merging failures", async () => {
+  session.appId = "codex";
   await openTranscript([
     { role: "user", content: "Inspect files" },
     { role: "assistant", content: "", toolCalls: [
@@ -167,7 +181,7 @@ it("keeps successful groups collapsed and opens matching children without mergin
     { role: "assistant", content: "Done" },
   ]);
   expect(screen.getByText("failed read")).toBeInTheDocument();
-  fireEvent.click(screen.getByText("clisessions.expand_processes"));
+  await expandProcesses();
   const group = document.querySelector("[data-session-group]");
   expect(group).not.toHaveAttribute("open");
   expect(screen.queryByText("GROUPNEEDLE")).not.toBeInTheDocument();
@@ -251,7 +265,7 @@ it("loads each result of a repeated call independently and keeps earlier and sho
     }
     return { ok: true, ...(url.searchParams.get("preview") === "1" ? previewTranscript(full) : full) };
   });
-  fireEvent.click(screen.getByText("clisessions.expand_processes"));
+  await expandProcesses();
   expandStep("Bash");
   await screen.findByText(/SECONDTAIL$/);
   expect(screen.getByText(/^FIRST_OUTPUT/)).toBeInTheDocument();
@@ -365,7 +379,7 @@ it("counts and highlights failures parsed from native Claude tool results", asyn
     expect(
       screen.getByText('clisessions.process_failed:{"count":2}'),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByText("clisessions.expand_processes"));
+    await expandProcesses();
     const failed = screen.getByText("Bash").closest("details");
     expect(failed).toHaveClass("bg-red-50/60");
     expect(failed).toHaveTextContent("Checks failed");
@@ -421,9 +435,7 @@ it("shows change counts with distinct applied, failed and unconfirmed states", a
       })),
     },
   ]);
-  fireEvent.click(
-    screen.getByRole("button", { name: "clisessions.expand_processes" }),
-  );
+  await expandProcesses();
   const applied = screen.getByText("apply_patch_success").closest("details");
   expandStep("apply_patch_success");
   expect(applied.querySelector("summary")).toHaveTextContent(
@@ -469,9 +481,7 @@ it("expands truncated patches and reveals search hits beyond the preview", async
       ],
     },
   ]);
-  fireEvent.click(
-    screen.getByRole("button", { name: "clisessions.expand_processes" }),
-  );
+  await expandProcesses();
   expandStep("apply_patch");
   expect(screen.queryByText("+deep-needle")).not.toBeInTheDocument();
   fireEvent.click(
@@ -496,9 +506,9 @@ it("expands truncated patches and reveals search hits beyond the preview", async
 it("refreshes the list without requiring an abort signal", async () => {
   await openTranscript([{ role: "user", content: "refresh fixture" }]);
   fireEvent.click(screen.getByLabelText("clisessions.back"));
-  fireEvent.click(screen.getByLabelText("clisessions.refresh"));
+  await refreshList();
   await waitFor(() =>
-    expect(screen.getByLabelText("clisessions.refresh")).not.toBeDisabled(),
+    expect(screen.getAllByLabelText("clisessions.details")[0]).not.toBeDisabled(),
   );
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
@@ -509,7 +519,7 @@ it.each([
   ["failure", "before"],
   ["failure", "after"],
 ])(
-  "ignores a stale refresh %s arriving %s the current app's list",
+  "preserves the selected source while another source refresh %s arrives %s its list",
   async (outcome, order) => {
     let claudeReads = 0;
     let finishRefresh;
@@ -556,14 +566,18 @@ it.each([
     );
     render(<CliSessionsPage />);
     await screen.findByText(session.title);
-    fireEvent.click(screen.getByLabelText("clisessions.refresh"));
-    fireEvent.click(screen.getByRole("tab", { name: "pswitch.tab.codex" }));
+    await waitFor(() => expect(screen.queryByText(session.title)).toBeInTheDocument());
+    await act(async () => finishCodex());
+    await refreshList();
+    await waitFor(() => expect(typeof finishRefresh).toBe("function"));
+    await userEvent.click(screen.getByRole("combobox", { name: "clisessions.choose_app" }));
+    await userEvent.click(await screen.findByRole("option", { name: /pswitch.tab.codex/ }));
 
     if (order === "before") {
       await act(async () => {
         finishRefresh();
       });
-      expect(screen.getByLabelText("clisessions.refresh")).toBeDisabled();
+      expect(screen.getByRole("combobox", { name: "clisessions.choose_app" })).toHaveTextContent("pswitch.tab.codex");
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     }
     await act(async () => {
@@ -574,12 +588,12 @@ it.each([
         finishRefresh();
       });
     expect(
-      screen.getByRole("tab", { name: "pswitch.tab.codex" }),
-    ).toHaveAttribute("aria-selected", "true");
+      screen.getByRole("combobox", { name: "clisessions.choose_app" }),
+    ).toHaveTextContent("pswitch.tab.codex");
     expect(screen.getByText(codexSession.title)).toBeInTheDocument();
-    expect(screen.queryByText(session.title)).not.toBeInTheDocument();
-    expect(screen.getByLabelText("clisessions.refresh")).not.toBeDisabled();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "clisessions.choose_app" })).toHaveTextContent("pswitch.tab.codex");
+    if (outcome === "failure") expect(screen.getByRole("alert")).toHaveTextContent("clisessions.partial_sources");
+    else expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   },
 );
 
@@ -637,10 +651,10 @@ it("lists sessions for the active app and opens the transcript", async () => {
   render(<CliSessionsPage />);
   await screen.findByText("Fix the login bug");
   fireEvent.click(screen.getByText("Fix the login bug"));
-  await screen.findByText("Fix the login bug", { selector: "p" });
+  await within(document.querySelector(".cs-reader-scroll")).findByText("Fix the login bug");
   expect(screen.getByText("clisessions.role.user")).toBeInTheDocument();
-  expect(screen.getByText("clisessions.role.assistant")).toBeInTheDocument();
-  expect(screen.getByText(/On it\./)).toBeInTheDocument();
+  expect(screen.getAllByText("clisessions.role.assistant")[0]).toBeInTheDocument();
+  expect(within(document.querySelector(".cs-reader-scroll")).getByText(/On it\./)).toBeInTheDocument();
   // Reader-header usage chips: tokens, active span and the estimated cost.
   // The token format is Intl-locale-dependent — derive the expectation.
   const expectedTokens = new Intl.NumberFormat(undefined, {
@@ -750,14 +764,13 @@ it("renders thinking rows, auto-opens search hits inside collapsed blocks, and e
   await waitFor(() =>
     expect(screen.getByLabelText("clisessions.export")).not.toBeDisabled(),
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "clisessions.expand_processes" }),
-  );
+  await expandProcesses();
   // Thinking row renders as a collapsed block with its label.
   const thinking = await screen.findByText("clisessions.thinking");
   expect(thinking.closest("details").open).toBe(false);
 
   // Searching for a term that only appears inside the collapsed blocks opens them.
+  fireEvent.click(screen.getByLabelText("clisessions.find"));
   const search = screen.getByLabelText("clisessions.find");
   fireEvent.change(search, { target: { value: "needle" } });
   await waitFor(() => {
@@ -802,7 +815,7 @@ it("keeps list search separate from transcript search and preserves it on return
   await waitFor(() =>
     expect(screen.getByLabelText("clisessions.export")).not.toBeDisabled(),
   );
-  expect(screen.getByLabelText("clisessions.find")).toHaveValue("");
+  expect(screen.getByLabelText("clisessions.find")).toHaveAttribute("type", "button");
   fireEvent.click(screen.getByLabelText("clisessions.back"));
   expect(screen.getByLabelText("clisessions.search")).toHaveValue("login");
 });
@@ -844,12 +857,9 @@ it("renders markdown, pairs tool results, filters changes and navigates matching
   expect(screen.getByRole("heading", { name: "Finished" })).toBeInTheDocument();
   expect(screen.getByText("Bold result").tagName).toBe("STRONG");
   expect(screen.queryByRole("img")).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "remote" })).toHaveAttribute(
-    "rel",
-    "noopener noreferrer",
-  );
+  expect(screen.getByRole("button", { name: "clisessions.image.load_remote" })).toBeEnabled();
   expect(screen.queryByText("paired output")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByText("clisessions.expand_processes"));
+  await expandProcesses();
   expandStep("apply_patch");
   expect(screen.getByText("apply_patch").closest("details")).toHaveTextContent(
     "paired output",
@@ -861,7 +871,6 @@ it("renders markdown, pairs tool results, filters changes and navigates matching
     target: { value: "needle" },
   });
   await screen.findByText('clisessions.find_count:{"current":1,"count":2}');
-  fireEvent.click(screen.getByRole("button", { name: "clisessions.outline" }));
   const outline = screen.getByRole("navigation", {
     name: "clisessions.outline",
   });
@@ -987,10 +996,10 @@ it("cancels a transcript on return and ignores it after a different session is o
   fireEvent.click(screen.getByLabelText("clisessions.back"));
   expect(oldSignal.aborted).toBe(true);
   fireEvent.click(screen.getByText(other.title));
-  await screen.findByText("Current transcript");
+  await within(document.querySelector(".cs-reader-scroll")).findByText("Current transcript");
   await act(async () => finishOld());
   expect(screen.queryByText("Stale transcript")).not.toBeInTheDocument();
-  expect(screen.getByText("Current transcript")).toBeInTheDocument();
+  expect(within(document.querySelector(".cs-reader-scroll")).getByText("Current transcript")).toBeInTheDocument();
 });
 
 function mockSessionNavigation() {
@@ -1025,7 +1034,8 @@ it("returns to the filtered list with browser back and restores the reader with 
     target: { value: "login" },
   });
   fireEvent.click(screen.getByRole("button", { name: /Fix the login bug/ }));
-  await screen.findByText("Navigation transcript");
+  await waitFor(() => expect(document.querySelector(".cs-reader-scroll")).not.toBeNull());
+  await within(document.querySelector(".cs-reader-scroll")).findByText("Navigation transcript");
   expect(new URLSearchParams(router.state.location.search).get("session")).toBe(
     session.sessionId,
   );
@@ -1036,7 +1046,8 @@ it("returns to the filtered list with browser back and restores the reader with 
   expect(screen.getByLabelText("clisessions.search")).toHaveValue("login");
   expect(screen.queryByText("Navigation transcript")).not.toBeInTheDocument();
   await act(async () => router.navigate(1));
-  await screen.findByText("Navigation transcript");
+  await waitFor(() => expect(document.querySelector(".cs-reader-scroll")).not.toBeNull());
+  await within(document.querySelector(".cs-reader-scroll")).findByText("Navigation transcript");
   fireEvent.click(screen.getByLabelText("clisessions.back"));
   expect(screen.getByLabelText("clisessions.search")).toHaveValue("login");
 });
@@ -1046,7 +1057,8 @@ it("restores a directly opened reader and returns to its list without leaving th
   const { router } = render(<CliSessionsPage />, [
     "/cli-sessions?app=claude&sessionApp=claude&session=s-1",
   ]);
-  await screen.findByText("Navigation transcript");
+  await waitFor(() => expect(document.querySelector(".cs-reader-scroll")).not.toBeNull());
+  await within(document.querySelector(".cs-reader-scroll")).findByText("Navigation transcript");
   expect(fetchMock).toHaveBeenCalledWith(
     expect.stringContaining(encodeURIComponent(session.sourcePath)),
     expect.anything(),
@@ -1075,4 +1087,56 @@ it("offers recovery for an unknown session without reading a URL-supplied file p
     false,
   );
   expect(screen.queryByText("clisessions.unavailable")).not.toBeInTheDocument();
+});
+
+it("requires a fresh deletion preview and sends its revision only after confirmation", async () => {
+  const fetchMock = vi.fn(async (url, options) => {
+    if (url === "/api/cli-sessions") return { json: async () => ({ ok: true, schemaVersion: 2, apps: [{ id: "claude", available: true }] }) };
+    if (String(url).startsWith("/api/cli-sessions/list")) return { json: async () => ({ ok: true, sessions: [session] }) };
+    if (url === "/api/cli-sessions/delete-preview") return { ok: true, json: async () => ({ ok: true, outcomes: [{ app: "claude", sessionId: session.sessionId, sourcePath: session.sourcePath, title: session.title, revision: "confirmed-v1", ok: true }] }) };
+    if (url === "/api/cli-sessions/delete") return { ok: true, json: async () => ({ ok: true, outcomes: [{ app: "claude", sessionId: session.sessionId, sourcePath: session.sourcePath, ok: true }] }) };
+    return { ok: true, json: async () => ({ ok: true, enabled: false, terminals: [], preferredTerminal: "auto" }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<CliSessionsPage/>);
+  await screen.findByText(session.title);
+  fireEvent.click(within(document.querySelector(".cs-session-row")).getByLabelText("clisessions.details"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "clisessions.delete" }));
+  await screen.findByRole("dialog", { name: "clisessions.delete_title" });
+  await waitFor(() => expect(screen.getByRole("button", { name: "clisessions.delete_confirm" })).not.toBeDisabled());
+  expect(fetchMock.mock.calls.filter(([url]) => url === "/api/cli-sessions/delete")).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "clisessions.delete_confirm" }));
+  await screen.findByText("clisessions.empty");
+  const request = fetchMock.mock.calls.find(([url]) => url === "/api/cli-sessions/delete");
+  expect(JSON.parse(request[1].body).items[0]).toEqual({ app: "claude", sessionId: session.sessionId, sourcePath: session.sourcePath, revision: "confirmed-v1" });
+});
+
+it("copies all lazy text blocks from a single message without losing the earlier block", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const values = ["A".repeat(8000) + "FIRSTTAIL", "B".repeat(8000) + "SECONDTAIL"];
+  await openTranscript([{ role: "user", content: values.join("\n"), blocks: values.map((text, index) => ({ type: "text", text: text.slice(0,1200), textRef: { id: `0:block:${index}:text`, length: text.length } })) }], url => {
+    if (url.pathname.endsWith("/content")) { const index = Number(url.searchParams.get("ref").split(":")[2]); return { ok: true, content: values[index], nextOffset: values[index].length }; }
+    return { ok: true, revision: "v1", preview: true, messages: [{ role: "user", content: values.join("\n").slice(0,1200), blocks: values.map((text, index) => ({ type: "text", text: text.slice(0,1200), textRef: { id: `0:block:${index}:text`, length: text.length } })) }] };
+  });
+  fireEvent.click(screen.getByLabelText("clisessions.copy_message"));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(values.join("\n")));
+});
+
+it("navigates adjacent sessions in the displayed project-group order", async () => {
+  const rows = [
+    { ...session, sessionId: "a-new", title: "A newest", projectDir: "/a", sourcePath: "/fixture/a-new.jsonl", lastActiveAt: 3 },
+    { ...session, sessionId: "b", title: "B middle", projectDir: "/b", sourcePath: "/fixture/b.jsonl", lastActiveAt: 2 },
+    { ...session, sessionId: "a-old", title: "A older", projectDir: "/a", sourcePath: "/fixture/a-old.jsonl", lastActiveAt: 1 },
+  ];
+  vi.stubGlobal("fetch", vi.fn(async url => {
+    if (url === "/api/cli-sessions") return { json: async () => ({ ok: true, apps: [{ id: "claude", available: true }] }) };
+    if (String(url).startsWith("/api/cli-sessions/list")) return { json: async () => ({ ok: true, sessions: rows }) };
+    return { json: async () => ({ ok: true, messages: [{ role: "user", content: "Question" }, { role: "assistant", content: "Reply" }] }) };
+  }));
+  render(<CliSessionsPage/>);
+  fireEvent.click(await screen.findByText("A newest"));
+  await screen.findByRole("heading", { name: "A newest" });
+  fireEvent.click(screen.getByLabelText("clisessions.next_session"));
+  await screen.findByRole("heading", { name: "A older" });
 });

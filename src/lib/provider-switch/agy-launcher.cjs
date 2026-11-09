@@ -9,8 +9,8 @@ socket.on("data", chunk => { data += chunk; if (data.length > 1024 * 1024) socke
 socket.on("error", () => { process.stderr.write("Antigravity launch expired. Launch again from AiTool.\n"); process.exitCode = 1; });
 socket.on("end", () => {
   try {
-    const { binary, args, env } = JSON.parse(data); data = "";
-    const child = spawn(binary, args, { env, stdio: "inherit" });
+    const { binary, args, env, cwd } = JSON.parse(data); data = "";
+    const child = spawn(binary, args, { env, cwd: cwd || undefined, stdio: "inherit" });
     child.on("error", () => { process.exitCode = 1; });
     child.on("exit", code => { process.exitCode = code || 0; });
   } catch { process.exitCode = 1; }

@@ -7,7 +7,8 @@ const sync = require("node:fs");
 const path = require("node:path");
 const { readSqliteJsonRowsAsync } = require("./sqlite-reader");
 const { statusOf } = require("./session-tool-results");
-const APPS = ["agy", "hermes", "pi", "omp", "grokbuild", "opencode", "mcode", "kimi", "dsh"];
+const addedSources = require("./session-new-sources");
+const APPS = [...addedSources.APPS, "agy", "hermes", "pi", "omp", "grokbuild", "opencode", "mcode", "kimi", "dsh"];
 const fileMetadata = new Map();
 const parse = value => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return null; } };
 const ts = (value, unit = "ms") => {
@@ -23,6 +24,7 @@ function text(value) {
   return value?.text || "";
 }
 function roots(app, home, env = {}) {
+  if (addedSources.APPS.includes(app)) return addedSources.roots(app, home, env);
   if (app === "agy") {
     const result = [path.join(home, ".gemini", "antigravity-cli"), path.join(home, ".gemini", "antigravity"), path.join(home, ".gemini", "antigravity-insiders")];
     const profiles = path.join(home, ".aitool", "provider-switch", "agy");
@@ -114,6 +116,7 @@ function database(app, root) {
   return path.join(root, app === "hermes" ? "state.db" : app === "opencode" ? "opencode.db" : "v2/sqlite/runtime-state.sqlite");
 }
 async function validateSource(app, source, home, env, validate) {
+  if (addedSources.APPS.includes(app)) return addedSources.validateSource(app, source, home, env, validate);
   const { file, id } = splitReference(source);
   if (!path.isAbsolute(file)) throw new Error("Session path must be absolute");
   await validate(file);
@@ -140,6 +143,7 @@ async function query(file, sql, validate) {
   return readSqliteJsonRowsAsync(file, sql, { readOnly: true, throwOnReadFailure: true, maxBuffer: 128 * 1024 * 1024 });
 }
 async function list(app, home, env, validate) {
+  if (addedSources.APPS.includes(app)) return addedSources.list(app, home, env, validate);
   const dirs = roots(app, home, env);
   const result = [];
   if (["hermes", "opencode", "mcode"].includes(app)) {
@@ -159,7 +163,8 @@ async function list(app, home, env, validate) {
         if (!id || (app === "mcode" && (row.visibility === "hidden" || row.archived || row.parent_session_id || ["peek", "channel", "cron"].includes(row.session_kind)))) continue;
         result.push(meta(app, id, reference(file, id), null, { title: row.title || null, projectDir: row.cwd || row.directory || row.workspace_dir || null,
           createdAt: ts(row.started_at ?? row.created_at ?? row.created_at_ms ?? row.time_created, app === "hermes" ? "seconds" : "ms"),
-          lastActiveAt: ts(row.last_activity_at ?? row.ended_at ?? row.updated_at ?? row.updated_at_ms ?? row.time_updated, app === "hermes" ? "seconds" : "ms") }));
+          lastActiveAt: ts(row.last_activity_at ?? row.ended_at ?? row.updated_at ?? row.updated_at_ms ?? row.time_updated, app === "hermes" ? "seconds" : "ms"),
+          resumeCommand: /^[\w-]+$/.test(id) ? app === "opencode" ? `opencode -s ${id}` : app === "mcode" ? `mcode --session ${id}` : null : null }));
       }
     } catch (error) { if (error.code !== "ENOENT") { /* Missing/legacy schema still permits file sources. */ } }
   }
@@ -167,7 +172,7 @@ async function list(app, home, env, validate) {
     const summaries = new Map();
     const insiders = app === "agy" && path.basename(dir) === "antigravity-insiders";
     const sessionIdentity = id => insiders ? `insiders-${id}` : id;
-    const resume = id => {
+    const resume = (id, file) => {
       if (insiders) return null;
       if (!/^[\w-]+$/.test(id)) return null;
       const profile = app === "agy" && dir.includes(`${path.sep}provider-switch${path.sep}agy${path.sep}`) ? path.dirname(dir) : null;
@@ -177,7 +182,7 @@ async function list(app, home, env, validate) {
       if (app === "omp") {
         const marker = `${path.sep}profiles${path.sep}`;
         const profile = dir.includes(marker) ? dir.slice(dir.indexOf(marker) + marker.length).split(path.sep)[0] : null;
-        return profile ? `env OMP_PROFILE=${quote(profile)} PI_PROFILE=${quote(profile)} omp --resume ${id}` : `omp --resume ${id}`;
+        return profile ? `env OMP_PROFILE=${quote(profile)} PI_PROFILE=${quote(profile)} omp --resume ${quote(file)}` : `omp --resume ${quote(file)}`;
       }
       return app === "agy" ? `agy${profile ? ` --gemini_dir=${quote(profile)}` : ""} --conversation=${id}` : app === "grokbuild" ? `grok --resume ${id}` : null;
     };
@@ -191,7 +196,7 @@ async function list(app, home, env, validate) {
             if (typeof uri !== "string" || !uri.startsWith("file:")) continue;
             try { projectDir = require("node:url").fileURLToPath(uri); break; } catch {}
           }
-          summaries.set(row.conversation_id, meta(app, sessionIdentity(row.conversation_id), null, null, { title: row.title || null, summary: row.preview?.slice(0,160) || null, projectDir, lastActiveAt: ts(row.last_modified_time), resumeCommand: resume(row.conversation_id) }));
+          summaries.set(row.conversation_id, meta(app, sessionIdentity(row.conversation_id), null, null, { title: row.title || null, summary: row.preview?.slice(0,160) || null, projectDir, lastActiveAt: ts(row.last_modified_time), resumeDirectory: dir, resumeCommand: resume(row.conversation_id) }));
         }
       } catch { /* Binary index is optional. */ }
     }
@@ -229,7 +234,7 @@ async function list(app, home, env, validate) {
         result.push(summary ? { ...summary, sourcePath: file } : meta(app, sessionIdentity(id), file, read, { projectDir: read.cwd || null, ...(read.title ? {title:read.title} : {}),
           createdAt: cached.times.length ? cached.times.reduce((a,b) => Math.min(a,b)) : null,
           lastActiveAt: cached.times.length ? cached.times.reduce((a,b) => Math.max(a,b)) : null,
-          resumeCommand: resume(id) }));
+          resumeCommand: app === "pi" ? `pi --session '${file.replaceAll("'", "'\\''")}'` : app === "opencode" ? `opencode -s ${id}` : resume(id, file) }));
       } catch { /* Corrupt/unreadable sessions are not fabricated. */ }
     }
     for (const summary of summaries.values()) if (!result.some(row => row.sessionId === summary.sessionId)) result.push(summary);
@@ -244,6 +249,11 @@ function fold(app, values) {
   const models = new Map();
   let selectedModel = null;
   for (const value of values) {
+    const event = { compaction: "compaction", model_change: "model_switch", thinking_level_change: "model_switch", branch_summary: "compaction" }[value.type];
+    if (event) {
+      messages.push({ role: "system", content: "", id: value.id, ts: ts(value.timestamp), blocks: [{ type: "event", kind: event, text: value.summary || value.modelId || value.thinkingLevel || "" }] });
+      continue;
+    }
     const row = value.message || value;
     const role = app === "agy" ? value.type === "USER_INPUT" ? "user" : value.type === "PLANNER_RESPONSE" || value.source === "MODEL" ? "assistant" : "system" : row.role === "toolResult" ? "tool" : row.role || row.type;
     if (!["user", "assistant", "tool", "system"].includes(role)) continue;
@@ -297,7 +307,16 @@ function fold(app, values) {
       for (const key of Object.keys(entry)) priced[key] += entry[key];
       models.set(priced.model, priced); message.usage = entry;
     }
-    if (message.content || message.thinking || message.toolCalls?.length || message.toolResults?.length) messages.push(message);
+    message.id = row.id || value.id;
+    message.turnId = row.turnId || row.turn_id;
+    if (parts.length) {
+      message.blocks = require("./session-blocks").nativeBlocks(parts, message.toolCalls, message.toolResults);
+      if (role === "tool") message.blocks = message.blocks.filter(block => block.type !== "text");
+      const mappedCalls = new Set(message.blocks.filter(block => block.type === "tool_call").map(block => block.call.id));
+      for (const call of message.toolCalls || []) if (!mappedCalls.has(call.id)) message.blocks.push({ type: "tool_call", call });
+      for (const result of message.toolResults || []) if (!message.blocks.some(block => block.type === "tool_result" && block.result.callId === result.callId)) message.blocks.push({ type: "tool_result", result });
+    }
+    if (message.content || message.thinking || message.toolCalls?.length || message.toolResults?.length || message.blocks?.length) messages.push(message);
   }
   usage.perModel = [...models.values()]; usage.model = usage.perModel[0]?.model || null;
   return { messages, usage: usage.totalTokens > 0 ? usage : null };
@@ -361,11 +380,12 @@ async function readFile(app, file, validate) {
     const nodes = new Map(rows.filter(row => row.id && row.type !== "session").map(row => [row.id, row]));
     const active = new Set(); let leaf = rows.filter(row => nodes.has(row.id)).at(-1);
     while (leaf && !active.has(leaf.id)) { active.add(leaf.id); leaf = nodes.get(leaf.parentId); }
-    rows = [...nodes.values()].filter(row => active.has(row.id) && row.type === "message");
+    rows = [...nodes.values()].filter(row => active.has(row.id) && true);
   }
   return { ...fold(app, rows), id: summary?.info?.id || header.id, cwd: summary?.info?.cwd || header.cwd, title: titleSlot || (app === "omp" ? header.title : null) || summary?.generated_title || summary?.session_summary };
 }
 async function read(app, source, validate) {
+  if (addedSources.APPS.includes(app)) return addedSources.read(app, source, validate);
   const { file, id } = splitReference(source);
   if (id === null) return readFile(app, file, validate);
   const tables = new Set((await query(file, "SELECT name FROM sqlite_master WHERE type='table'", validate)).map(row => row.name));
@@ -400,6 +420,7 @@ async function read(app, source, validate) {
   return fold(app, app === "mcode" ? rows.filter(row => ["user", "assistant"].includes(row.role)) : rows);
 }
 async function dependencies(app, source, validate) {
+  if (addedSources.APPS.includes(app)) return addedSources.dependencies(app, source, validate);
   const { file, id } = splitReference(source);
   if (app === "dsh") return dshDependencies(file, validate);
   const files = [await validate(file)];

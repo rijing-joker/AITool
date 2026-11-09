@@ -38,11 +38,11 @@ test("local FTS searches Chinese/code text, rejects stale sources and deletes it
     await assert.rejects(manager.refresh(), /disabled/);
   } finally { await manager.cancel(); await fs.rm(home, { recursive: true, force: true }); }
 });
-test("indexing excludes injected content, thinking, tools and oversized text tails", () => {
+test("indexing excludes injected content, thinking and tools while retaining long message tails", () => {
   assert.equal(visibleText({ role: "tool", content: "private tool result" }), "");
   assert.equal(visibleText({ role: "user", injected: true, content: "instructions" }), "");
   assert.equal(visibleText({ role: "assistant", content: "visible", thinking: "private", toolCalls: [{ input: "private" }] }), "visible");
-  assert.equal(visibleText({ role: "user", content: "x".repeat(20001) }).length, 20000);
+  assert.equal(visibleText({ role: "user", content: "x".repeat(20001) }).length, 20001);
 });
 
 test("concurrent refreshes and cancellation leave no index worker alive after opt-out", async () => {

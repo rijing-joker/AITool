@@ -90,7 +90,7 @@ async function launch(row, { spawnImpl = spawn, resolve = resolveBinaryPath, pla
 // A private Unix socket passes credentials to the terminal child, including
 // terminals that reuse a GUI process and discard the launcher's environment.
 // The .command file and process arguments contain only paths.
-async function launchBroker(binary, args, env) {
+async function launchBroker(binary, args, env, cwd) {
   const root = path.join(paths.providerSwitchRoot(), "agy-launches");
   await privateDirectory(root, paths.providerSwitchRoot());
   const directory = await fs.mkdtemp(path.join(root, "launch-"));
@@ -99,7 +99,7 @@ async function launchBroker(binary, args, env) {
   const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
   await fs.writeFile(script, `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(path.join(__dirname, "agy-launcher.cjs"))} ${quote(socket)}\n`, { mode: 0o700 });
   const server = require("node:net").createServer(connection => {
-    connection.end(JSON.stringify({ binary, args, env }));
+    connection.end(JSON.stringify({ binary, args, env, cwd }));
     void close();
   });
   let timeout;

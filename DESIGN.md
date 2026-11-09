@@ -102,3 +102,7 @@ Publish a changed appearance after its storage operation succeeds. A failed save
 - Big metric: cap with `clamp()`/responsive font so it never clips at 360px.
 - Data tables: collapse secondary columns below `sm`; keep the key metric on-screen (no horizontal scroll for core data). Detail goes to the profile/expand view.
 - Touch targets ≥40px; tap feedback via `active:` states.
+
+## CLI Sessions — CC Switch parity
+
+The `/cli-sessions` surface follows cc-switch bd487e8 within the existing AiTool shell. Its scoped `cli-sessions.css` uses neutral reading backgrounds, orange primary actions and provider-specific reader accents. It replaces the shared PageHeader/PageTabs/max-width management layout on this route only: 56px session rows, a compact source/search/grouping control row, 820px reading rows and a 260px desktop outline. Phone reading starts with the outline closed and keeps coarse-pointer actions at least 40px. Session menus, image previews and operation dialogs carry the same local tokens through portals. Other pages retain the shared tokens above.

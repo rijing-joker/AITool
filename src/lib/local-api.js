@@ -1643,7 +1643,9 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
       if (handled) return;
     }
 
-    // --- CLI session history (cc-switch session_manager port, read-only) ---
+    if (await require("./cli-sessions-api").handle(req, res, url, { json, readJsonBody, isAuthorizedLocalMutation, sessionSearch })) return;
+
+    // --- CLI session history (cc-switch session_manager port) ---
     if (p === "/api/cli-sessions" || p.startsWith("/api/cli-sessions/")) {
       const sessions = require("./sessions");
       if (p.startsWith("/api/cli-sessions/search")) {
@@ -1686,7 +1688,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
         const app = url.searchParams.get("app") || "claude";
         const sourcePath = url.searchParams.get("path") || "";
         try {
-          const session = await sessions.readSession({ app, sourcePath, preview: url.searchParams.get("preview") === "1" });
+          const session = await sessions.readSession({ app, sourcePath, preview: url.searchParams.get("preview") === "1", format: url.searchParams.get("format") });
           // Reader-header cost (cc-switch 31e5ae3): price each model's share of
           // the session at its own rate (mixed-model sessions), using the
           // session's own input semantics.

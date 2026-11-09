@@ -48,6 +48,7 @@ const CONTENT_PAGE_CHARS = 128 * 1024;
 
 function previewTranscript(session) {
   const messages = session.messages.map(message => ({ ...message,
+    blocks: undefined,
     ...(message.toolCalls ? { toolCalls: message.toolCalls.map(call => ({ ...call })) } : {}),
     ...(message.toolResults ? { toolResults: message.toolResults.map(result => ({ ...result })) } : {}),
   }));
@@ -81,6 +82,13 @@ function previewTranscript(session) {
 
 function contentPage(session, { revision, ref, offset = 0, limit = CONTENT_PAGE_CHARS }) {
   if (revision !== session.revision) throw new Error("Session changed; reload before reading more content");
+  if (String(ref).includes(":block:")) {
+    const value = require("./session-blocks").blockValue(session, ref);
+    const start = Number(offset), count = Number(limit);
+    if (!Number.isSafeInteger(start) || start < 0 || start > value.length || !Number.isSafeInteger(count) || count <= 0) throw new Error("Invalid content range");
+    const end = Math.min(value.length, start + Math.min(count, CONTENT_PAGE_CHARS));
+    return { content: value.slice(start, end), offset: start, nextOffset: end, total: value.length, complete: end === value.length };
+  }
   const match = String(ref || "").match(/^(\d+):(?:(content|thinking)|(result|call):(\d+):(content|output|structuredPatch|diff|input|args|arguments|patch))$/);
   if (!match || !Number.isSafeInteger(Number(offset)) || Number(offset) < 0 ||
       !Number.isSafeInteger(Number(limit)) || Number(limit) <= 0) throw new Error("Invalid session content reference or range");

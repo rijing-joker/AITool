@@ -2594,7 +2594,7 @@ clisessions.patch.pending,ui,CliSessionsPage,TranscriptRow,patch_pending,Unconfi
 clisessions.patch.show_more,ui,CliSessionsPage,PatchDiff,show_more,Show {{count}} more lines,,active
 clisessions.image.alt,ui,CliSessionsPage,TranscriptImage,image_alt,Attached image {{count}},,active
 clisessions.image.unavailable,ui,CliSessionsPage,TranscriptImage,image_unavailable,Image could not be displayed,,active
-clisessions.image.oversized,ui,CliSessionsPage,TranscriptRow,image_oversized,"Image too large to load inline",,active
+clisessions.image.oversized,ui,CliSessionsPage,TranscriptRow,image_oversized,Image exceeds the preview limit,,active
 clisessions.export,clisessions,CliSessionsPage,CliSessionsPage,export,Export as Markdown,,active
 pswitch.catalog.add_model,pswitch,ProviderSwitchPage,ProviderEditDialog,catalog_add_model,Add manually,,active
 pswitch.catalog.picker_title,pswitch,ProviderSwitchPage,ProviderEditDialog,catalog_picker_title,Available models ({{count}}),,active
@@ -2912,7 +2912,7 @@ clisessions.filter.conversation,clisessions,CliSessionsPage,CliSessionsPage,filt
 clisessions.filter.changes,clisessions,CliSessionsPage,CliSessionsPage,filter_changes,Changes,,active
 clisessions.outline,clisessions,CliSessionsPage,CliSessionsPage,outline,Outline,,active
 clisessions.find,clisessions,CliSessionsPage,CliSessionsPage,find,Find in transcript,,active
-clisessions.find_count,clisessions,CliSessionsPage,CliSessionsPage,find_count,{{current}} / {{count}} matching turns,,active
+clisessions.find_count,clisessions,CliSessionsPage,CliSessionsPage,find_count,{{current}} / {{count}} matches,,active
 clisessions.find_previous,clisessions,CliSessionsPage,CliSessionsPage,find_previous,Previous matching turn,,active
 clisessions.find_next,clisessions,CliSessionsPage,CliSessionsPage,find_next,Next matching turn,,active
 clisessions.find_clear,clisessions,CliSessionsPage,CliSessionsPage,find_clear,Clear transcript search,,active
@@ -3869,7 +3869,7 @@ limits.cursor.connection.description,dashboard,LimitsPage,CursorConnectionContro
 limits.cursor.connection.privacy,dashboard,LimitsPage,CursorConnectionControl,privacy,Your sign-in credentials stay on this device and are never sent to TokenTracker servers.,,active
 
 clisessions.content_search,dashboard,CliSessionsPage,SessionSearchControls,label,"Search message text",,active
-clisessions.content_search_hint,dashboard,CliSessionsPage,SessionSearchControls,label,"Build a local index of visible messages. Each message indexes up to 20,000 characters. Turning this off deletes the index; it is never uploaded.",,active
+clisessions.content_search_hint,dashboard,CliSessionsPage,SessionSearchControls,label,Build a local index of visible message text. Turning this off deletes the index; it is never uploaded.,,active
 clisessions.content_search_enable,dashboard,CliSessionsPage,SessionSearchControls,label,"Enable message search",,active
 clisessions.content_search_disable,dashboard,CliSessionsPage,SessionSearchControls,label,"Disable and delete index",,active
 clisessions.content_search_refresh,dashboard,CliSessionsPage,SessionSearchControls,label,"Update index",,active
@@ -3936,3 +3936,68 @@ proxy.manual_balance.incomplete,ui,*,UpstreamIntegration,incomplete,Local reques
 proxy.requests.speed.detail_total,ui,*,UpstreamIntegration,detail_total,Output speed (whole request),,active
 proxy.requests.speed.detail_ttft,ui,*,UpstreamIntegration,detail_ttft,Generation speed (after first token),,active
 pswitch.hub_keys.reload,ui,*,UpstreamIntegration,reload,Reload key list,,active
+clisessions.choose_app,clisessions,CliSessionsPage,CliSessionsPage,choose_app,Choose application,,active
+clisessions.archived,clisessions,CliSessionsPage,CliSessionsPage,archived,Archived,,active
+clisessions.body_prefix,clisessions,CliSessionsPage,CliSessionsPage,body_prefix,Message:,,active
+clisessions.last_prefix,clisessions,CliSessionsPage,CliSessionsPage,last_prefix,Last:,,active
+clisessions.select,clisessions,CliSessionsPage,CliSessionsPage,select,Select sessions,,active
+clisessions.select_session,clisessions,CliSessionsPage,CliSessionsPage,select_session,Select {{title}},,active
+clisessions.select_visible,clisessions,CliSessionsPage,CliSessionsPage,select_visible,Select visible,,active
+clisessions.clear_selection,clisessions,CliSessionsPage,CliSessionsPage,clear_selection,Clear selection,,active
+clisessions.selected_count,clisessions,CliSessionsPage,CliSessionsPage,selected_count,{{count}} sessions selected,,active
+clisessions.cancel,clisessions,CliSessionsPage,CliSessionsPage,cancel,Cancel,,active
+clisessions.close,clisessions,CliSessionsPage,CliSessionsPage,close,Close,,active
+clisessions.delete,clisessions,CliSessionsPage,CliSessionsPage,delete,Delete…,,active
+clisessions.delete_title,clisessions,CliSessionsPage,CliSessionsPage,delete_title,Delete sessions?,,active
+clisessions.delete_hint,clisessions,CliSessionsPage,CliSessionsPage,delete_hint,This removes the selected native session history. Existing usage statistics are kept.,,active
+clisessions.delete_confirm,clisessions,CliSessionsPage,CliSessionsPage,delete_confirm,Delete sessions,,active
+clisessions.deleted,clisessions,CliSessionsPage,CliSessionsPage,deleted,Deleted {{count}} sessions,,active
+clisessions.delete_reason.agy,clisessions,CliSessionsPage,CliSessionsPage,agy,Delete this session in Antigravity.,,active
+clisessions.delete_reason.mcode,clisessions,CliSessionsPage,CliSessionsPage,mcode,Delete this session in MiniMax Code.,,active
+clisessions.delete_reason.dsh,clisessions,CliSessionsPage,CliSessionsPage,dsh,Delete this session in DeepSeek Harness.,,active
+clisessions.delete_reason.copilot,clisessions,CliSessionsPage,CliSessionsPage,copilot,Delete this session in Copilot CLI.,,active
+clisessions.resume,clisessions,CliSessionsPage,CliSessionsPage,resume,Resume,,active
+clisessions.launched,clisessions,CliSessionsPage,CliSessionsPage,launched,Session opened in the terminal,,active
+clisessions.previous_session,clisessions,CliSessionsPage,CliSessionsPage,previous_session,Previous session,,active
+clisessions.next_session,clisessions,CliSessionsPage,CliSessionsPage,next_session,Next session,,active
+clisessions.copy_cd_resume,clisessions,CliSessionsPage,CliSessionsPage,copy_cd_resume,Copy cd + resume command,,active
+clisessions.copy_markdown,clisessions,CliSessionsPage,CliSessionsPage,copy_markdown,Copy conversation as Markdown,,active
+clisessions.copy_turn,clisessions,CliSessionsPage,CliSessionsPage,copy_turn,Copy this turn,,active
+clisessions.include_thinking,clisessions,CliSessionsPage,CliSessionsPage,include_thinking,Include thinking when copying,,active
+clisessions.reader_settings,clisessions,CliSessionsPage,CliSessionsPage,reader_settings,Reading options,,active
+clisessions.show_injected,clisessions,CliSessionsPage,CliSessionsPage,show_injected,Show injected context,,active
+clisessions.injected,clisessions,CliSessionsPage,CliSessionsPage,injected,Injected context,,active
+clisessions.latest,clisessions,CliSessionsPage,CliSessionsPage,latest,Latest,,active
+clisessions.more_failures,clisessions,CliSessionsPage,CliSessionsPage,more_failures,{{count}} more failures,,active
+clisessions.event.aborted,clisessions,CliSessionsPage,CliSessionsPage,aborted,Interrupted,,active
+clisessions.event.compaction,clisessions,CliSessionsPage,CliSessionsPage,compaction,Context compacted,,active
+clisessions.event.model_switch,clisessions,CliSessionsPage,CliSessionsPage,model_switch,Model changed,,active
+clisessions.stream_progress,clisessions,CliSessionsPage,CliSessionsPage,stream_progress,Loading {{loaded}} / {{total}} messages,,active
+clisessions.sources,clisessions,CliSessionsPage,CliSessionsPage,sources,Where session history is stored,,active
+clisessions.sources_hint,clisessions,CliSessionsPage,CliSessionsPage,sources_hint,AiTool reads the session history saved by each application on this machine.,,active
+clisessions.partial_sources,clisessions,CliSessionsPage,CliSessionsPage,partial_sources,Some session sources could not be read,,active
+clisessions.operations_unavailable,clisessions,CliSessionsPage,CliSessionsPage,operations_unavailable,Update the local AiTool service to use session operations.,,active
+clisessions.operation_failed,clisessions,CliSessionsPage,CliSessionsPage,operation_failed,The operation could not complete,,active
+clisessions.operation_retry,clisessions,CliSessionsPage,CliSessionsPage,operation_retry,"Check that the CLI, terminal and project directory are available, then try again.",,active
+clisessions.reveal,clisessions,CliSessionsPage,CliSessionsPage,reveal,Show in file manager,,active
+clisessions.image.preview,clisessions,CliSessionsPage,CliSessionsPage,preview,Preview image,,active
+clisessions.image.fit,clisessions,CliSessionsPage,CliSessionsPage,fit,Fit to window,,active
+clisessions.image.actual,clisessions,CliSessionsPage,CliSessionsPage,actual,Actual size,,active
+clisessions.image.copy,clisessions,CliSessionsPage,CliSessionsPage,copy,Copy image,,active
+clisessions.image.load_remote,clisessions,CliSessionsPage,CliSessionsPage,load_remote,Load remote image,,active
+clisessions.terminal_settings,clisessions,CliSessionsPage,CliSessionsPage,terminal_settings,Terminal settings,,active
+clisessions.terminal_hint,clisessions,CliSessionsPage,CliSessionsPage,terminal_hint,"Resume sessions in an installed terminal. If none is available, copy the resume command.",,active
+clisessions.terminal_auto,clisessions,CliSessionsPage,CliSessionsPage,terminal_auto,Automatic,,active
+clisessions.verb.command,clisessions,CliSessionsPage,CliSessionsPage,command,Ran,,active
+clisessions.verb.read,clisessions,CliSessionsPage,CliSessionsPage,read,Read,,active
+clisessions.verb.search,clisessions,CliSessionsPage,CliSessionsPage,search,Search,,active
+clisessions.verb.edit,clisessions,CliSessionsPage,CliSessionsPage,edit,Edited,,active
+clisessions.verb.web,clisessions,CliSessionsPage,CliSessionsPage,web,Searched,,active
+clisessions.verb.mcp,clisessions,CliSessionsPage,CliSessionsPage,mcp,Called,,active
+clisessions.verb.agent,clisessions,CliSessionsPage,CliSessionsPage,agent,Spawned agent,,active
+clisessions.verb.ask,clisessions,CliSessionsPage,CliSessionsPage,ask,Asked,,active
+clisessions.verb.todo,clisessions,CliSessionsPage,CliSessionsPage,todo,Updated plan,,active
+clisessions.verb.update,clisessions,CliSessionsPage,CliSessionsPage,update,Update,,active
+clisessions.verb.other,clisessions,CliSessionsPage,CliSessionsPage,other,Tool,,active
+pswitch.tab.copilot,clisessions,CliSessionsPage,CliSessionsPage,copilot,Copilot CLI,,active
+clisessions.copy_short,clisessions,CliSessionsPage,SessionCodeBlock,copy,Copy,,active

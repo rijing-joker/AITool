@@ -1,11 +1,11 @@
 // Local presentation model: source arguments remain intact for copy/export.
 export function toolArgs(call) {
   const value = call?.input ?? call?.args ?? call?.arguments;
-  if (typeof value !== "string") return value || {};
+  if (typeof value !== "string") return value || call?.previewInput || {};
   try {
     return JSON.parse(value);
   } catch {
-    return { text: value };
+    return { ...call?.previewInput, text: value };
   }
 }
 
@@ -27,6 +27,8 @@ export function toolCategory(call) {
   if (/^(read|read_file|read_many_files)$/.test(name)) return "read";
   if (/^(web|web_search|web_fetch|websearch|webfetch|google_web_search|fetch_url)$/.test(name)) return "web";
   if (/grep|search|glob|find/.test(name)) return "search";
+  if (/^(askuserquestion|ask_user|request_user_input|question)$/.test(name)) return "ask";
+  if (/todo|plan/.test(name)) return "todo";
   if (/agent|task|^(send_message|wait|resume_agent|close_agent)$/.test(name)) return "agent";
   return "tool";
 }
@@ -43,16 +45,16 @@ export function mcpTool(call) {
 
 // Merge only presentation rows. The original steps remain the search/export
 // source, and an unknown, interrupted or failed result always ends a run.
-export function mergeProcessSteps(steps) {
+export function mergeProcessSteps(steps, style = { mergeRead: true, mergeMcp: true }) {
   const rows = [];
   for (let index = 0; index < steps.length;) {
     const first = steps[index];
     const keyOf = (step) => {
       if (step.kind !== "tool" || toolStatus(step) !== "success") return "";
       const category = toolCategory(step.call);
-      if (category === "read" || category === "search") return "explore";
+      if (style.mergeRead && (category === "read" || category === "search")) return "explore";
       const mcp = mcpTool(step.call);
-      return mcp ? `mcp:${mcp.server}` : "";
+      return style.mergeMcp && mcp ? `mcp:${mcp.server}` : "";
     };
     const key = keyOf(first);
     let end = index + 1;

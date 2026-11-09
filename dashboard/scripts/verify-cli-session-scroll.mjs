@@ -35,7 +35,7 @@ try {
       const page = await browser.newPage({ viewport: { width, height: 800 }, locale: "en-US" });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.addInitScript(() => localStorage.setItem("tokentracker-locale", "en"));
+      await page.addInitScript(() => { localStorage.setItem("tokentracker-locale", "en"); localStorage.setItem("aitool.cli-sessions.collapsed", "[]"); });
       const sessions = Array.from({ length: count }, (_, index) => ({
         appId: "claude",
         sessionId: `session-${index}`,
@@ -66,7 +66,7 @@ try {
       try {
         await page.goto(url.href);
         await page.getByText("Session 0", { exact: true }).waitFor();
-        const list = page.locator("div.overflow-y-auto")
+        const list = page.locator("div.cs-list-scroll")
           .filter({ has: page.locator("[data-session-key]") }).last();
         await list.evaluate((element) => {
           element.scrollTop = Math.min(8000, element.scrollHeight * 0.6);

@@ -67,3 +67,30 @@ export function exportSessionMarkdown(session, messages, formatTime, roleKey) {
   }
   return lines.join("\n");
 }
+
+// The reader's turns are the copy/export source. Presentation-only step
+// merging never changes the original calls and results written here.
+export function conversationMarkdown(session, turns, { includeThinking = false, formatTime = String } = {}) {
+  const lines = [`# ${session.title || session.sessionId}`, ""];
+  const fence = (value, language = "") => {
+    const text = String(value || "");
+    const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map(match => match[0].length));
+    const marker = "`".repeat(longest + 1);
+    return [marker + language, text, marker, ""];
+  };
+  for (const turn of turns) {
+    if (turn.question) lines.push("## User", turn.question.ts == null ? "" : `_${formatTime(turn.question.ts)}_`, "", turn.question.content || "", "");
+    for (const step of turn.steps) {
+      if (step.kind === "thinking") { if (includeThinking) lines.push("<details><summary>Thinking</summary>", "", step.message.thinking || "", "", "</details>", ""); }
+      else if (step.kind === "message") lines.push(step.message.content || "", "");
+      else if (step.kind === "event") lines.push(`_${step.block.kind}: ${step.block.text || ""}_`, "");
+      else {
+        if (step.call) lines.push(`**${step.call.name}**`, ...fence(toolCallPayloadText(step.call)));
+        if (step.output) lines.push(...fence(step.output));
+        if (step.result?.diff) lines.push(...fence(step.result.diff, "diff"));
+      }
+    }
+    if (turn.final) lines.push("## Assistant", "", turn.final.content || "", "");
+  }
+  return lines.join("\n");
+}

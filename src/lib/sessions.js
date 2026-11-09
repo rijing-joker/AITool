@@ -1,3 +1,4 @@
+const { nativeBlocks, imageBlock, transcriptBlocks } = require("./session-blocks");
 const { cacheCreation1h } = require("./cache-tokens");
 const codexFiles = require("./codex-rollout-file");
 const { normalizeShellOutput, geminiToolResult } = require("./session-tool-results");
@@ -99,24 +100,35 @@ async function cachedMetadata(filePath, app) {
   return value ? { ...value } : null;
 }
 
-async function codexNativeTitles(home) {
-  const root = path.join(home, ".codex");
-  const sourcePath = path.join(root, "session_index.jsonl");
-  let realPath;
-  try { realPath = await resolveSessionPath(sourcePath, [root]); } catch { return new Map(); }
-  const stat = await fsp.stat(realPath).catch(() => null);
-  if (!stat) return new Map();
-  const signature = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
-  const cached = titleIndexCache.get(realPath);
-  if (cached?.signature === signature) return cached.titles;
-  const titles = new Map();
-  const raw = await fsp.readFile(realPath, "utf8").catch(() => "");
-  for (const line of raw.split("\n")) {
-    const row = parseJsonLine(line);
-    if (typeof row?.id === "string" && typeof row.thread_name === "string" && row.thread_name.trim()) titles.set(row.id, row.thread_name.trim());
+async function codexNativeTitles(home, env = process.env) {
+  const root = path.join(home, ".codex"), titles = new Map();
+  try {
+    const source = await resolveSessionPath(path.join(root, "session_index.jsonl"), [root]);
+    const stat = await fsp.stat(source), signature = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    let cached = titleIndexCache.get(source);
+    if (cached?.signature !== signature) {
+      const rows = (await fsp.readFile(source, "utf8")).split("\n").map(parseJsonLine);
+      cached = { signature, titles: new Map(rows.filter(row => typeof row?.id === "string" && typeof row.thread_name === "string" && row.thread_name.trim()).map(row => [row.id, row.thread_name.trim()])) };
+      titleIndexCache.set(source, cached);
+    }
+    for (const [id, title] of cached.titles) titles.set(id, title);
+  } catch { /* State DB still works when the session index is absent. */ }
+  let override;
+  try { const config = await resolveSessionPath(path.join(root, "config.toml"), [root]); override = require("smol-toml").parse(await fsp.readFile(config, "utf8")).sqlite_home; } catch {}
+  override ||= env.CODEX_SQLITE_HOME;
+  const directories = [root];
+  if (typeof override === "string" && override.trim()) {
+    const raw = override.trim();
+    const directory = raw.startsWith("~/") ? path.join(home, raw.slice(2)) : raw;
+    if (path.isAbsolute(directory)) directories.push(directory);
   }
-  titleIndexCache.set(realPath, { signature, titles });
-  if (titleIndexCache.size > 8) titleIndexCache.delete(titleIndexCache.keys().next().value);
+  for (const directory of [...new Set(directories)]) try {
+    const file = await resolveSessionPath(path.join(directory, "state_5.sqlite"), [directory]);
+    for (const suffix of ["-wal", "-shm"]) { try { await fsp.lstat(file + suffix); await resolveSessionPath(file + suffix, [directory]); } catch (error) { if (error.code !== "ENOENT") throw error; } }
+    const rows = await require("./session-worker").run({ type: "titles", file });
+    for (const row of rows) titles.set(row.id, row.title);
+  } catch { /* Busy, missing or unsupported native DB: retain index titles. */ }
+  while (titleIndexCache.size > 8) titleIndexCache.delete(titleIndexCache.keys().next().value);
   return titles;
 }
 
@@ -623,7 +635,8 @@ async function claudeReadMessages(filePath) {
     const content = extractText(role === "user" && toolResults
       ? message.content.filter(item => item?.type !== "tool_result") : message.content);
     if (content.trim() !== "" || thinking || toolCalls || toolResults || images) {
-      const row = { role, content, ts: parseTimestampToMs(value.timestamp) };
+      const row = { role, content, ts: parseTimestampToMs(value.timestamp), id: value.uuid || message.id };
+      if (Array.isArray(message.content)) row.blocks = nativeBlocks(message.content, toolCalls || [], toolResults || []);
       if (thinking) {
         row.thinking = thinking;
       }
@@ -894,6 +907,7 @@ async function codexReadMessages(filePaths, { resolveForkReplay } = {}) {
   // returning usage. The explicit flag keeps pricing from subtracting cache
   // a second time, independent of the model-id heuristic.
   const usage = emptyUsage(false);
+  let nativeTurn = null;
   let usageSeen = false;
   let usageDeferred = false;
   for (const line of raw.split("\n")) {
@@ -901,8 +915,16 @@ async function codexReadMessages(filePaths, { resolveForkReplay } = {}) {
     const value = parseJsonLine(line);
     if (!value) continue;
     trackSpan(usage, parseTimestampToMs(value.timestamp));
-    if (value.type === "turn_context" && typeof value.payload?.model === "string" && value.payload.model) {
-      usage.model = value.payload.model;
+    if (value.type === "turn_context") {
+      nativeTurn = value.payload?.turn_id || nativeTurn;
+      if (usage.model && value.payload?.model && usage.model !== value.payload.model) messages.push({ role: "system", content: "", turnId: nativeTurn, ts: parseTimestampToMs(value.timestamp), blocks: [{ type: "event", kind: "model_switch", text: value.payload.model }] });
+      if (value.payload?.model) usage.model = value.payload.model;
+    }
+    if (value.type === "event_msg") {
+      const event = value.payload || {};
+      nativeTurn = event.turn_id || nativeTurn;
+      const kind = { turn_aborted: "aborted", task_interrupted: "aborted", context_compacted: "compaction", compacted: "compaction", model_switch: "model_switch" }[event.type];
+      if (kind) messages.push({ role: "system", content: "", turnId: nativeTurn, ts: parseTimestampToMs(value.timestamp), blocks: [{ type: "event", kind, text: event.message || event.summary || event.model || "" }] });
     }
     if (value.type === "event_msg" && value.payload?.type === "token_count") {
       const info = value.payload.info;
@@ -963,13 +985,15 @@ async function codexReadMessages(filePaths, { resolveForkReplay } = {}) {
         : "";
       const thinking = thinkingText(summary);
       if (!thinking) continue;
-      messages.push({ role: "assistant", content: "", thinking, ts: parseTimestampToMs(value.timestamp) });
+      messages.push({ role: "assistant", content: "", thinking, turnId: nativeTurn, id: payload.id, ts: parseTimestampToMs(value.timestamp) });
       continue;
     } else {
       continue;
     }
-    if (content.trim() === "" && !toolCalls && !toolResults) continue;
-    const row = { role, content, ts: parseTimestampToMs(value.timestamp) };
+    const images = payload.type === "message" && Array.isArray(payload.content) ? payload.content.filter(item => ["input_image", "image", "image_url"].includes(item?.type)).map(imageBlock) : [];
+    if (content.trim() === "" && !toolCalls && !toolResults && !images.length) continue;
+    const row = { role, content, ts: parseTimestampToMs(value.timestamp), turnId: nativeTurn, id: payload.id };
+    if (images.length) row.blocks = [...(content ? [{ type: "text", text: content }] : []), ...images];
     if (role === "assistant" && usage.model) row.model = usage.model;
     if (toolCalls) row.toolCalls = toolCalls;
     if (toolResults) row.toolResults = toolResults;
@@ -1246,7 +1270,12 @@ async function geminiReadMessages(filePath) {
       }
     }
     if (content.trim() === "" && !thinking && !toolCalls) continue;
-    const row = { role: type === "gemini" ? "assistant" : "user", content, ts: parseTimestampToMs(msg.timestamp) };
+    const row = { role: type === "gemini" ? "assistant" : "user", content, ts: parseTimestampToMs(msg.timestamp), id: msg.id };
+    if (Array.isArray(msg.content)) row.blocks = nativeBlocks(msg.content);
+    if (row.blocks) {
+      for (const call of toolCalls || []) row.blocks.push({ type: "tool_call", call });
+      for (const result of toolResults || []) row.blocks.push({ type: "tool_result", result });
+    }
     if (thinking) {
       row.thinking = thinking;
     }
@@ -1291,7 +1320,7 @@ async function listSessions({ app, home, env = process.env } = {}) {
   const key = JSON.stringify([app, resolvedHome]);
   let pending = pendingSessionLists.get(key);
   if (!pending) {
-    pending = listNativeSessions(app, resolvedHome).finally(() => {
+    pending = listNativeSessions(app, resolvedHome, env).finally(() => {
       if (pendingSessionLists.get(key) === pending) pendingSessionLists.delete(key);
     });
     pendingSessionLists.set(key, pending);
@@ -1299,7 +1328,7 @@ async function listSessions({ app, home, env = process.env } = {}) {
   return structuredClone(await pending);
 }
 
-async function listNativeSessions(app, resolvedHome) {
+async function listNativeSessions(app, resolvedHome, env) {
   if (app === "gemini") {
     const sessions = [];
     for (const { filePath, projectRoot } of await geminiSessionFiles(resolvedHome)) {
@@ -1327,7 +1356,7 @@ async function listNativeSessions(app, resolvedHome) {
       if (!previous.title) previous.title = row.title;
     }
   }
-  const titles = await codexNativeTitles(resolvedHome);
+  const titles = await codexNativeTitles(resolvedHome, env);
   for (const row of grouped.values()) {
     if (titles.has(row.sessionId)) row.title = titles.get(row.sessionId);
   }
@@ -1373,7 +1402,7 @@ async function resolveSessionPath(sourcePath, roots, { directory = false } = {})
   throw new Error("Session path is outside this app's session roots");
 }
 
-async function readSession({ app, sourcePath, home, env = process.env, preview = false } = {}) {
+async function readSession({ app, sourcePath, home, env = process.env, preview = false, format } = {}) {
   if (!SESSION_APPS.includes(app)) throw new Error(`Unsupported app: ${app}`);
   const resolvedHome = resolveHome({ home, env });
   if (!resolvedHome || !isNonEmptyString(sourcePath)) {
@@ -1388,13 +1417,13 @@ async function readSession({ app, sourcePath, home, env = process.env, preview =
     const key = `${app}:${sourcePath}`;
     let transcript = transcriptCache.get(key, revision);
     if (!transcript) {
-      transcript = await sessionSources.read(app, sourcePath, validate);
+      transcript = await require("./session-worker").run({ type: "parse", app, sourcePath, files: dependencies, roots, revision });
       const after = await sessionSources.dependencies(app, sourcePath, validate);
       if (await transcriptRevision(app, after) !== revision) throw new Error("Session changed during reading; reload the session");
       transcriptCache.set(key, revision, transcript);
     }
     const session = { sourcePath, revision, messages: transcript.messages, usage: transcript.usage };
-    return preview ? previewTranscript(session) : session;
+    return format === "blocks" ? transcriptBlocks(session, preview) : preview ? previewTranscript(session) : session;
   }
   const resolved = path.resolve(sourcePath);
   let realPath;
@@ -1422,22 +1451,16 @@ async function readSession({ app, sourcePath, home, env = process.env, preview =
   }
   let codexPages = [realPath];
   let dependencies = [realPath];
-  let resolveForkReplay;
   if (app === "codex") {
     const related = await codexTranscriptFiles(resolved, realPath, rootsForApp(app, resolvedHome));
     codexPages = related.pages;
     dependencies = related.dependencies;
-    resolveForkReplay = require("./codex-fork-replay").createForkReplayResolver(dependencies);
   }
   const revision = await transcriptRevision(app, dependencies);
   const key = `${app}:${realPath}`;
   let transcript = transcriptCache.get(key, revision);
   if (!transcript) {
-    transcript = app === "claude"
-      ? await claudeReadMessages(realPath)
-      : app === "codex"
-        ? await codexReadMessages(codexPages, { resolveForkReplay })
-        : await geminiReadMessages(realPath);
+    transcript = await require("./session-worker").run({ type: "parse", app, files: app === "codex" ? codexPages : [realPath], dependencies, roots: rootsForApp(app, resolvedHome), revision });
     // Don't commit a snapshot of a log that changed during parsing, or usage
     // whose fork parent is not yet available. A later request must retry.
     const after = app === "codex" ? (await codexTranscriptFiles(resolved, realPath, rootsForApp(app, resolvedHome))).dependencies : dependencies;
@@ -1449,7 +1472,7 @@ async function readSession({ app, sourcePath, home, env = process.env, preview =
     }
   }
   const session = { sourcePath: resolved, revision, messages: transcript.messages, usage: transcript.usage };
-  return preview ? previewTranscript(session) : session;
+  return format === "blocks" ? transcriptBlocks(session, preview) : preview ? previewTranscript(session) : session;
 }
 
 async function readSessionContent(options) {
@@ -1514,7 +1537,13 @@ async function readSessionActivity({ app, sourcePath, home, env = process.env })
 module.exports = {
   sessionRevision,
   SESSION_APPS,
+  rootsForApp, resolveHome, resolveSessionPath, codexTranscriptFiles, transcriptRevision,
+  parseTranscript: async ({ app, files, roots, sourcePath, dependencies }) => {
+    const validate = file => resolveSessionPath(path.resolve(file), roots, { directory: true });
+    return sessionSources.APPS.includes(app) ? sessionSources.read(app, sourcePath, validate) : app === "claude" ? claudeReadMessages(files[0]) : app === "gemini" ? geminiReadMessages(files[0]) : codexReadMessages(files, { resolveForkReplay: require("./codex-fork-replay").createForkReplayResolver(dependencies || files) });
+  },
   listSessionApps,
+  invalidateSession: (app, sourcePath) => { transcriptCache.delete(`${app}:${sourcePath}`); metadataCache.delete(sourcePath); },
   listSessions,
   readSession,
   readSessionContent,

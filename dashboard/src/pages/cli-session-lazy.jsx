@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from "r
 import { copy } from "../lib/copy";
 
 export const SessionContentContext = createContext(null);
+export const SessionActionsContext = createContext({});
 
 // Disclosure requests one bounded page. Copy explicitly requests the complete
 // field; search/export request the full transcript through the parent instead.

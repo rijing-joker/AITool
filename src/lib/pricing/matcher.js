@@ -104,8 +104,8 @@ function normalizeClaudeModel(model) {
     .replace(/^-+|-+$/g, "")
     .replace(/-{2,}/g, "-");
 
-  if (/^claude-(sonnet|opus|haiku)-\d+\.\d+/.test(m)) {
-    return m.replace(/^(claude-(?:sonnet|opus|haiku)-\d+)\.(\d+)/, "$1-$2");
+  if (/^claude-(sonnet|opus|haiku|fable)-\d+\.\d+/.test(m)) {
+    return m.replace(/^(claude-(?:sonnet|opus|haiku|fable)-\d+)\.(\d+)/, "$1-$2");
   }
   if (/^(sonnet|opus|haiku)-\d+[.-]\d+/.test(m)) {
     return m
@@ -304,6 +304,16 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
       return { hit: true, source: "curated:source-exact", value: sourceValue };
     }
   }
+  const gemini4 = lower.split("/").pop().replace(/(?:-(?:thinking|xhigh|high|medium|low|minimal|fast))+$/, "")
+    .match(/^gemini-4[.-](argon|carbon)(?:-(?:b|trial))?$/);
+  if (gemini4) {
+    const entry = curated.exact?.[`gemini-4-${gemini4[1]}`];
+    if (entry) {
+      const expired = entry.valid_until && atMs > Date.parse(entry.valid_until);
+      if (expired && !entry.after_valid_until) return { hit: false, source: "expired", value: null };
+      return { hit: true, source: "curated:exact", value: expired ? entry.after_valid_until : entry };
+    }
+  }
 
   // 1. CURATED exact (before family regex aliases so a distinct dated exact
   // entry cannot be overridden by the shared-SKU regex).
@@ -350,6 +360,9 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
   }
 
   // Kimi Code K2.8 Preview aliases must not inherit fuzzy `kimi` → kimi-k2.5 rates (#766).
+  if (/(?:^|\/)claude-fable-latest(?:$|[^a-z0-9])/.test(lower)) {
+    return { hit: false, source: "miss", value: null };
+  }
   // Parser stores bare `k2.8`; raw `kimicoding` / `kimi-k2.8` / `kimicoding/k2.8` may still
   // appear in lookups, including dash-normalized `kimi-k2-8` forms. Check the fuzzy
   // dot-restored form too, since that matcher would otherwise rejoin `k2-8` → `k2.8`.
@@ -393,6 +406,9 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
         return { hit: true, source: "curated:fuzzy", value: curated.exact[ref] };
       }
       if (dotForm && fuzzyContains(dotForm, needle)) {
+        return { hit: true, source: "curated:fuzzy", value: curated.exact[ref] };
+      }
+      if (/^fable-5[.-]2(?:-fast)?$/.test(needle) && fuzzyContains(lower.replace(/[^a-z0-9.]+/g, "-"), needle)) {
         return { hit: true, source: "curated:fuzzy", value: curated.exact[ref] };
       }
     }

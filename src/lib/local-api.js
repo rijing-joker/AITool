@@ -1884,6 +1884,53 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
         const hasCsrfHeader = typeof proxyHeaders["x-csrf-token"] === "string" && proxyHeaders["x-csrf-token"].trim().length > 0;
         const relayCsrfToken = getRelayCookieValue(csrfRelayCookieName);
         const relayRefreshToken = getRelayCookieValue("insforge_refresh_token", { decode: true });
+        if (p === "/api/auth/refresh" && relayRefreshToken && String(req.method || "GET").toUpperCase() === "POST") {
+          // The page and background account reads must share rotating grants.
+          for await (const _chunk of req) { /* drain the unused client body */ }
+          const contextChanged = () => {
+            const current = resolveRuntimeConfig();
+            if (current.baseUrl !== runtime.baseUrl || current.anonKey !== runtime.anonKey) {
+              json(res, { error: "Backend changed during authentication", code: "instance_changed" }, 409);
+              return true;
+            }
+            if (authSessionAtStart !== getCloudAccountSessionGeneration()) {
+              json(res, { error: "Account session changed", code: "auth_session_changed" }, 409);
+              return true;
+            }
+            return false;
+          };
+          if (contextChanged()) return true;
+          const options = { baseUrl: insforgeBase, anonKey: runtime.anonKey,
+            timeoutMs: runtime.httpTimeoutMs, throwOnFailure: true };
+          let minted;
+          try {
+            try { minted = await mintAccessToken({ ...options, refreshToken: relayRefreshToken }); }
+            catch (error) {
+              if (contextChanged()) return true;
+              const latest = getRefreshTokenForCloud();
+              if (error.status !== 401 || !latest || latest === relayRefreshToken) throw error;
+              minted = await mintAccessToken({ ...options, refreshToken: latest });
+            }
+          } catch (error) {
+            if (contextChanged()) return true;
+            if (error.status === 401) {
+              json(res, { error: "AUTH_UNAUTHORIZED", message: "Invalid or expired refresh token" }, 401);
+              return true;
+            }
+            throw error;
+          }
+          if (contextChanged()) return true;
+          if (!minted?.accessToken) {
+            json(res, { error: "AUTH_UNAUTHORIZED", message: "Invalid or expired refresh token" }, 401);
+            return true;
+          }
+          if (minted.refreshToken) setRelayRefreshToken(minted.refreshToken);
+          if (minted.csrfToken) setRelayCsrfToken(minted.csrfToken);
+          const csrfToken = minted.csrfToken || getRelayCookieValue(csrfRelayCookieName, { decode: true });
+          json(res, { accessToken: minted.accessToken, ...(minted.refreshToken ? { refreshToken: minted.refreshToken } : {}),
+            ...(minted.user ? { user: minted.user } : {}), ...(csrfToken ? { csrfToken } : {}) });
+          return true;
+        }
         // A cookie-less client (fresh WebView after an app update/restart) has no
         // browser session to pair a CSRF token with — the persisted refresh token
         // replayed through the mobile flow is the only viable recovery. The relay

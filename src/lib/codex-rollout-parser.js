@@ -1040,7 +1040,7 @@ async function parseCodexRolloutFile(filePath, {
         cwd = p.cwd || cwd;
         cliVersion = p.cli_version || cliVersion;
         provider = p.model_provider || provider;
-        const lineage = forkReplayMetadata(p);
+        const lineage = forkReplayMetadata(p, obj.ordinal);
         forkedFromId = lineage?.forked_from_id || null;
         parentThreadId = lineage?.parent_thread_id || lineage?.spawned_from_id || null;
         threadSource = p.thread_source || p.source || null;

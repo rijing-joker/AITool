@@ -948,7 +948,7 @@ test("local sync scopes relayed device token cache by InsForge base URL", async 
   }
 });
 
-test("local sync remints relayed device token after active refresh token changes", async () => {
+test("local sync remints relayed device token after a new login changes the active refresh token", async () => {
   const calls = [];
   const fixture = createRelayedLoginFixture("tt-local-sync-auto-cache-split-");
   const prevFetch = global.fetch;
@@ -971,10 +971,10 @@ test("local sync remints relayed device token after active refresh token changes
   global.fetch = async (urlStr, opts) => {
     const parsedBody = JSON.parse(String(opts.body || "{}"));
     fetchCalls.push({ url: String(urlStr), body: parsedBody });
+    if (String(urlStr) === "https://cloud.example/api/auth/login") {
+      return jsonProxyResponse({ accessToken: "proxy-access-token", refreshToken: "refresh-new" });
+    }
     if (String(urlStr) === "https://cloud.example/api/auth/refresh?client_type=mobile") {
-      if (parsedBody.refresh_token === "refresh-xyz" && opts.credentials === "include") {
-        return jsonProxyResponse({ accessToken: "proxy-access-token", refreshToken: "refresh-new" });
-      }
       const suffix = parsedBody.refresh_token === "refresh-new" ? "2" : "1";
       return {
         ok: true,
@@ -1021,7 +1021,7 @@ test("local sync remints relayed device token after active refresh token changes
     refreshReq[Symbol.asyncIterator] = async function* () {};
     const refreshRes = createResponse();
     assert.equal(
-      await handler(refreshReq, refreshRes, new URL("http://127.0.0.1/api/auth/refresh")),
+      await handler(refreshReq, refreshRes, new URL("http://127.0.0.1/api/auth/login")),
       true,
     );
     assert.equal(refreshRes.statusCode, 200, refreshRes.body.toString("utf8"));
@@ -1043,7 +1043,7 @@ test("local sync remints relayed device token after active refresh token changes
     assert.equal(calls[1].options.env.TOKENTRACKER_DEVICE_TOKEN, "issued-device-token-2");
     assert.deepEqual(
       fetchCalls.filter((c) => c.url.endsWith("/api/auth/refresh?client_type=mobile")).map((c) => c.body.refresh_token),
-      ["refresh-xyz", "refresh-xyz", "refresh-new"],
+      ["refresh-xyz", "refresh-new"],
     );
     assert.equal(fetchCalls.filter((c) => c.url.endsWith("/functions/tokentracker-device-token-issue")).length, 2);
     assert.equal(issueTokens.length, 0);

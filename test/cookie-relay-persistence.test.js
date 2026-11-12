@@ -40,9 +40,11 @@ async function withTempHome(run) {
 
   try {
     restoreHome = withHome(tmp);
+    require("../src/lib/cloud-account").invalidateCloudAccountPayloadCache({ sessionChanged: true });
     process.env.TOKENTRACKER_INSFORGE_BASE_URL = "https://example.invalid";
     await run(tmp);
   } finally {
+    require("../src/lib/cloud-account").invalidateCloudAccountPayloadCache({ sessionChanged: true });
     globalThis.fetch = prevFetch;
     restoreHome();
     if (prevBaseUrl === undefined) delete process.env.TOKENTRACKER_INSFORGE_BASE_URL;
@@ -236,10 +238,12 @@ test("refresh requests prefer persisted relay auth over stale client cookies", a
 
     let proxiedCookieHeader = null;
     let proxiedCsrfHeader = null;
+    let proxiedBody;
     globalThis.fetch = async (_url, options = {}) => {
       proxiedCookieHeader = options.headers?.cookie || "";
       proxiedCsrfHeader = options.headers?.["x-csrf-token"] || options.headers?.["X-CSRF-Token"] || "";
-      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      proxiedBody = JSON.parse(options.body);
+      return new Response(JSON.stringify({ accessToken: "persisted-access" }), { status: 200, headers: { "content-type": "application/json" } });
     };
 
     const handler = createLocalApiHandler({ queuePath: path.join(home, "queue.jsonl") });
@@ -256,10 +260,10 @@ test("refresh requests prefer persisted relay auth over stale client cookies", a
 
     assert.equal(handled, true);
     assert.equal(res.statusCode, 200);
-    assert.match(proxiedCookieHeader, /insforge_refresh_token=persisted-refresh-token/);
-    assert.doesNotMatch(proxiedCookieHeader, /stale-client-token/);
-    assert.match(proxiedCookieHeader, /insforge_csrf_token=persisted-csrf/);
-    assert.equal(proxiedCsrfHeader, "persisted-csrf");
+    assert.deepEqual(proxiedBody, { refresh_token: "persisted-refresh-token" });
+    assert.equal(proxiedCookieHeader, "");
+    assert.equal(proxiedCsrfHeader, "");
+    assert.equal(JSON.parse(res.body).csrfToken, "persisted-csrf");
   });
 });
 
@@ -311,7 +315,7 @@ test("cookie-less refresh takes the mobile fallback even when a relay csrf token
   });
 });
 
-test("403 invalid csrf on the cookie path is rescued via the mobile flow", async () => {
+test("a persisted refresh grant bypasses stale cookie CSRF through the shared mobile flow", async () => {
   await withTempHome(async (home) => {
     const cookiePath = getCookiePath(home);
     await fs.mkdir(path.dirname(cookiePath), { recursive: true });
@@ -327,18 +331,6 @@ test("403 invalid csrf on the cookie path is rescued via the mobile flow", async
     const proxiedUrls = [];
     globalThis.fetch = async (url, options = {}) => {
       proxiedUrls.push(String(url));
-      if (proxiedUrls.length === 1) {
-        // Cookie/csrf path: stale relayed csrf → upstream rejects and tells the
-        // browser to delete its refresh cookie.
-        return new Response(JSON.stringify({ message: "Invalid CSRF token" }), {
-          status: 403,
-          headers: {
-            "content-type": "application/json",
-            "set-cookie":
-              "insforge_refresh_token=; Path=/api/auth; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly",
-          },
-        });
-      }
       assert.deepEqual(JSON.parse(String(options.body || "{}")), {
         refresh_token: "persisted-refresh-token",
       });
@@ -368,8 +360,8 @@ test("403 invalid csrf on the cookie path is rescued via the mobile flow", async
 
     assert.equal(handled, true);
     assert.equal(res.statusCode, 200);
-    assert.equal(proxiedUrls.length, 2);
-    assert.equal(proxiedUrls[1], "https://example.invalid/api/auth/refresh?client_type=mobile");
+    assert.equal(proxiedUrls.length, 1);
+    assert.equal(proxiedUrls[0], "https://example.invalid/api/auth/refresh?client_type=mobile");
     assert.match(JSON.parse(res.body.toString("utf8")).accessToken, /^rescued-access-token$/);
     const saved = JSON.parse(await fs.readFile(cookiePath, "utf8"));
     assert.match(saved.insforge_refresh_token, /^insforge_refresh_token=rescued-refresh-token;/);

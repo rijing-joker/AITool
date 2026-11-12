@@ -179,6 +179,10 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cache_read:
   "space-bunny-free": { input: 0, output: 0, cache_read: 0, cache_write: 0 },
   // ── Anthropic Claude ──
   "claude-fable-5": { input: 10, output: 50, cache_read: 1, cache_write: 12.5 },
+  "claude-fable-5-2": { input: 8, output: 40, cache_read: 0.2, cache_write: 10 },
+  "claude-fable-5.2": { input: 8, output: 40, cache_read: 0.2, cache_write: 10 },
+  "claude-fable-5-2-fast": { input: 16, output: 80, cache_read: 0.4, cache_write: 20 },
+  "claude-fable-5.2-fast": { input: 16, output: 80, cache_read: 0.4, cache_write: 20 },
   "claude-opus-5": { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 },
   "claude-opus-5-fast": { input: 10, output: 50, cache_read: 1, cache_write: 12.5 },
   "claude-opus-4-6": { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 },
@@ -478,6 +482,11 @@ function normalizeIFlytekMaasModel(model: string) {
 }
 
 function getModelPricing(model: string, source = "", atMs = Date.now()) {
+  const gemini4 = model.toLowerCase().split("/").pop()?.replace(/(?:-(?:thinking|xhigh|high|medium|low|minimal|fast))+$/, "")
+    .match(/^gemini-4[.-](argon|carbon)(?:-(?:b|trial))?$/);
+  if (gemini4) return atMs > Date.parse("2026-11-30T23:59:59.999Z")
+    ? { input: 4, output: 20, cache_read: 0.2, cache_write: 0 }
+    : { input: 2, output: 10, cache_read: 0.1, cache_write: 0 };
   const flashId = model.toLowerCase().split("/").pop()?.replace(/(?:-(?:thinking|xhigh|high|medium|low|fast))+$/, "");
   if (/^gemini-3\.[876]-flash$/.test(flashId || "") && atMs > Date.parse("2026-12-31T23:59:59.999Z")) return ZERO_PRICING;
   if (!model) return ZERO_PRICING;
@@ -504,6 +513,10 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
   // reports its own positive cost still wins earlier via
   // SOURCES_WITH_AUTHORITATIVE_COST.
   if (lower.includes("cline-free/") || lower.includes("cline-pass/")) return ZERO_PRICING;
+  if (/(?:^|\/)claude-fable-latest(?:$|[^a-z0-9])/.test(lower)) return ZERO_PRICING;
+  const fable = lower.replace(/[^a-z0-9./]+/g, "-");
+  if (/fable-5[.-]2-fast(?:$|[^0-9.])/.test(fable)) return MODEL_PRICING["claude-fable-5-2-fast"];
+  if (/fable-5[.-]2(?:$|[^0-9.])/.test(fable)) return MODEL_PRICING["claude-fable-5-2"];
   if (lower.includes("fable")) return MODEL_PRICING["claude-fable-5"];
   // Opus 5 fast mode bills at 2x the standard Opus tier ($10/$50), so the
   // -fast matcher must precede both the opus-5 and the generic opus fallback.

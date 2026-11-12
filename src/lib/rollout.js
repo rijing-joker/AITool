@@ -2556,7 +2556,7 @@ async function parseRolloutFile({
     ) {
       if (obj.type === "session_meta" && !lineageCaptured) {
         lineageCaptured = true;
-        const lineage = forkReplayMetadata(obj.payload);
+        const lineage = forkReplayMetadata(obj.payload, obj.ordinal);
         isForkedRollout = !!lineage;
         if (resolveForkReplay && isForkedRollout) {
           forkReplayMeta = lineage;

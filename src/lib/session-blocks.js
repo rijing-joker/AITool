@@ -13,7 +13,9 @@ function imageBlock(value) {
       ? `data:${source.media_type};base64,${source.data}`
       : typeof url === "string" && url.startsWith("data:image/")
         ? url
-        : value?.dataUrl;
+        : typeof value?.data === "string" && typeof value?.mimeType === "string"
+          ? `data:${value.mimeType};base64,${value.data}`
+          : value?.dataUrl;
   const file = source?.type === "file" ? source.path : value?.path;
   if (dataUrl && dataUrl.length <= Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 100)
     return {

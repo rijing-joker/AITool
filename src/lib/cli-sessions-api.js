@@ -227,25 +227,25 @@ async function handle(req, res, url, ctx) {
         body.items.length > 200
       )
         throw new Error("Select between 1 and 200 sessions");
-      const outcomes = [];
-      for (const raw of body.items) {
-        const item = identity(raw);
-        try {
-          if (p.endsWith("delete-preview"))
-            outcomes.push({
-              ...(await operations.previewDelete(item)),
-              ok: true,
-            });
-          else {
-            await operations.deleteSession(item);
-            await ctx.sessionSearch.forget(item.app, item.sourcePath);
-            outcomes.push({
-              app: item.app,
-              sessionId: item.sessionId,
-              sourcePath: item.sourcePath,
-              ok: true,
+      const items = body.items.map(identity);
+      if (p.endsWith("/delete")) {
+        const outcomes = await operations.deleteSessions(items);
+        for (const row of outcomes.filter(row => row.ok)) {
+          try {
+            await ctx.sessionSearch.forget(row.app, row.sourcePath);
+          } catch (error) {
+            Object.assign(row, {
+              ok: false, error: error.message, status: error.status || 400,
             });
           }
+        }
+        ctx.json(res, { ok: true, outcomes });
+        return true;
+      }
+      const outcomes = [];
+      for (const item of items) {
+        try {
+          outcomes.push({ ...(await operations.previewDelete(item)), ok: true });
         } catch (error) {
           outcomes.push({
             app: item.app,

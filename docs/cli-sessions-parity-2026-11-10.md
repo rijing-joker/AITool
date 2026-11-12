@@ -27,6 +27,8 @@ Settings/history mutations and native launches require existing local authentica
 
 AGY/MCode/DSH/Copilot deletion remains in native apps. Codex removes only the selected thread's pages/compressed siblings and refuses parent sources needed by children. SQLite deletion uses native keys and a transaction. OMP artifacts are removed with their parent. File staging is outside registered transcript roots, so temporary/recovery copies do not become new usage sessions; conflicts retain recovery files. History removal never clears analytics buckets. Local FTS stays opt-in, capped at 256 MiB, rebuilt on schema changes and erased on opt-out.
 
+Deletion previews include OMP artifact directories and backups; their recursive file inventory participates in the confirmation revision. Batch selections sharing a SQLite database are validated together and deleted in one transaction, with the whole database group rolled back on failure. OpenClaw batches stage the selected transcripts and update their shared agent index once. Native writes after a preview still require fresh confirmation. Pi-format inline images (`data` / `mimeType`) use the same bounded, revision-checked image references as other raster attachments.
+
 ## Verification and remaining platform limits
 
 Synthetic browser fixtures intercept local APIs and external traffic. `dashboard/scripts/verify-cli-session-parity.mjs` covers 1440/1280/768/390px, light/dark and English/Chinese, streamed reads, four occurrence hits and overflow. Reader/scroll scripts cover a hit on line 441 of a 450-line output, distant reading-row virtualization, outline/reply navigation and repeated list returns.

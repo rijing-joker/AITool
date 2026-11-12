@@ -23,7 +23,50 @@ function capabilities(session) {
     ),
   };
 }
-async function selected(options) {
+async function ompArtifacts(options) {
+  const sessions = require("./sessions");
+  const roots = sessions.rootsForApp(
+    "omp", sessions.resolveHome(options), options.env,
+  );
+  const files = [], stamps = [];
+  for (const candidate of [
+    options.sourcePath.replace(/\.jsonl$/, ""), options.sourcePath + ".bak",
+  ]) {
+    try {
+      await fs.lstat(candidate);
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
+    files.push(candidate);
+    const pending = [candidate];
+    while (pending.length) {
+      const file = pending.pop(), stat = await fs.lstat(file);
+      // Removing a symlink removes the link itself, never its target.
+      await sessions.resolveSessionPath(
+        stat.isSymbolicLink() ? path.dirname(file) : file,
+        roots, { directory: true },
+      );
+      stamps.push([
+        file, stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeMs, stat.ctimeMs,
+        stat.isSymbolicLink() ? await fs.readlink(file) : null,
+      ]);
+      if (stat.isDirectory()) {
+        for (const name of (await fs.readdir(file)).sort().reverse())
+          pending.push(path.join(file, name));
+      }
+    }
+  }
+  return { files, stamps };
+}
+async function deletionRevision(options) {
+  const revision = await require("./sessions").sessionRevision(options);
+  if (options.app !== "omp") return revision;
+  const { stamps } = await ompArtifacts(options);
+  return createHash("sha256")
+    .update(JSON.stringify([revision, stamps])).digest("hex");
+}
+async function selected(options, { deleting = false } = {}) {
   const sessions = require("./sessions");
   if (
     !sessions.SESSION_APPS.includes(options.app) ||
@@ -42,7 +85,8 @@ async function selected(options) {
   if (!row)
     throw Object.assign(new Error("Session is unavailable"), { status: 404 });
   const revision = row.sourcePath
-    ? await sessions.sessionRevision(options)
+    ? await (deleting
+      ? deletionRevision(options) : sessions.sessionRevision(options))
     : createHash("sha256").update(JSON.stringify(row)).digest("hex");
   if (options.revision && options.revision !== revision)
     throw Object.assign(new Error("Session changed; confirm again"), {
@@ -56,8 +100,12 @@ async function deletionFiles(options, row) {
     roots = sessions.rootsForApp(options.app, home, options.env);
   const validate = (file) =>
     sessions.resolveSessionPath(path.resolve(file), roots, { directory: true });
-  if (sources.APPS.includes(options.app))
-    return sources.dependencies(options.app, options.sourcePath, validate);
+  if (sources.APPS.includes(options.app)) {
+    const files = await sources.dependencies(options.app, options.sourcePath, validate);
+    if (options.app === "omp")
+      files.push(...(await ompArtifacts(options)).files);
+    return files;
+  }
   const real = await validate(options.sourcePath);
   if (options.app !== "codex") return [real];
   const related = await sessions.codexTranscriptFiles(
@@ -104,7 +152,7 @@ async function deletionFiles(options, row) {
   return [...new Set(files)];
 }
 async function previewDelete(options) {
-  const row = await selected(options);
+  const row = await selected(options, { deleting: true });
   if (!row.canDelete)
     throw new Error(
       `Delete this session in its native ${row.appId} application`,
@@ -119,42 +167,66 @@ async function previewDelete(options) {
     files: files.length,
   };
 }
-async function deleteSession(options) {
-  if (typeof options.revision !== "string" || !options.revision)
+async function deletionStore(options) {
+  const sessions = require("./sessions");
+  if (typeof options.sourcePath !== "string" || !options.sourcePath)
+    throw new Error("Invalid session path");
+  const home = sessions.resolveHome(options);
+  const roots = sessions.rootsForApp(options.app, home, options.env);
+  const validate = file =>
+    sessions.resolveSessionPath(path.resolve(file), roots, { directory: true });
+  if (sources.APPS.includes(options.app)) {
+    await sources.validateSource(
+      options.app, options.sourcePath, home, options.env, validate,
+    );
+  }
+  const file = await validate(sources.splitReference(options.sourcePath).file);
+  // Serialize all mutations of one native database or OpenClaw agent index.
+  const store = options.app === "openclaw" ? path.dirname(file) : file;
+  return { file, key: `${options.app}:${store}` };
+}
+async function deleteGroup(items, store) {
+  if (items.some(options =>
+    typeof options.revision !== "string" || !options.revision,
+  ))
     throw Object.assign(
       new Error("Confirm deletion before removing a session"),
       { status: 409 },
     );
-  const sessions = require("./sessions"),
+  const options = items[0], sessions = require("./sessions"),
     home = sessions.resolveHome(options);
   const lock = path.join(
     home,
     ".aitool",
     "cli-sessions",
-    `delete-${createHash("sha256").update(`${options.app}:${options.sourcePath}`).digest("hex")}.lock`,
+    `delete-${createHash("sha256").update(store.key).digest("hex")}.lock`,
   );
   return withFileLock(lock, async () => {
-    const row = await selected(options);
-    if (!row.canDelete)
-      throw new Error(
-        `Delete this session in its native ${row.appId} application`,
-      );
-    const files = await deletionFiles(options, row);
+    const entries = [];
+    for (const item of items) {
+      const row = await selected(item, { deleting: true });
+      if (!row.canDelete)
+        throw new Error(`Delete this session in its native ${row.appId} application`);
+      entries.push({ options: item, row, files: await deletionFiles(item, row) });
+    }
+    const files = [...new Set(entries.flatMap(entry => entry.files))].sort();
     if (options.sourcePath.startsWith("sqlite:")) {
-      const file = await fs.realpath(
-        sources.splitReference(options.sourcePath).file,
-      );
+      const file = store.file;
       const stamps = await Promise.all(
         files.map(async (file) => {
           const s = await fs.stat(file);
           return [file, s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs];
         }),
       );
+      const revision = createHash("sha256")
+        .update(JSON.stringify([options.app, stamps])).digest("hex");
+      if (entries.some(entry => entry.row.revision !== revision))
+        throw Object.assign(new Error("Session changed; confirm again"), { status: 409 });
       await require("./session-worker").run({
         type: "deleteDatabase",
         app: options.app,
         file,
-        sessionId: options.sessionId,
+        sessionIds: entries.map(entry => entry.row.sessionId),
         stamps,
       });
     } else {
@@ -202,13 +274,15 @@ async function deleteSession(options) {
       if (options.app === "openclaw") {
         index = path.join(path.dirname(options.sourcePath), "sessions.json");
         try {
-          await sessions.resolveSessionPath(index, roots);
+          index = await sessions.resolveSessionPath(index, roots);
           before = await fs.readFile(index, "utf8");
           const document = JSON.parse(before);
           for (const [key, value] of Object.entries(document))
             if (
-              value?.sessionId === row.sessionId ||
-              value?.sessionFile === options.sourcePath
+              entries.some(entry =>
+                value?.sessionId === entry.row.sessionId ||
+                value?.sessionFile === entry.options.sourcePath,
+              )
             )
               delete document[key];
           after = JSON.stringify(document, null, 2) + "\n";
@@ -217,29 +291,11 @@ async function deleteSession(options) {
           index = null;
         }
       }
-      if (options.app === "omp") {
-        for (const candidate of [
-          options.sourcePath.replace(/\.jsonl$/, ""),
-          options.sourcePath + ".bak",
-        ]) {
-          try {
-            const stat = await fs.lstat(candidate);
-            await sessions.resolveSessionPath(
-              stat.isSymbolicLink() ? path.dirname(candidate) : candidate,
-              roots,
-              { directory: true },
-            );
-            files.push(candidate);
-          } catch (error) {
-            if (error.code !== "ENOENT") throw error;
-          }
-        }
-      }
       try {
-        if ((await sessions.sessionRevision(options)) !== row.revision)
-          throw Object.assign(new Error("Session changed; confirm again"), {
-            status: 409,
-          });
+        for (const entry of entries) {
+          if ((await deletionRevision(entry.options)) !== entry.row.revision)
+            throw Object.assign(new Error("Session changed; confirm again"), { status: 409 });
+        }
         for (const file of files.filter((file) => file !== index)) {
           const stat = await fs.lstat(file);
           if (stat.isSymbolicLink())
@@ -284,10 +340,39 @@ async function deleteSession(options) {
       }
       for (const entry of staged) await fs.rm(entry.dir, { recursive: true });
     }
-    sessions.invalidateSession(options.app, options.sourcePath);
+    for (const entry of entries)
+      sessions.invalidateSession(options.app, entry.options.sourcePath);
     for (const file of files) sessions.invalidateSession(options.app, file);
     return true;
   });
+}
+async function deleteSession(options) {
+  return deleteGroup([options], await deletionStore(options));
+}
+async function deleteSessions(items) {
+  const groups = new Map(), outcomes = new Array(items.length);
+  const outcome = (item, error) => ({
+    app: item.app, sessionId: item.sessionId, sourcePath: item.sourcePath,
+    ok: !error, ...(error ? { error: error.message, status: error.status || 400 } : {}),
+  });
+  for (const [index, item] of items.entries()) {
+    try {
+      const store = await deletionStore(item);
+      if (!groups.has(store.key)) groups.set(store.key, { store, entries: [] });
+      groups.get(store.key).entries.push({ index, item });
+    } catch (error) {
+      outcomes[index] = outcome(item, error);
+    }
+  }
+  for (const { store, entries } of groups.values()) {
+    try {
+      await deleteGroup(entries.map(entry => entry.item), store);
+      for (const { index, item } of entries) outcomes[index] = outcome(item);
+    } catch (error) {
+      for (const { index, item } of entries) outcomes[index] = outcome(item, error);
+    }
+  }
+  return outcomes;
 }
 async function terminalSettings({
   home = os.homedir(),
@@ -587,6 +672,7 @@ module.exports = {
   selected,
   previewDelete,
   deleteSession,
+  deleteSessions,
   terminalSettings,
   saveSettings,
   launch,

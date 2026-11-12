@@ -106,52 +106,54 @@ async function execute(job) {
         .map((row) => row.name);
       const candidates =
         job.app === "hermes" ? ["sessions"] : ["session_v2", "session"];
-      let removed = false;
-      for (const table of candidates.filter((name) => names.includes(name))) {
-        const columns = db
-          .prepare(`PRAGMA table_info(${ident(table)})`)
-          .all()
-          .map((row) => row.name);
-        const key = columns.includes("id") ? "id" : "session_id";
-        if (
-          !db
-            .prepare(`SELECT 1 FROM ${ident(table)} WHERE ${ident(key)}=?`)
-            .get(job.sessionId)
-        )
-          continue;
-        for (const parent of ["parent_id", "parent_session_id"].filter((name) =>
-          columns.includes(name),
-        )) {
-          if (
-            db
-              .prepare(
-                `SELECT 1 FROM ${ident(table)} WHERE ${ident(parent)}=? LIMIT 1`,
-              )
-              .get(job.sessionId)
-          )
-            throw new Error(
-              "This session has child sessions; delete them in the native app first",
-            );
-        }
-        for (const child of names.filter(
-          (name) =>
-            !candidates.includes(name) && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name),
-        )) {
-          const childColumns = db
-            .prepare(`PRAGMA table_info(${ident(child)})`)
+      for (const sessionId of new Set(job.sessionIds || [job.sessionId])) {
+        let removed = false;
+        for (const table of candidates.filter((name) => names.includes(name))) {
+          const columns = db
+            .prepare(`PRAGMA table_info(${ident(table)})`)
             .all()
             .map((row) => row.name);
-          if (childColumns.includes("session_id"))
-            db.prepare(`DELETE FROM ${ident(child)} WHERE session_id=?`).run(
-              job.sessionId,
-            );
+          const key = columns.includes("id") ? "id" : "session_id";
+          if (
+            !db
+              .prepare(`SELECT 1 FROM ${ident(table)} WHERE ${ident(key)}=?`)
+              .get(sessionId)
+          )
+            continue;
+          for (const parent of ["parent_id", "parent_session_id"].filter((name) =>
+            columns.includes(name),
+          )) {
+            if (
+              db
+                .prepare(
+                  `SELECT 1 FROM ${ident(table)} WHERE ${ident(parent)}=? LIMIT 1`,
+                )
+                .get(sessionId)
+            )
+              throw new Error(
+                "This session has child sessions; delete them in the native app first",
+              );
+          }
+          for (const child of names.filter(
+            (name) =>
+              !candidates.includes(name) && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name),
+          )) {
+            const childColumns = db
+              .prepare(`PRAGMA table_info(${ident(child)})`)
+              .all()
+              .map((row) => row.name);
+            if (childColumns.includes("session_id"))
+              db.prepare(`DELETE FROM ${ident(child)} WHERE session_id=?`).run(
+                sessionId,
+              );
+          }
+          db.prepare(`DELETE FROM ${ident(table)} WHERE ${ident(key)}=?`).run(
+            sessionId,
+          );
+          removed = true;
         }
-        db.prepare(`DELETE FROM ${ident(table)} WHERE ${ident(key)}=?`).run(
-          job.sessionId,
-        );
-        removed = true;
+        if (!removed) throw new Error("Session is unavailable");
       }
-      if (!removed) throw new Error("Session is unavailable");
       db.exec("COMMIT");
       return true;
     } catch (error) {

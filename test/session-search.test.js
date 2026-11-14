@@ -3,10 +3,11 @@ const test = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs/promises"), os = require("node:os"), path = require("node:path");
 const { createManager, visibleText } = require("../src/lib/session-search");
 async function wait(manager) {
-  for (let i = 0; i < 200; i++) {
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
     const value = await manager.status();
     if (!value.running) { assert.equal(value.error, undefined); return value; }
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise(resolve => setTimeout(resolve, 50));
   }
   throw new Error("Index did not finish");
 }

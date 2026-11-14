@@ -49,4 +49,17 @@ function parseKimiTiers(body) {
   }
   return [...tiers.values()];
 }
-module.exports = { parseKimiTiers };
+// Magpie aa3d11d5b79c / Kimi managed-usage: currency cents scaled by 1e6.
+// amount is the purchased amount; only amountLeft represents usable credit.
+function parseKimiBooster(body) {
+  const wallet = body?.booster_wallet ?? body?.boosterWallet;
+  const balance = wallet?.balance;
+  if (balance?.type !== "BOOSTER" || balance.unit !== "UNIT_CURRENCY" || !(number(balance.amount) > 0)) return null;
+  const left = number(balance.amountLeft ?? balance.amount_left);
+  if (left !== null && left < 0) return null;
+  const currency = wallet.monthlyChargeLimit?.currency ?? wallet.monthly_charge_limit?.currency
+    ?? wallet.monthlyUsed?.currency ?? wallet.monthly_used?.currency ?? "USD";
+  if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) return null;
+  return { remaining: left === null ? 0 : Math.round(left / 1e6) / 100, unit: currency, isValid: true };
+}
+module.exports = { parseKimiTiers, parseKimiBooster };

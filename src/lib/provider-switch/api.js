@@ -62,9 +62,11 @@ function sha256(text) {
 async function readLiveFile(file) {
   try {
     const stat = await fs.stat(file.path);
+    if (file.path === paths.targetFiles("copilot")[0]?.path && stat.size > 4 * 1024 * 1024) throw new Error("Copilot providers.json is too large");
     const content = await fs.readFile(file.path, "utf8");
     return { exists: true, content, size: stat.size, modifiedAt: stat.mtime.toISOString() };
-  } catch {
+  } catch (error) {
+    if (file.path === paths.targetFiles("copilot")[0]?.path && error.code !== "ENOENT") throw error;
     return { exists: false, content: null, size: 0, modifiedAt: null };
   }
 }
@@ -146,7 +148,13 @@ function computeSwitchPlan(app, prev, target, lives, stash, originalLives = live
   let stashNext = null; // { version, logins, last } — new multi-slot stash state
   let catalogAction = { action: "keep" };
 
-  if (app === "claude") {
+  if (app === "copilot") {
+    const file = files.find(file => file.id === "config"), module = require("./copilot");
+    const doc = module.parse(lives.config.content || "");
+    const previous = prev?.settingsConfig?.slotKey === target.settingsConfig.slotKey ? prev : target;
+    const next = module.project(doc, target, previous);
+    writes.push({ file, content: JSON.stringify(next, null, 2) + "\n", skipBackupIfMissing: true });
+  } else if (app === "claude") {
     const settingsFile = files.find((f) => f.id === "settings");
     const live = lives.settings.exists ? JSON.parse(lives.settings.content) : {};
     const next = targets.projectClaude({ prev, target, live });
@@ -391,6 +399,10 @@ async function disconnectProvider(app) {
     for (const file of paths.targetFiles(app)) {
       if (!lives[file.id].exists || (app === "dsh" && file.id === "credentials")) continue;
       let content;
+      if (app === "copilot") {
+        content = JSON.stringify(require("./copilot").disconnect(require("./copilot").parse(lives[file.id].content), prev), null, 2) + "\n";
+        writes.push({ file, content, before: lives[file.id].content }); continue;
+      }
       if (app === "claude") content = `${JSON.stringify(targets.projectClaude({ prev, target: { settingsConfig: {} }, live: JSON.parse(lives[file.id].content) }), null, 2)}\n`;
       else if (app === "gemini") content = targets.projectGemini({ prev, target: { settingsConfig: {} }, liveEnv: lives[file.id].content });
       else if (app === "kimi") {
@@ -437,6 +449,23 @@ async function saveProvider(payload) {
   return withProjectionLock(payload.app, () => saveProviderUnlocked(payload));
 }
 async function saveProviderUnlocked({ app, id, body }) {
+  if (app === "copilot") {
+    const old = id ? await store.getProvider(app, id) : null;
+    const clean = store.sanitizeProviderFields(app, { ...old, ...body });
+    if (old && clean.settingsConfig.slotKey !== old.settingsConfig.slotKey) throw new Error("Copilot provider name is immutable; create another card");
+    const lives = await readLives(app), file = paths.targetFiles(app)[0], module = require("./copilot");
+    const before = module.parse(lives.config.content || "");
+    const after = module.project(before, clean, old);
+    const plan = { writes: [{ file, content: JSON.stringify(after, null, 2) + "\n", before: lives.config.content, skipBackupIfMissing: true }], catalogAction: { action: "keep" }, stashNext: null };
+    const applied = await persistSwitchPlan(app, plan);
+    try {
+      const provider = id ? await store.updateProvider(app, id, clean) : await store.createProvider(app, clean);
+      return { ok: true, provider, applied };
+    } catch (error) {
+      await writeLiveFile(file, lives.config.content || "{}\n", plan.writes[0].content).catch(() => {});
+      throw error;
+    }
+  }
   if (!store.isSupportedApp(app)) throw new Error(`Unsupported app: ${app}`);
   if (app === "claude" && body.meta?.claudeAccountId) {
     const existing = id ? await store.getProvider(app, id) : null;
@@ -798,6 +827,9 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
     }
     if (p.startsWith(`${prefix}/agy/accounts`)) {
       if (!requireMutation()) return true;
+      if (p === `${prefix}/agy/accounts/capture` && method === "POST") {
+        json(res, { ok: true, ...await require("./agy-accounts").manager().captureCurrent() }); return true;
+      }
       const accounts = require("./agy-accounts").manager();
       if (p === `${prefix}/agy/accounts` && method === "GET") json(res, { ok: true, ...await accounts.status() });
       else if (p === `${prefix}/agy/accounts/login` && method === "POST") json(res, { ok: true, ...await accounts.startLogin() });
@@ -808,6 +840,10 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       else if (p === `${prefix}/agy/accounts` && method === "DELETE") { const body = await readJsonBody(req); await accounts.remove(body.id); json(res, { ok: true }); }
       else return false;
       return true;
+    }
+    if (p === `${prefix}/codex/catalog/refresh` && method === "POST") {
+      if (!requireMutation()) return true;
+      json(res, { ok: true, ...await withProjectionLock("codex", () => require("./catalog-refresh").refresh()) }); return true;
     }
     if (p.startsWith(`${prefix}/kimi/accounts`)) {
       if (!requireMutation()) return true;
@@ -1369,6 +1405,11 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
         const app = url.searchParams.get("app");
         if (!store.isSupportedApp(app)) throw new Error(`Unsupported app: ${app}`);
         const row = await store.getProvider(app, providerId);
+        if (app === "copilot" && row) await withProjectionLock(app, async () => {
+          const lives = await readLives(app), file = paths.targetFiles(app)[0], module = require("./copilot");
+          const next = module.disconnect(module.parse(lives.config.content || ""), row);
+          await persistSwitchPlan(app, { writes: [{ file, content: JSON.stringify(next, null, 2) + "\n", before: lives.config.content, skipBackupIfMissing: true }], catalogAction: { action: "keep" }, stashNext: null });
+        });
         if (app === "kimi" && row) {
           // Removing a Kimi card also removes the native node and its model
           // aliases; an in-use provider refuses here, while the SSOT row is
@@ -1526,6 +1567,12 @@ async function importFromLive(app, name) {
   }
   let settingsConfig;
   let meta;
+  if (app === "copilot") {
+    const module = require("./copilot"), config = module.extract(module.parse(lives.config.content));
+    if (!config) throw new Error("No Copilot BYOK provider found");
+    const existing = (await store.listProviders(app)).providers.find(row => row.settingsConfig?.slotKey === config.slotKey);
+    return existing ? store.updateProvider(app, existing.id, { settingsConfig: config }) : store.createProvider(app, { name: name || config.slotKey, settingsConfig: config });
+  }
   if (app === "claude") {
     const live = lives.settings.exists ? JSON.parse(lives.settings.content) : {};
     settingsConfig = targets.extractClaudeConfig(live);

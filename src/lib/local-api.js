@@ -3365,7 +3365,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
             json(res, { ok: true, ...data }); return true;
           }
           if (mode === "installed") {
-            json(res, { targets: skills.targetList(), skills: skills.listInstalledSkills(), sharedRecovery: skills.listSharedSkillRecovery() });
+            json(res, await require("./skills-inventory-cache").read({ force: url.searchParams.get("force") === "1" }));
             return true;
           }
           if (mode === "repos") {
@@ -3485,6 +3485,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
           }
           const body = await readJsonBody(req);
           const action = String(body?.action || "");
+          require("./skills-inventory-cache").invalidate();
           if (action === "install") {
             json(res, { ok: true, skill: await skills.installSkill(body.skill, body.targets || ["claude", "codex"]) });
             return true;
@@ -3518,9 +3519,12 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
             json(res, { ok: true, ...skills.handBackSharedSkill(body.id) }); return;
           }
           if (action === "import_local") {
+            require("./skills-inventory-cache").invalidate();
             json(res, { ok: true, skill: skills.importLocalSkill(body.directory, body.targets || []) });
             return true;
           }
+          if (action === "create_local") { json(res, { ok: true, skill: skills.createLocalSkill(body.directory, body.content, body.targets || []) }); return true; }
+          if (action === "resync") { json(res, { ok: true, ...skills.resyncSkills(Array.isArray(body.ids) ? body.ids : []) }); return true; }
           if (action === "delete_local") {
             json(res, { ok: true, ...(skills.deleteLocalSkill(body.directory, body.targets || []) || {}) });
             return true;

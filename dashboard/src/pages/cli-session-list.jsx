@@ -146,7 +146,7 @@ export function SessionList({
         ) : null}
         <span className="shrink-0 font-medium">
           {mode === "project"
-            ? baseName(group.projectDir) || copy("clisessions.unknown_project")
+            ? group.codexChats ? copy("clisessions.codex_chats") : baseName(group.projectDir) || copy("clisessions.unknown_project")
             : copy(`clisessions.group.${group.key}`)}
         </span>
         {mode === "project" ? (

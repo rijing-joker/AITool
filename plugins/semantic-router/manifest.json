@@ -5,7 +5,7 @@
   "license": "MIT",
   "abi_version": 1,
   "schema_version": 6,
-  "validated_kernel": "8.0.54",
+  "validated_kernel": "8.0.67",
   "install_type": "local-native-library",
   "entrypoints": {"linux": "semantic-router.so", "darwin": "semantic-router.dylib", "windows": "semantic-router.dll"},
   "capabilities": ["model_router"],

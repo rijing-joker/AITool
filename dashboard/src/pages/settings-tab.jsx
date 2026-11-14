@@ -534,6 +534,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
             <select value={sessionRebind} onChange={(event) => setSessionRebind(event.currentTarget.value)} disabled={!sessionAffinity} className={inputClass}>
               <option value="any">{copy("proxy.settings.routing.rebindAny")}</option>
               <option value="quota">{copy("proxy.settings.routing.rebindQuota")}</option>
+              <option value="never">{copy("proxy.settings.routing.rebindNever")}</option>
             </select>
             <span className="block text-xs text-oai-gray-400 dark:text-oai-gray-500">{copy("proxy.settings.routing.rebindHint")}</span>
           </label>

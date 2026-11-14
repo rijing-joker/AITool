@@ -2785,7 +2785,7 @@ pswitch.kimi.account.detachHint,pswitch,ProviderSwitchPage,ProviderSwitchPage,ki
 pswitch.kimi.account.restore,pswitch,ProviderSwitchPage,ProviderSwitchPage,kimi_restore,"Add back to Kimi",,active
 pswitch.kimi.account.reauth,pswitch,ProviderSwitchPage,ProviderSwitchPage,kimi_reauth,"Sign in again to use this account",,active
 pswitch.kimi.account.primary,pswitch,ProviderSwitchPage,ProviderSwitchPage,kimi_primary,"default slot",,active
-pswitch.kimi.account.used,pswitch,ProviderSwitchPage,ProviderSwitchPage,kimi_used,"{value}% used",,active
+pswitch.kimi.account.used,pswitch,ProviderSwitchPage,ProviderSwitchPage,kimi_used,"{{value}}% used",,active
 pswitch.kimi.account.error,pswitch,ProviderSwitchPage,ProviderSwitchPage,kimi_error,"Kimi account operation failed",,active
 pswitch.kimi.protocol.label,pswitch,ProviderSwitchPage,ProviderSwitchPage,kimi_proto_0,"Protocol",,active
 pswitch.kimi.protocol.kimi,pswitch,ProviderSwitchPage,ProviderSwitchPage,kimi_proto_1,"kimi",,active
@@ -4001,3 +4001,30 @@ clisessions.verb.update,clisessions,CliSessionsPage,CliSessionsPage,update,Updat
 clisessions.verb.other,clisessions,CliSessionsPage,CliSessionsPage,other,Tool,,active
 pswitch.tab.copilot,clisessions,CliSessionsPage,CliSessionsPage,copilot,Copilot CLI,,active
 clisessions.copy_short,clisessions,CliSessionsPage,SessionCodeBlock,copy,Copy,,active
+pswitch.agy.account.capture,pswitch,ProviderSwitchPage,ProviderAgyAccounts,capture,Save current login,,active
+quota.kimi.booster,limits,*,*,booster,Extra usage: {{value}} {{unit}},,active
+pswitch.live.file.copilot,shared,*,*,copilot,Copilot providers.json,,active
+pswitch.copilot.title,shared,*,*,title,Copilot CLI BYOK,,active
+pswitch.copilot.hint,shared,*,*,hint,Save a named provider and its models to Copilot providers.json. Choose it from /model in Copilot. API keys stay local.,,active
+clisessions.codex_chats,shared,*,*,codex_chats,Codex chats,,active
+proxy.settings.routing.rebindNever,shared,*,*,rebindNever,Never rebind,,active
+proxy.advanced.serverFallback,shared,*,*,serverFallback,Claude server-side fallback,,active
+proxy.quota.overview,shared,*,*,overview,Account quotas,,active
+proxy.quota.search,shared,*,*,search,Search accounts,,active
+proxy.quota.sort,shared,*,*,sort,Sort accounts,,active
+proxy.quota.name,shared,*,*,name,Account name,,active
+proxy.quota.recovery,shared,*,*,recovery,Earliest recovery,,active
+proxy.quota.subscription,shared,*,*,subscription,Subscription ends: {{time}},,active
+proxy.quota.page,shared,*,*,page,Page {{page}} of {{pages}},,active
+proxy.quota.previous,shared,*,*,previous,Previous,,active
+proxy.quota.next,shared,*,*,next,Next,,active
+skills.local.create,shared,*,*,create,Create local skill,,active
+skills.local.create_hint,shared,*,*,create_hint,Write your skill instructions here. Saved locally first; choose its agents after creating it.,,active
+skills.local.create_name,shared,*,*,create_name,Directory name (lowercase with hyphens),,active
+skills.local.create_content,shared,*,*,create_content,SKILL.md instructions,,active
+skills.local.resync,shared,*,*,resync,Resync selected or all,,active
+pswitch.catalog.refresh,shared,*,*,refresh,Refresh models and sync Codex,,active
+pswitch.catalog.refreshed,shared,*,*,refreshed,Models refreshed. Added {{count}} to the current Codex mapping.,,active
+pswitch.catalog.refreshed_unmanaged,shared,*,*,refreshed_unmanaged,Proxy models refreshed. Select a Codex provider connected to AiTool with a managed mapping to sync it.,,active
+pswitch.catalog.refresh_partial,shared,*,*,refresh_partial,Some model sources could not refresh.,,active
+pswitch.catalog.refresh_failed,shared,*,*,refresh_failed,Model refresh failed; retry when the proxy is running.,,active

@@ -95,6 +95,7 @@ export function ProviderKimiAccounts() {
         <span>{tier.label}</span>
         <span>{Number.isFinite(tier.usedPercent) ? copy("pswitch.kimi.account.used", { value: Math.round(tier.usedPercent) }) : copy("shared.placeholder.short")}{tier.resetsAt && Number.isFinite(Date.parse(tier.resetsAt)) ? ` · ${new Date(tier.resetsAt).toLocaleString()}` : ""}</span>
       </div>)}
+      {quotas[row.id]?.booster ? <p className="text-xs tabular-nums text-oai-gray-600 dark:text-oai-gray-400">{copy("quota.kimi.booster", { value: quotas[row.id].booster.remaining, unit: quotas[row.id].booster.unit })}</p> : null}
       {quotas[row.id]?.credentialStatus === "valid" && !(quotas[row.id]?.tiers || []).length
         ? <p className="text-xs text-oai-gray-500">{copy("pswitch.kimi.account.no_subscription")}</p>
         : null}

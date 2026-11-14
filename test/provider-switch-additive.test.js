@@ -459,6 +459,7 @@ test("visible apps: normalized, persisted, last-visible guard", async () => {
     grokbuild: true,
     omp: true,
     dsh: true,
+    copilot: true,
     kimi: true,
   });
 
@@ -477,6 +478,7 @@ test("visible apps: normalized, persisted, last-visible guard", async () => {
     grokbuild: true,
     omp: true,
     dsh: true,
+    copilot: true,
   });
   // Persisted across a fresh read.
   assert.equal((await store.readVisibleApps()).claude, false);

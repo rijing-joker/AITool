@@ -432,7 +432,7 @@ function EventCell({ record, column, showDate, expanded, onToggle, detailId }) {
       );
     case "result": {
       const state = record.canceled ? "canceled" : record.failed ? "failed" : "success";
-      const detail = [record.failure_status > 0 ? `HTTP ${record.failure_status}` : "", String(record.failure_body || "").trim()].filter(Boolean).join(" · ");
+      const detail = [record.failure_status > 0 ? `HTTP ${record.failure_status}` : "", record.failure_code, String(record.failure_body || "").trim()].filter(Boolean).join(" · ");
       const label = state === "canceled" ? copy("proxy.requests.canceled") : state === "failed" ? (record.failure_status ? `HTTP ${record.failure_status}` : copy("proxy.requests.failed")) : copy("proxy.requests.ok");
       const tone = state === "failed"
         ? "bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400"
@@ -549,7 +549,7 @@ function RequestDetails({ record, id, onReplay, replayState }) {
     [getSpeedMode() === "total" ? "proxy.requests.speed.detail_total" : "proxy.requests.speed.detail_ttft", formatSpeed(tokens.outputTokens, record.latencyMs, record)],
     ["proxy.requests.cost", formatCost(record.costUsd, true) ?? "—"],
   ];
-  const failure = [record.failure_status > 0 ? `HTTP ${record.failure_status}` : "", String(record.failure_body || "").trim()].filter(Boolean).join(" · ");
+  const failure = [record.failure_status > 0 ? `HTTP ${record.failure_status}` : "", record.failure_code, String(record.failure_body || "").trim()].filter(Boolean).join(" · ");
   return (
     <div id={id} className="px-4 py-4 sm:px-5" role="region" aria-label={copy("proxy.requests.detail.title")}>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">

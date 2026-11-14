@@ -118,6 +118,7 @@ function normalizeRecord(record) {
     failed: record.failed === true,
     canceled: originalCanceled,
     failure_status,
+    failure_code: (pickString(record, "failure_code", "failureCode") || pickString(fail, "code", "code")).slice(0, 128),
     failure_body,
     failure_message: failure_body,
     reasoning_effort: pickString(record, "reasoning_effort", "reasoningEffort"),

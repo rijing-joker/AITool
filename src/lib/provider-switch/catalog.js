@@ -499,6 +499,7 @@ function parseCodexCatalog(text, officialModels) {
 }
 
 module.exports = {
+  refreshCodexOfficialModels: () => { officialModelsCache = null; officialModelsReason = null; return codexOpenaiOfficialModels(); },
   CODEX_CATALOG_FILENAME,
   READABLE_CATALOG_FILENAMES,
   CODEX_REASONING_LEVELS,

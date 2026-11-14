@@ -45,6 +45,8 @@ import { showToast } from "../ui/components/Toast";
 import { useGuardedDialog } from "../hooks/use-guarded-dialog";
 import { useVisiblePolling } from "../hooks/use-visible-polling";
 import { PresetIcon, providerTileClass, ProviderEditDialog } from "./provider-edit-dialog";
+import { ProviderCopilotDialog } from "./provider-copilot-dialog";
+import { ManagedCatalogRefresh } from "./managed-catalog-refresh";
 import { ProviderMcpPanel } from "./provider-mcp-panel";
 import { ProviderProfilesBar } from "./provider-profiles-bar";
 import { ProviderDiagnostics } from "./provider-diagnostics";
@@ -85,6 +87,7 @@ const APPS = [
   { id: "kimi", labelKey: "pswitch.tab.kimi" },
   { id: "omp", labelKey: "pswitch.tab.omp" },
   { id: "dsh", labelKey: "pswitch.tab.dsh" },
+  { id: "copilot", labelKey: "pswitch.tab.copilot" },
 ];
 
 function SectionTitle({ children, action = null }) {
@@ -998,6 +1001,7 @@ export function ProviderSwitchPage() {
       {activeApp === "agy" ? <ProviderAgyAccounts /> : null}
       {activeApp === "claude" ? <ProviderClaudeAccounts /> : null}
       {activeApp === "kimi" ? <ProviderKimiAccounts /> : null}
+      {activeApp === "codex" ? <ManagedCatalogRefresh onRefreshed={refreshStatus} /> : null}
       {activeApp === "dsh" ? <ProviderDshAccount /> : null}
       {activeApp === "codex" ? <ProviderCodexClient revision={status} /> : null}
       {activeApp === "codex" ? <ProviderCodexGlobals /> : null}
@@ -1136,7 +1140,8 @@ export function ProviderSwitchPage() {
         />
       ) : null}
 
-      {!isUtilityTab ? (
+      {!isUtilityTab && activeApp === "copilot" ? <ProviderCopilotDialog open={dialogOpen} editing={editingProvider} onClose={() => setDialogOpen(false)} onSaved={onDialogSaved} onDirtyChange={onDialogDirty} /> : null}
+      {!isUtilityTab && activeApp !== "copilot" ? (
         <ProviderEditDialog
           onDirtyChange={onDialogDirty}
           open={dialogOpen}

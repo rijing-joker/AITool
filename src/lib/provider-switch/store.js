@@ -29,7 +29,7 @@ const paths = require("./paths");
 
 const additive = require("./additive");
 
-const SUPPORTED_APPS = ["claude", "codex", "gemini", "agy", "opencode", "openclaw", "mcode", "hermes", "pi", "grokbuild", "kimi", "omp", "dsh"];
+const SUPPORTED_APPS = ["claude", "codex", "gemini", "agy", "opencode", "openclaw", "mcode", "hermes", "pi", "grokbuild", "kimi", "omp", "dsh", "copilot"];
 const PROVIDER_CATEGORIES = ["official", "custom"];
 
 // Apps a universal provider (cc-switch's UniversalProvider) can project into.
@@ -133,6 +133,7 @@ async function mutateStore(update) {
 }
 
 function sanitizeSettingsConfig(app, settingsConfig, name) {
+  if (app === "copilot") return require("./copilot").sanitize(settingsConfig, name);
   if (app === "agy") return require("./agy").sanitize(settingsConfig);
   if (!settingsConfig || typeof settingsConfig !== "object" || Array.isArray(settingsConfig)) {
     throw new Error("settingsConfig must be an object");
@@ -340,7 +341,7 @@ async function duplicateProvider(app, id) {
   const source = state.providers.find((p) => p.id === id);
   if (!source) throw new Error(`Provider not found: ${id}`);
   const settingsConfig = JSON.parse(JSON.stringify(source.settingsConfig || {}));
-  if (additive.isAdditiveApp(app)) {
+  if (additive.isAdditiveApp(app) || app === "copilot") {
     // Derive the copy's slot from "<name> copy", uniquified against the
     // existing cards (upstream validates the cloned key against existing and
     // live config keys before writing).
@@ -349,7 +350,7 @@ async function duplicateProvider(app, id) {
         .map((p) => (p.settingsConfig && typeof p.settingsConfig.slotKey === "string" ? p.settingsConfig.slotKey : ""))
         .filter(Boolean),
     );
-    const base = additive.normalizeSlotKey(`${source.name} copy`, app);
+    const base = additive.normalizeSlotKey(`${source.name} copy`, app === "copilot" ? "pi" : app);
     let slotKey = base;
     for (let n = 2; taken.has(slotKey); n += 1) {
       const suffix = `-${n}`;

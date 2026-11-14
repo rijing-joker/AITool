@@ -47,8 +47,8 @@ async function mutateSkillsJson(body: AnyRecord) {
   return payload;
 }
 
-export function getInstalledSkills() {
-  return fetchSkillsJson({ mode: "installed" });
+export function getInstalledSkills(options: { force?: boolean } = {}) {
+  return fetchSkillsJson({ mode: "installed", ...(options.force ? { force: 1 } : {}) });
 }
 
 export function discoverSkills(options: { force?: boolean } = {}) {

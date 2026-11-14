@@ -31,6 +31,7 @@ function flatten(value, prefix = "", result = {}) {
 }
 
 function ownedFields(app, fileId, content, slotKey) {
+  if (app === "copilot") return require("./copilot").extract(require("./copilot").parse(content || "{}"), slotKey) || {};
   if (app === "codex" && fileId === "auth") return JSON.parse(content || "{}");
   if (app === "claude") return targets.extractClaudeConfig(JSON.parse(content || "{}"));
   if (app === "codex") return targets.extractCodexConfig(content || "");

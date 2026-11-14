@@ -39,6 +39,7 @@ const specs = [
   ["upstream.codex.orphan-delegation-compatibility", "boolean", "orphanDelegation"],
   ["upstream.codex.model-level-cooling", "boolean", "codexCooling"],
   ["upstream.claude.tool-search", "boolean", "toolSearch"],
+  ["upstream.claude.server-side-fallback", "boolean", "serverFallback"],
   ["upstream.claude.model-level-cooling", "boolean", "claudeCooling"],
   ["upstream.claude.session-date-pin-days", "integer", "datePin", 0],
   ["oauth.auth-auto-refresh-workers", "integer", "refreshWorkers", 0],

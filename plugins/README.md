@@ -1,6 +1,6 @@
 # Optional local core plugins
 
-Source adaptations of EasyCLIProxyAPI plugins, verified against the external CLIProxyAPI **8.0.60** core. Both plugins are opt-in; installing a library creates a disabled native configuration. No plugin or core binary is included in AiTool npm or desktop bundles.
+Source adaptations of EasyCLIProxyAPI plugins, verified against the external CLIProxyAPI **8.0.67** core. Both plugins are opt-in; installing a library creates a disabled native configuration. No plugin or core binary is included in AiTool npm or desktop bundles.
 
 - [semantic-router](semantic-router/README.zh-CN.md): routes an explicit `semantic-auto` alias through an existing classifier and verified candidates. Explicit concrete model requests bypass classification. Classifier calls use the core's existing credentials and accounting.
 - [weekly-reset-priority](weekly-reset-priority/README.zh-CN.md): selects the soonest verified weekly reset within the core's eligible highest-priority Codex OAuth candidates. Missing/expired quota and unsupported candidates fall back to the core scheduler.

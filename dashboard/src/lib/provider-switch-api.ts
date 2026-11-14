@@ -55,7 +55,8 @@ export type ProviderSwitchApp =
   | "grokbuild"
   | "kimi"
   | "omp"
-  | "dsh";
+  | "dsh"
+  | "copilot";
 
 export interface CodexGlobalSubagents { enabled: boolean; maxConcurrentThreadsPerSession: number | null; interruptMessage: boolean }
 export interface CodexSubagentsResult { ok: true; config: CodexGlobalSubagents; revision: string; path: string }

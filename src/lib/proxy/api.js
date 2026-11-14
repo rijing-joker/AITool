@@ -1061,6 +1061,10 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       if (!requireMutation()) return true;
       const body = await readJsonBody(req); json(res, { ok: true, quota: await require("./upstream-quota").query(body.section, body.identity) }); return true;
     }
+    if (p === "/api/proxy/codex-account-quota" && method === "POST") {
+      if (!requireMutation()) return true;
+      const body = await readJsonBody(req); json(res, { ok: true, quota: await require("./codex-account-quota").query(body.authIndex, body.identity) }); return true;
+    }
     if (p === "/api/proxy/local-plugins" && ["GET", "POST"].includes(method)) {
       if (!requireMutation()) return true;
       const plugins = require("./local-plugins");

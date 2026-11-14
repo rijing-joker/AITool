@@ -24,7 +24,8 @@ add("duration", "routing.session-affinity-ttl");
 add("duration", "upstream.codex.stream-bootstrap-timeout", { disabled: true });
 add("duration", "client.codex.web-search-result-cache.ttl", { seconds: true });
 add("enum", "routing.strategy", { choices: ["round-robin", "fill-first"] });
-add("enum", "routing.session-affinity-rebind-on", { choices: ["any", "quota"] });
+add("enum", "routing.session-affinity-rebind-on", { choices: ["any", "quota", "never"] });
+add("boolean", "upstream.claude.server-side-fallback");
 add("strings", "upstream.claude.header-defaults.native-entrypoints");
 
 function validDuration(value, { seconds = false, disabled = false } = {}) {

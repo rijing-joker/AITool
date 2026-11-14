@@ -29,6 +29,7 @@ import { copy } from "../lib/copy";
 import { PrivacyIdentities, authFileIdentities, usePrivacyText } from "../lib/proxy-privacy";
 import { CredentialPluginQuota } from "./credential-plugin-quota";
 import { ProxyAccountOverview } from "./proxy-account-overview";
+import { ProxyQuotaOverview } from "./proxy-quota-overview";
 import { getLocalApiAuthHeaders } from "../lib/local-api-auth";
 import { managementApi } from "../lib/easy-providers";
 import { isPageVisible } from "../lib/page-visibility";
@@ -1410,6 +1411,7 @@ export function AuthFilesTab({ onDirty, onEditorStateChange }) {
       </div>
 
       {!loading ? <ProxyAccountOverview files={files} onSelect={(provider) => { setProviderFilter(provider); setStatusFilter("all"); setFilter(""); }} /> : null}
+      {!loading ? <ProxyQuotaOverview files={files} /> : null}
       <CredsNotice message={error} onDismiss={() => setError("")} />
 
       <Card className="!p-0 overflow-hidden">

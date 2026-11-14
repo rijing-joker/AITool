@@ -864,7 +864,8 @@ function createManager({
     const body = await response.json().catch(() => null);
     if (!isPlainObject(body)) throw new Error("Unrecognized Kimi quota");
     const tiers = require("../kimi-usage").parseKimiTiers(body);
-    return { credentialStatus: "valid", tiers };
+    const booster = require("../kimi-usage").parseKimiBooster(body);
+    return { credentialStatus: "valid", tiers, ...(booster ? { booster } : {}) };
   });
 
   function resetTimeOf(value) {

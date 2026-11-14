@@ -109,9 +109,12 @@ export function groupSessions(sessions, mode, now = new Date()) {
   const groups = new Map();
   for (const session of sessions) {
     const time = sessionTime(session);
+    const chatRoot = session.appId === "codex" || session.providerId === "codex"
+      ? session.projectDir?.match(/^(.*[\\/]Documents[\\/]Codex)[\\/]\d{4}-\d{2}-\d{2}[\\/][^\\/]+[\\/]*$/i)?.[1]
+      : null;
     const key =
       mode === "project"
-        ? projectGroupKey(session.projectDir)
+        ? chatRoot ? `__codex_chats__:${projectGroupKey(chatRoot)}` : projectGroupKey(session.projectDir)
         : time >= today
           ? "today"
           : time >= yesterday
@@ -122,7 +125,8 @@ export function groupSessions(sessions, mode, now = new Date()) {
     if (!groups.has(key))
       groups.set(key, {
         key,
-        projectDir: session.projectDir || "",
+        projectDir: mode === "project" && chatRoot ? chatRoot : session.projectDir || "",
+        codexChats: mode === "project" && Boolean(chatRoot),
         sessions: [],
         latest: time,
       });

@@ -227,6 +227,7 @@ export function ProviderQuotaLine({ app, provider }) {
             </span>
           ))
           : null}
+        {quota.booster ? <span className="tabular-nums text-oai-gray-600 dark:text-oai-gray-400">{copy("quota.kimi.booster", { value: quota.booster.remaining, unit: quota.booster.unit })}</span> : null}
         {quota.plan ? (
           <span className="text-oai-gray-400" title={quota.status || undefined}>{quota.plan}</span>
         ) : null}

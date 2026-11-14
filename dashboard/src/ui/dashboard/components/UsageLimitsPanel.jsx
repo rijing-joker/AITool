@@ -641,8 +641,8 @@ function renderProviderExtra(kind, data, now = Date.now()) {
       </>
     );
   }
-  if (kind === "kimi_parallel" && data.parallel_limit) {
-    return <StatusLine>{copy("limits.label.kimi_parallel", { count: data.parallel_limit })}</StatusLine>;
+  if (kind === "kimi_parallel") {
+    return <>{data.parallel_limit ? <StatusLine>{copy("limits.label.kimi_parallel", { count: data.parallel_limit })}</StatusLine> : null}{data.booster ? <StatusLine>{copy("quota.kimi.booster", { value: data.booster.remaining, unit: data.booster.unit })}</StatusLine> : null}</>;
   }
   if (
     kind === "kiro_credits" &&

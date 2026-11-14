@@ -156,6 +156,7 @@ export interface ProxyRecord {
   failed?: boolean;
   canceled?: boolean;
   failure_status?: number;
+  failure_code?: string;
   api_key_display?: string;
   auth_index?: string;
   tokens?: {

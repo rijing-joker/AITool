@@ -899,6 +899,7 @@ function normalizeKimiUsageResponse(body) {
     secondary_window: tierWindow("five_hour") || kimiWindowFromUsage(detail),
     tertiary_window: tierWindow("monthly_limit") || kimiWindowFromUsage(body?.totalQuota),
     monthly_window: Boolean(tierWindow("monthly_limit")),
+    booster: require("./kimi-usage").parseKimiBooster(body),
   };
 }
 

@@ -71,7 +71,8 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
       management: { 'secret-key': managementKey, 'allow-remote': false, 'disable-control-panel': true },
       access: { 'api-keys': [clientKey] }, oauth: { 'auth-dir': path.join(root, 'auths') },
       observability: { logs: { 'request-log': false, 'error-logs-max-files': 0 }, usage: { 'usage-statistics-enabled': true, 'redis-usage-queue-retention-seconds': 3600 } },
-      routing: { retry: { 'request-retry': 0 } },
+      routing: { retry: { 'request-retry': 0 }, 'session-affinity-rebind-on': 'never' },
+      upstream: { claude: { 'server-side-fallback': true } },
       'api-keys': { 'openai-compatibility': [{ name: 'fixture', 'connection-pool': { enabled: true, 'idle-conn-timeout': '5s', 'max-idle-conns-per-host': 2 }, 'base-url': `http://127.0.0.1:${upstream.address().port}/v1`, keys: [{ 'api-key': 'fixture-upstream-key', 'proxy-url': 'direct', 'connection-pool': { 'max-idle-conns-per-host': 1 } }], models: [{ name: 'fixture-model', alias: 'smoke' }, { name: 'fixture-model', alias: 'smoke-tool' }, ...['gzip-json', 'gzip-stream', 'cancel'].map(kind => ({ name: `fixture-${kind}`, alias: `smoke-${kind}` })), ...['chat', 'claude', 'responses', 'gemini'].map(format => ({ name: `fixture-truncated-${format}`, alias: `smoke-truncated-${format}` }))] }] },
     };
     await fsp.mkdir(config.oauth['auth-dir']);
@@ -102,6 +103,11 @@ const close = server => new Promise(resolve => { server.close(resolve); server.c
     bridge.startBridge();
     for (let i=0; i<40 && !bridge.bridgeStatus().running; i++) await delay(50);
     assert.equal(bridge.bridgeStatus().lastError, null);
+    const nativeConfig = await fetchAt('/v8/management/config', { headers: { authorization: `Bearer ${managementKey}` } });
+    assert.equal(nativeConfig.status, 200);
+    const configured = await nativeConfig.json();
+    assert.equal(configured.routing['session-affinity-rebind-on'], 'never');
+    assert.equal(configured.upstream.claude['server-side-fallback'], true);
     await delay(200);
     const tools = [{ type: 'function', function: { name: 'get_weather', description: 'fixture', parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } } }];
     const formats = [

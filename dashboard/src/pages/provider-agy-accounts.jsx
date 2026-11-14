@@ -32,7 +32,10 @@ export function ProviderAgyAccounts() {
   const run = async action => { if (operation.current) return; operation.current = true; setBusy(true); setError(""); try { await action(); } catch (reason) { setError(String(reason)); } finally { operation.current = false; setBusy(false); } };
   return <Card className="space-y-3 p-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold">{copy("pswitch.agy.account.title")}</h2>
-      <Button size="sm" variant="secondary" disabled={busy || !data?.supported} onClick={() => void run(async () => setFlow(await api("/login", "POST")))}>{copy("pswitch.agy.account.add")}</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" disabled={busy || !data?.supported} onClick={() => void run(async () => { await api("/capture", "POST"); await load(); })}>{copy("pswitch.agy.account.capture")}</Button>
+        <Button size="sm" variant="secondary" disabled={busy || !data?.supported} onClick={() => void run(async () => setFlow(await api("/login", "POST")))}>{copy("pswitch.agy.account.add")}</Button>
+      </div>
     </div>
     <p className="text-xs text-oai-gray-500">{copy(data?.supported ? "pswitch.agy.account.local" : "pswitch.agy.account.macos")}</p>
     {flow ? <div className="flex flex-wrap items-center gap-3"><a href={flow.authUrl} target="_blank" rel="noreferrer" className="text-sm underline">{copy("pswitch.agy.account.browser")}</a><Button size="sm" variant="secondary" onClick={() => void run(async () => { await api("/login", "DELETE"); setFlow(null); })}>{copy("shared.cancel")}</Button></div> : null}
@@ -44,6 +47,7 @@ export function ProviderAgyAccounts() {
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => setRemoving(row)}>{copy("pswitch.agy.account.remove")}</Button>
       </div>
       {row.requiresReauth ? <p className="text-xs text-amber-700 dark:text-amber-400">{copy("pswitch.agy.account.reauth")}</p> : null}
+      {quotas[row.id]?.plan ? <p className="text-xs text-oai-gray-600 dark:text-oai-gray-400">{quotas[row.id].plan}</p> : null}
       {quotas[row.id]?.groups.flatMap(group => group.buckets.map((bucket, index) => <div key={`${bucket.bucketId}:${index}`} className="flex flex-wrap justify-between gap-3 text-xs text-oai-gray-500"><span>{bucket.bucketId || group.displayName}</span><span>{bucket.remainingFraction == null ? copy("shared.placeholder.short") : copy("pswitch.agy.account.remaining", { value: Math.round(bucket.remainingFraction * 100) })}{bucket.resetTime && Number.isFinite(Date.parse(bucket.resetTime)) ? ` · ${new Date(bucket.resetTime).toLocaleString()}` : ""}</span></div>))}
     </div>)}
     <ConfirmModal open={Boolean(removing)} busy={busy} title={copy("pswitch.agy.account.remove")} description={copy("pswitch.agy.account.removeHint")} confirmLabel={copy("pswitch.agy.account.remove")} cancelLabel={copy("shared.cancel")} destructive onCancel={() => setRemoving(null)} onConfirm={() => void run(async () => { await api("", "DELETE", { id: removing.id }); setRemoving(null); await load(); })} />

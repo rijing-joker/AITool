@@ -1,4 +1,5 @@
 import { NewSourceSkills, skillLocalAction } from "./skill-local-details";
+import { SkillCreateLocal } from "./skill-create-local";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Select } from "@base-ui/react/select";
@@ -203,7 +204,7 @@ function AgentDots({ skill, targets, onToggleTarget, busyKey }) {
     }
   }
   return (
-    <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
+    <div className="flex flex-wrap items-center gap-1 sm:flex-nowrap" onClick={(event) => event.stopPropagation()}>
       {visibleTargets.map((target) => (
         <AgentDot
           key={target.id}
@@ -258,10 +259,9 @@ function SkillRow({ skill, targets, selected, onSelect, selectable, checked, onT
             : "hover:bg-oai-gray-50 dark:hover:bg-oai-gray-900/40",
       )}
     >
-      {/* Title line: checkbox + name + badge + agent dots + chevron all on one
-          centered row so the checkbox aligns with the title, not the taller
-          title+description block. Description sits below, indented under the name. */}
-      <div className="flex items-center gap-3">
+      {/* Keep the name beside its checkbox; phone target controls get their
+          own wrapping row so they cannot squeeze the name out of view. */}
+      <div className="flex flex-wrap items-center gap-3">
         {selectable ? (
           <label className="flex shrink-0 items-center" onClick={(event) => event.stopPropagation()}>
             <input
@@ -279,6 +279,7 @@ function SkillRow({ skill, targets, selected, onSelect, selectable, checked, onT
         >
           {skill.name || skill.directory}
         </h2>
+        <div className={cn("flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap", selectable && "pl-7 sm:pl-0")}>
         {inventoryBadges.map((badge) => (
           <span
             key={badge}
@@ -301,6 +302,7 @@ function SkillRow({ skill, targets, selected, onSelect, selectable, checked, onT
           )}
           aria-hidden
         />
+        </div>
       </div>
       {skill.description ? (
         <p className={cn("mt-1 line-clamp-2 text-xs text-oai-gray-500 dark:text-oai-gray-400", selectable && "pl-7")}>
@@ -913,9 +915,9 @@ export function SkillsPage() {
     return buildLocallyInstalledKeys(installedData.skills);
   }, [installedData.skills]);
 
-  const loadInstalled = useCallback(async () => {
+  const loadInstalled = useCallback(async (force = false) => {
     const requestId = ++cloudInventoryRequest.current;
-    const data = await getInstalledSkills();
+    const data = await getInstalledSkills({ force });
     if (cloudInventoryRequest.current !== requestId) return;
     const localData = { skills: data.skills || [], targets: data.targets || [], sharedRecovery: data.sharedRecovery || [] };
     setInstalledData(localData);
@@ -1034,6 +1036,7 @@ export function SkillsPage() {
 
   const handleRefresh = useCallback(async () => {
     await loadInitial();
+    await loadInstalled(true);
     const fail = (err) => setError(err?.message || copy("skills.error.generic"));
     if (tab === "my") {
       loadUpdates();
@@ -1043,7 +1046,7 @@ export function SkillsPage() {
     } else if (source !== SOURCE_SKILLSSH) {
       loadDiscover({ force: true }).catch(fail);
     }
-  }, [loadDiscover, loadInitial, loadPopular, loadUpdates, loadUsage, source, tab]);
+  }, [loadDiscover, loadInitial, loadInstalled, loadPopular, loadUpdates, loadUsage, source, tab]);
 
   useEffect(() => {
     loadInitial();
@@ -1774,10 +1777,13 @@ export function SkillsPage() {
     <div className="flex flex-1 flex-col font-oai text-oai-black antialiased dark:text-oai-white">
       <main className="flex-1 pb-12 pt-8 sm:pb-16 sm:pt-10">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="mb-6 flex items-end justify-between gap-4">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <h1 className="text-3xl font-semibold tracking-tight text-oai-black dark:text-white sm:text-4xl">
               {copy("skills.page.title")}
             </h1>
+            <div className="flex flex-wrap justify-end gap-2">
+              <SkillCreateLocal busy={Boolean(busyKey)} run={runMutation} />
+              <Button variant="secondary" size="sm" disabled={Boolean(busyKey)} onClick={() => void runMutation("resync", async () => { const result = await skillLocalAction("resync", { ids: [...selectedIds] }); const failed = result.results.find(row => !row.ok); if (failed) throw new Error(failed.error); })}>{copy("skills.local.resync")}</Button>
             <Button
               type="button"
               variant="secondary"
@@ -1788,6 +1794,7 @@ export function SkillsPage() {
               <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", (loading || browseLoading || popularLoading) && "animate-spin")} aria-hidden />
               {copy("skills.action.refresh")}
             </Button>
+            </div>
           </div>
 
           <div className="mb-5 flex gap-6 border-b border-oai-gray-200 dark:border-oai-gray-800">

@@ -14,6 +14,7 @@ const { withFileLock } = require("../fs");
 // Exact names and prefixes that count as conflicts per app (cc-switch
 // get_keywords_for_app; only the switch-mode apps are checkable).
 const APP_ENV_KEYWORDS = {
+  copilot: [{ prefix: "COPILOT_PROVIDER_" }, { exact: "COPILOT_MODEL" }],
   claude: [{ prefix: "ANTHROPIC_" }],
   codex: [{ prefix: "OPENAI_" }],
   gemini: [{ prefix: "GEMINI_" }, { prefix: "GOOGLE_GEMINI_" }],

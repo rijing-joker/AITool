@@ -96,7 +96,8 @@ async function kimi({ baseUrl, apiKey, fetchImpl = fetch }) {
   const body = await request(`${base}/usages`, { headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" } }, fetchImpl);
   const tiers = parseKimi(body);
   if (!tiers.length) throw new Error("No Kimi plan usage was returned");
-  return { plan: "Kimi Coding Plan", tiers };
+  const booster = require("../kimi-usage").parseKimiBooster(body);
+  return { plan: "Kimi Coding Plan", tiers, ...(booster ? { booster } : {}) };
 }
 
 module.exports = { sign, parseVolc, parseZhipu, volc, zhipu, parseKimi, kimi };

@@ -208,6 +208,7 @@ function readRegistry() {
 }
 
 function saveRegistry(registry) {
+  require("./skills-inventory-cache").invalidate();
   writeJson(registryPath(), registry);
 }
 
@@ -884,7 +885,6 @@ function runtimeDependencies(directory) {
 }
 
 function listInstalledSkills() {
-  purgeExpiredTrash();
   const registry = readRegistry();
   const managed = registry.skills
     .filter((skill) => !skill.trashedAt)
@@ -1184,6 +1184,61 @@ function setSkillTargets(id, targetIds) {
   saveRegistry(registry);
   appendActivity({ action: "set_targets", name: skill.name, directory: skill.directory, targets: selectedTargets });
   return { ...skill, managed: true, targets: selectedTargets };
+}
+
+function createLocalSkill(directory, content, targetIds = []) {
+  if (!Array.isArray(targetIds) || targetIds.some(id => !TARGETS[id] || TARGETS[id].manageable === false)) throw new Error("Select supported skill targets");
+  if (typeof directory !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(directory) || directory.length > 64 || !sanitizeLocalSkillPath(directory)) throw new Error("Use a lowercase skill name with hyphens");
+  if (typeof content !== "string" || !content.trim() || Buffer.byteLength(content) > 256 * 1024 || content.includes("\0")) throw new Error("Enter a SKILL.md below 256 KiB");
+  const registry = readRegistry();
+  if (registry.skills.some(row => String(row.directory).toLowerCase() === directory.toLowerCase()) || findLocalSkillSource(directory)) throw new Error("Skill name already exists");
+  for (const target of targetIds) for (const base of targetDirs(TARGETS[target])) {
+    const dest = targetSkillPath(base, directory);
+    if (!dest) throw new Error("Invalid skill destination");
+    try { fs.lstatSync(dest); throw new Error("Skill destination already exists; use the explicit handover flow"); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+  }
+  const dest = managedSkillPath(directory);
+  ensureDir(ssotDir());
+  if (fs.lstatSync(ssotDir()).isSymbolicLink()) throw new Error("Skill store is redirected");
+  fs.mkdirSync(dest, { mode: 0o700 });
+  fs.writeFileSync(path.join(dest, "SKILL.md"), content, { mode: 0o600, flag: "wx" });
+  const metadata = readSkillMetadata(content, directory);
+  const targets = [...new Set(targetIds.filter(id => TARGETS[id]))];
+  const skill = { id: `local:${directory}`, key: `local:${directory}`, name: metadata.name, description: metadata.description, directory, sourceDirectory: directory, manual: metadata.manual === true, installedAt: Date.now(), contentHash: hashDirectory(dest), targets };
+  registry.skills.push(skill); saveRegistry(registry);
+  for (const target of targets) syncSkillToTarget(directory, target);
+  appendActivity({ action: "create", name: skill.name, directory, targets });
+  return { ...skill, managed: true };
+}
+function resyncSkills(ids = []) {
+  const selected = new Set(ids), results = [];
+  for (const skill of readRegistry().skills.filter(row => !row.trashedAt && (!selected.size || selected.has(row.id)))) {
+    for (const target of skill.targets || []) {
+      try {
+        if (!TARGETS[target] || TARGETS[target].manageable === false) throw new Error("Unsupported skill target");
+        const source = managedSkillPath(skill.directory);
+        if (!fs.existsSync(source)) throw new Error("Managed skill source is missing");
+        for (const base of targetDirs(TARGETS[target])) {
+          const dest = targetSkillPath(base, skill.directory);
+          if (!dest) throw new Error("Invalid skill destination");
+          let stat; try { stat = fs.lstatSync(dest); } catch (error) { if (error.code !== "ENOENT") throw error; }
+          if (stat) {
+            const owned = stat.isSymbolicLink() && path.resolve(path.dirname(dest), fs.readlinkSync(dest)) === path.resolve(source);
+            if (owned || (stat.isDirectory() && hashDirectory(dest) === hashDirectory(source))) continue;
+            throw new Error("Skill destination changed outside AiTool; keep it or use the explicit handover flow");
+          }
+          ensureDir(path.dirname(dest));
+          try { fs.symlinkSync(source, dest, "dir"); }
+          catch { fs.cpSync(source, dest, { recursive: true, force: false, errorOnExist: true, filter: () => true }); }
+        }
+        results.push({ id: skill.id, target, ok: true });
+      }
+      catch (error) { results.push({ id: skill.id, target, ok: false, error: error.message }); }
+    }
+  }
+  require("./skills-inventory-cache").invalidate();
+  return { results };
 }
 
 function findLocalSkillSource(directory) {
@@ -1721,6 +1776,7 @@ function setSkillNote(id, note) {
   return skill;
 }
 module.exports = {
+  createLocalSkill, resyncSkills,
   setSkillNote,
   ignoreSkillDiscovery,
   skillFiles, readSkillFile,

@@ -92,7 +92,8 @@ const {
 // v28 retains Codex Ultrafast (service_tier "ultrafast") subset columns so
 // date-filtered session views and cached sidecars keep the 6x premium.
 // v29 adds oh-my-pi (omp) sessions from ~/.omp/agent/sessions/**/*.jsonl.
-const SIDECAR_VERSION = 31;
+// v32 rebuilds DSH request timing and first-response samples.
+const SIDECAR_VERSION = 32;
 const CODEX_USAGE_VERSION = 1;
 const EDIT_TOOLS = new Set([
   "apply_patch",

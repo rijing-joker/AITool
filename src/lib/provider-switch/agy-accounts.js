@@ -91,7 +91,7 @@ function createManager({ root = paths.providerSwitchRoot(), login = systemLogin,
     if (claims && value.token) {
       if (!(store.dismissed || []).includes(claims.sub)) {
         const previous = Object.hasOwn(store.accounts, claims.sub) ? store.accounts[claims.sub] : null;
-        if (previous && !previous.nativeFingerprint && fingerprint(previous.credential) === fingerprint(value)) {
+        if (previous && fingerprint(previous.credential) === fingerprint(value)) {
           previous.nativeFingerprint = fingerprint(value); previous.nativeRefreshDigest = refreshDigest(value);
         }
         if (!previous || (previous.nativeFingerprint !== fingerprint(value) && fingerprint(previous.credential) !== fingerprint(value)))
@@ -124,7 +124,24 @@ function createManager({ root = paths.providerSwitchRoot(), login = systemLogin,
   };
   const newCredential = tokens => ({ token: { access_token: tokens.access_token, refresh_token: tokens.refresh_token, token_type: tokens.token_type || "Bearer", expires_in: tokens.expires_in || 3599, expiry: new Date(now() + (tokens.expires_in || 3599) * 1000).toISOString() }, auth_method: "consumer", id_token: tokens.id_token });
   const status = () => serial(async () => { const store = await load(); const current = supported ? await capture(store) : null; if (supported) await save(store); return { supported, currentAccountId: current, accounts: Object.values(store.accounts).map(publicRow) }; });
-  const switchAccount = id => serial(async () => { requirePlatform(); const store = await load(); if (!Object.hasOwn(store.accounts, id)) throw new Error("Account not found"); if (store.accounts[id].requiresReauth) throw new Error("Antigravity login expired; sign in again"); await capture(store, true); await save(store); await login.write(encode(store.accounts[id].credential)); const written = await login.read(); if (!written || knownIdentity(decode(written), store)?.sub !== id) throw new Error("Antigravity account switch did not verify"); return { currentAccountId: id }; });
+  const switchAccount = id => serial(async () => {
+    requirePlatform();
+    const store = await load();
+    if (!Object.hasOwn(store.accounts, id)) throw new Error("Account not found");
+    if (store.accounts[id].requiresReauth) throw new Error("Antigravity login expired; sign in again");
+    await capture(store, true); await save(store);
+    const row = store.accounts[id];
+    await login.write(encode(row.credential));
+    const raw = await login.read(), written = raw ? decode(raw) : null;
+    if (!written || knownIdentity(written, store)?.sub !== id || fingerprint(written) !== fingerprint(row.credential)) {
+      throw new Error("Antigravity account switch did not verify");
+    }
+    // Future saved refreshes must stay associated with this exact native login.
+    row.nativeFingerprint = fingerprint(written);
+    row.nativeRefreshDigest = refreshDigest(written);
+    await save(store);
+    return { currentAccountId: id };
+  });
   const remove = id => serial(async () => { const store = await load(), row = store.accounts[id];
     if (row) { store.dismissedIdentities ||= {}; Object.defineProperty(store.dismissedIdentities, id, { value: { id, email: row.email,
       nativeFingerprint: row.nativeFingerprint || fingerprint(row.credential), nativeRefreshDigest: row.nativeRefreshDigest || refreshDigest(row.credential) }, writable: true, enumerable: true, configurable: true }); }

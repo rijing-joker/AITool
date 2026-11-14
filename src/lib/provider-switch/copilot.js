@@ -52,6 +52,10 @@ function validate(doc, own) {
   return doc;
 }
 function parse(text) { return validate(text?.trim() ? JSON.parse(text) : {}); }
+function modelDefaults(models) {
+  return models.map(model => model.maxPromptTokens === undefined && model.maxContextWindowTokens !== undefined && model.maxOutputTokens !== undefined
+    ? { ...model, maxPromptTokens: model.maxContextWindowTokens - model.maxOutputTokens } : model);
+}
 function sanitize(config, name) {
   const slotKey = String(config.slotKey || name || "").trim();
   if (!slotKey || slotKey.length > 64 || /[/\x00-\x1f\x7f]/.test(slotKey)) invalid("provider name");
@@ -59,17 +63,22 @@ function sanitize(config, name) {
   const provider = structuredClone(config.provider), models = structuredClone(config.models);
   let url; try { url = new URL(provider.baseUrl); } catch {}
   if (!url || !["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password) invalid("baseUrl must be an http(s) endpoint without embedded credentials");
-  const controls = value => {
-    if (typeof value === "string") return /[\x00-\x1f\x7f]/.test(value);
-    if (Array.isArray(value)) return value.some(controls);
-    if (object(value)) return Object.entries(value).some(([key, item]) => controls(key) || controls(item));
+  const controls = (value, location = []) => {
+    if (typeof value === "string") {
+      const prompt = location[0] === "models" && location[2] === "systemMessage"
+        && ((location.length === 4 && location[3] === "content")
+          || (location.length === 6 && location[3] === "sections" && location[5] === "content"));
+      return (prompt ? /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/ : /[\x00-\x1f\x7f]/).test(value);
+    }
+    if (Array.isArray(value)) return value.some((item, index) => controls(item, [...location, index]));
+    if (object(value)) return Object.entries(value).some(([key, item]) => controls(key) || controls(item, [...location, key]));
     return false;
   };
-  if (controls([provider, models])) invalid("card fields must not contain control characters");
+  if (controls({ provider, models })) invalid("card fields must not contain control characters");
   if (Object.hasOwn(provider, "name") || models.some(row => !object(row) || Object.hasOwn(row, "provider"))) invalid("name and provider references are managed by AiTool");
-  for (const model of models) if (model.maxPromptTokens === undefined && model.maxContextWindowTokens !== undefined && model.maxOutputTokens !== undefined) model.maxPromptTokens = model.maxContextWindowTokens - model.maxOutputTokens;
-  validate({ providers: [{ ...provider, name: slotKey }], models: models.map(row => ({ ...row, provider: slotKey })) }, slotKey);
-  return { slotKey, provider, models };
+  const normalizedModels = modelDefaults(models);
+  validate({ providers: [{ ...provider, name: slotKey }], models: normalizedModels.map(row => ({ ...row, provider: slotKey })) }, slotKey);
+  return { slotKey, provider, models: normalizedModels };
 }
 function extract(doc, slot) {
   validate(doc); const row = (doc.providers || []).find(row => row.name === slot) || (!slot && doc.providers?.[0]);
@@ -78,10 +87,13 @@ function extract(doc, slot) {
   return { slotKey: name, provider, models: (doc.models || []).filter(row => row.provider === name).map(({ provider: _provider, ...model }) => model) };
 }
 const equal = require("./three-way-document").equalDocument;
+// Native imports can omit the derived input capacity. Compare both sides with
+// that default applied, while retaining explicit capacities and unknown fields.
+const sameProjection = (left, right) => equal({ ...left, models: modelDefaults(left.models) }, { ...right, models: modelDefaults(right.models) });
 function project(doc, target, previous) {
   validate(doc); const config = sanitize(target.settingsConfig, target.name), next = structuredClone(doc);
   const existing = extract(doc, config.slotKey);
-  if (existing && (!previous || previous.settingsConfig?.slotKey !== config.slotKey || !equal(existing, sanitize(previous.settingsConfig, previous.name)))) invalid("native provider changed or belongs to another card; reload");
+  if (existing && (!previous || previous.settingsConfig?.slotKey !== config.slotKey || !sameProjection(existing, sanitize(previous.settingsConfig, previous.name)))) invalid("native provider changed or belongs to another card; reload");
   const provider = { ...config.provider, name: config.slotKey }, models = config.models.map(model => ({ ...model, provider: config.slotKey }));
   const index = (next.providers || []).findIndex(row => row.name === config.slotKey);
   next.providers ||= []; if (index < 0) next.providers.push(provider); else next.providers[index] = provider;
@@ -92,7 +104,7 @@ function project(doc, target, previous) {
 function disconnect(doc, row) {
   validate(doc); const config = sanitize(row.settingsConfig, row.name);
   const existing = extract(doc, config.slotKey); if (!existing) return doc;
-  if (!equal(existing, config)) invalid("native provider changed; remove it in Copilot or restore the managed entry");
+  if (!sameProjection(existing, config)) invalid("native provider changed; remove it in Copilot or restore the managed entry");
   return validate({ ...structuredClone(doc), providers: (doc.providers || []).filter(item => item.name !== config.slotKey), models: (doc.models || []).filter(item => item.provider !== config.slotKey) });
 }
 module.exports = { parse, validate, sanitize, extract, project, disconnect };

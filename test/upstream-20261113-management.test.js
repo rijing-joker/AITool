@@ -72,7 +72,7 @@ test("Codex subscription query binds the runtime account, prefers live expiry, a
 test("managed catalog refresh preserves mapping overrides and refuses external edits or concurrent provider changes", async () => {
   const row = await store.createProvider("codex", { name: "proxy", settingsConfig: { config: {} }, meta: { codexCatalogModels: [{ model: "old", contextWindow: 12345, displayName: "Hand written" }] } });
   await store.setCurrentProvider("codex", row.id); const file = paths.codexModelCatalogPath(), configFile = path.join(root, ".codex/config.toml"); fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(configFile, 'model_catalog_json = "aitool-model-catalog.json"\n[model_providers.custom]\nbase_url = "http://127.0.0.1:8318/v1"\n'); fs.writeFileSync(file, catalog.buildCodexCatalog(row.meta.codexCatalogModels));
+  fs.writeFileSync(configFile, 'model_provider = "custom"\nmodel_catalog_json = "aitool-model-catalog.json"\n[model_providers.custom]\nbase_url = "http://127.0.0.1:8318/v1"\n'); fs.writeFileSync(file, catalog.buildCodexCatalog(row.meta.codexCatalogModels));
   const module = require("../src/lib/provider-switch/catalog-refresh"), request = async (_, route) => ({ ok: !route.includes("definitions"), status: route.includes("definitions") ? 404 : 200 });
   const result = await module.refresh({ request, fetchModels: async () => [{ name: "old" }, { name: "new" }] }); assert.equal(result.synced, true); assert.equal(result.added, 1);
   const models = (await store.listProviders("codex")).providers[0].meta.codexCatalogModels; assert.deepEqual(models[0], row.meta.codexCatalogModels[0]); assert.equal(JSON.parse(fs.readFileSync(file)).models[0].context_window, 12345);

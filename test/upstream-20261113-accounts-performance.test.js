@@ -44,6 +44,43 @@ test("agy capture rejects mismatched userinfo and changed native credentials", a
     await assert.rejects(manager.captureCurrent(), /changed|identified/);
   }
 });
+test("agy switched credentials survive subsequent saved refreshes, status reads and restarts", async t => {
+  const root = await home(t);
+  let now = T, generation = 0, writes = 0;
+  let raw = encode({ id_token_email: "a@example.test", token: { access_token: "native", refresh_token: "grant-0", expiry: "2020-01-01" } });
+  const options = { root, supported: true, now: () => now, versionOf: async () => "1.5.5",
+    login: { read: async () => raw, write: async value => { writes++; raw = value; } },
+    fetchImpl: async (url, init) => {
+      if (String(url).includes("userinfo")) return response({ sub: "a", email: "a@example.test" });
+      if (String(url).includes("/token")) {
+        assert.equal(init.body.get("refresh_token"), `grant-${generation}`, "never reuse a rotated grant");
+        generation++;
+        return response({ access_token: `fresh-${generation}`, refresh_token: `grant-${generation}`, expires_in: 3600 });
+      }
+      assert.equal(init.headers.Authorization, `Bearer fresh-${generation}`);
+      return response(String(url).includes("loadCodeAssist") ? { currentTier: { id: "free-tier" } } : { groups: [] });
+    },
+  };
+  let manager = createManager(options);
+  await manager.captureCurrent();
+  await manager.quota("a");
+  await manager.switchAccount("a");
+  const switched = raw;
+  // Restart before the next quota request: the association must be on disk.
+  manager = createManager(options);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    now += 3600000;
+    await manager.quota("a");
+    await manager.status(); await manager.status();
+    const stored = JSON.parse(await fs.readFile(path.join(root, "agy-accounts.json"), "utf8"));
+    assert.equal(stored.accounts.a.credential.token.refresh_token, `grant-${generation}`);
+    assert.equal(raw, switched);
+  }
+  assert.equal(writes, 1, "quota and status never replace the live login");
+  raw = encode({ ...decode(raw), token: { access_token: "native-change", refresh_token: "native-change", expiry: "2030-01-01" } });
+  await manager.status();
+  assert.equal(JSON.parse(await fs.readFile(path.join(root, "agy-accounts.json"), "utf8")).accounts.a.credential.token.access_token, "native-change", "real native changes are still captured");
+});
 test("agy project quota order, eligibility and one failed setup fallback", async () => {
   const calls = [];
   const result = await readQuota(async (method, body) => { calls.push({ method, body }); return { response: { ok: true, status: 200 }, body: method === "loadCodeAssist" ? { paidTier: { id: "g1-ultra-tier", name: "Google AI Ultra" }, cloudaicompanionProject: { id: "consumers" } } : { groups: [{ buckets: [{ remainingFraction: 0.5 }] }] } }; });

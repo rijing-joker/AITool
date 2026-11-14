@@ -1,6 +1,7 @@
 "use strict";
 const fs = require("node:fs/promises"), path = require("node:path");
 const store = require("./store"), paths = require("./paths"), catalog = require("./catalog");
+const receipt = require("./catalog-receipt");
 const { writeFileAtomic } = require("../fs");
 const { equalDocument } = require("./three-way-document");
 async function refresh({ request = require("../proxy/management").request, fetchModels = require("../proxy/alias-config").fetchAvailableModels } = {}) {
@@ -8,18 +9,24 @@ async function refresh({ request = require("../proxy/management").request, fetch
   const file = paths.codexModelCatalogPath(), configFile = path.join(paths.appDirectory("codex"), "config.toml");
   const configText = await fs.readFile(configFile, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; });
   const config = require("smol-toml").parse(configText), rows = catalog.catalogRowsOf(provider);
-  const pointer = config.model_catalog_json;
+  const profile = typeof config.profile === "string" ? config.profiles?.[config.profile] : null;
+  const effective = { ...config, ...profile };
+  const pointer = effective.model_catalog_json;
   const ownedPointer = pointer === catalog.CODEX_CATALOG_FILENAME || pointer === file;
-  const base = config.model_providers?.custom?.base_url;
+  const activeProvider = effective.model_provider || "openai";
+  const base = config.model_providers?.[activeProvider]?.base_url;
   let proxyRoute = false;
-  try { const url = new URL(base); proxyRoute = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && Number(url.port) === require("../proxy/config").getServerPort(); } catch {}
+  try { const url = new URL(base); proxyRoute = ["http:", "https:"].includes(url.protocol) && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && Number(url.port) === require("../proxy/config").getServerPort(); } catch {}
   let before = null;
   const options = { autoReviewModel: provider?.meta?.codexAutoReviewModel, speedTiersEnabled: provider?.meta?.codexSpeedTiersEnabled !== false, ...(config.model_context_window !== undefined ? { contextWindow: config.model_context_window } : {}), ...(config.model_auto_compact_token_limit !== undefined ? { autoCompactTokenLimit: config.model_auto_compact_token_limit } : {}) };
   if (ownedPointer && proxyRoute && rows.length) {
     const stat = await fs.lstat(file);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 4 * 1024 * 1024) throw new Error("Managed Codex catalog is redirected or too large");
     before = await fs.readFile(file, "utf8");
-    if (!equalDocument(JSON.parse(before), JSON.parse(catalog.buildCodexCatalog(rows, undefined, options)))) throw new Error("Codex catalog changed outside AiTool; reload the provider before synchronizing");
+    // Legacy catalogs can acquire a receipt when they still match a known
+    // generated document. Never infer ownership from arbitrary observed files.
+    if (!await receipt.matches(before, rows, options)
+      && !equalDocument(JSON.parse(before), JSON.parse(catalog.buildCodexCatalog(rows, undefined, options)))) throw new Error("Codex catalog changed outside AiTool; reload the provider before synchronizing");
   }
   const results = await Promise.all(["/v8/management/models/refresh", "/v8/management/routing/model-definitions/refresh"].map(async route => {
     try { const result = await request("POST", route, { timeoutMs: 60000 }); return { route, ok: result.ok, status: result.status, unsupported: [404, 405].includes(result.status) }; }
@@ -44,6 +51,7 @@ async function refresh({ request = require("../proxy/management").request, fetch
   await writeFileAtomic(file, after, { mode: 0o600, expectedContent: before });
   try { await store.updateProvider("codex", provider.id, { meta: cleanMeta }); }
   catch (error) { await writeFileAtomic(file, before, { expectedContent: after }).catch(() => {}); throw error; }
+  await receipt.record(after, models, options);
   return { results, synced: true, added: models.length - rows.length };
 }
 module.exports = { refresh };

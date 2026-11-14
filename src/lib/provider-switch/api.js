@@ -270,7 +270,9 @@ async function persistSwitchPlan(app, plan) {
   if (plan.catalogAction.action === "write") {
     const catalogPath = paths.codexModelCatalogPath();
     await ensureDir(path.dirname(catalogPath));
-    await writeFileAtomic(catalogPath, catalog.buildCodexCatalog(plan.catalogAction.models, undefined, plan.catalogAction.options));
+    const content = catalog.buildCodexCatalog(plan.catalogAction.models, undefined, plan.catalogAction.options);
+    await writeFileAtomic(catalogPath, content);
+    await require("./catalog-receipt").record(content, plan.catalogAction.models, plan.catalogAction.options);
     wrote.push(catalogPath);
   } else if (plan.catalogAction.action === "remove") {
     try {

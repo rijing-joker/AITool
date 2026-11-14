@@ -978,6 +978,7 @@ async function installSkill(
   const installName = previous?.externalOrigin || previous?.sharedHandover ? sanitizeLocalSkillPath(previous.directory) : installNameFromDirectory(sourceDir);
   if (!sourceDir || !installName) throw new Error("Invalid skill directory");
 
+  purgeExpiredTrash();
   const existingDirectory = managedSkillPath(installName);
   if (expectExistingId) { const current = readRegistry().skills.find(row => row.id === expectExistingId); if (current) require("./external-skill-origin").verifyOrigin(current, existingDirectory); }
   const sourceBefore = expectExistingId && fs.existsSync(existingDirectory) ? require("./skill-dependencies").inspect(existingDirectory) : null;
@@ -1190,6 +1191,8 @@ function createLocalSkill(directory, content, targetIds = []) {
   if (!Array.isArray(targetIds) || targetIds.some(id => !TARGETS[id] || TARGETS[id].manageable === false)) throw new Error("Select supported skill targets");
   if (typeof directory !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(directory) || directory.length > 64 || !sanitizeLocalSkillPath(directory)) throw new Error("Use a lowercase skill name with hyphens");
   if (typeof content !== "string" || !content.trim() || Buffer.byteLength(content) > 256 * 1024 || content.includes("\0")) throw new Error("Enter a SKILL.md below 256 KiB");
+  // Cleanup belongs to mutations, never the inventory worker's stale snapshot.
+  purgeExpiredTrash();
   const registry = readRegistry();
   if (registry.skills.some(row => String(row.directory).toLowerCase() === directory.toLowerCase()) || findLocalSkillSource(directory)) throw new Error("Skill name already exists");
   for (const target of targetIds) for (const base of targetDirs(TARGETS[target])) {
@@ -1259,6 +1262,7 @@ function findLocalSkillSource(directory) {
 function importLocalSkill(directory, targetIds = []) {
   const sourceDir = sanitizeLocalSkillPath(directory);
   if (!sourceDir) throw new Error("Invalid skill directory");
+  purgeExpiredTrash();
   const registry = readRegistry();
   const existing = registry.skills.find((entry) => String(entry.directory || "").toLowerCase() === sourceDir.toLowerCase());
   if (existing) {

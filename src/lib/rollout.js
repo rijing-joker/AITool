@@ -9990,15 +9990,20 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
 
     let stream;
     try {
-      stream = fssync.createReadStream(filePath, { ...(workRuntime ? {} : { encoding: "utf8" }), start: startOffset, end: stat.size - 1 });
+      stream = fssync.createReadStream(filePath, { start: startOffset, end: stat.size - 1 });
     } catch { continue; }
-    const rl = workRuntime ? require("./jsonl-lines").physicalJsonlRecords(stream, { maxRecordBytes: 4 * 1024 * 1024 }) : readline.createInterface({ input: stream, crlfDelay: Infinity });
+    const rl = require("./jsonl-lines").physicalJsonlRecords(stream, {
+      invalidUtf8: "record",
+      ...(workRuntime ? { maxRecordBytes: 4 * 1024 * 1024 } : {}),
+    });
     let completeOffset = startOffset;
 
     for await (const physical of rl) {
-      if (workRuntime && !physical.terminated) break;
-      const line = workRuntime ? physical.line : physical;
-      if (workRuntime) completeOffset += physical.physicalBytes;
+      // The size snapshot may bisect a line (or a UTF-8 character) even if
+      // the writer finishes it before the stream opens. Retry that tail.
+      if (!physical.terminated) break;
+      const line = physical.line;
+      completeOffset += physical.physicalBytes;
       if (!line || !line.trim()) continue;
       let entry;
       try { entry = JSON.parse(line); } catch { continue; }
@@ -10102,9 +10107,7 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
       }
     }
 
-    let postStat = stat;
-    try { postStat = fssync.statSync(filePath); } catch {}
-    fileOffsets[filePath] = { size: workRuntime ? completeOffset : stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino, model: fileModel };
+    fileOffsets[filePath] = { size: completeOffset, mtimeMs: stat.mtimeMs, ino: stat.ino, model: fileModel };
   }
 
   const seenArr = Array.from(seenIds);

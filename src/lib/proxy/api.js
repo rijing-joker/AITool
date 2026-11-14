@@ -561,14 +561,15 @@ async function handleProxyApiRequest(req, res, url, ctx) {
     }
     if (p === "/api/proxy/stop" && method === "POST") {
       if (!requireMutation()) return true;
-      bridge.stopBridge();
       const result = await manager.stop();
+      bridge.stopBridge();
       json(res, { ok: true, result });
       return true;
     }
     if (p === "/api/proxy/restart" && method === "POST") {
       if (!requireMutation()) return true;
-      bridge.stopBridge();
+      // Collect the old core's final events throughout HTTP draining. The
+      // bridge reconnects when that core exits and the replacement starts.
       let result;
       try {
         result = await manager.restart();

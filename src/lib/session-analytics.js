@@ -94,7 +94,8 @@ const {
 // v29 adds oh-my-pi (omp) sessions from ~/.omp/agent/sessions/**/*.jsonl.
 // v32 rebuilds DSH request timing and first-response samples.
 // v33 groups linked Pi subagents and discovers Kimi Desktop Work metadata.
-const SIDECAR_VERSION = 33;
+// v34 requires subagent results before grouping Pi children, preserving forks.
+const SIDECAR_VERSION = 34;
 const CODEX_USAGE_VERSION = 1;
 const EDIT_TOOLS = new Set([
   "apply_patch",

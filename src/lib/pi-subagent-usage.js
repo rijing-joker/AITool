@@ -2,15 +2,19 @@
 
 // Official Pi example runs children with --no-session. Linked third-party
 // projections belong to their session files and must never be counted here.
-function piUsageRecords(record) {
-  if (!record?.message) return [];
-  if (record.message.role === "assistant") return [record];
-  const message = record.message;
+function piSubagentResults(record) {
+  const message = record?.message;
+  if (!message) return [];
   const details = message.details;
   if (!record.id || message.role !== "toolResult" || message.toolName !== "subagent" ||
       !["single", "parallel", "chain"].includes(details?.mode) || !Array.isArray(details.results)) return [];
+  return details.results;
+}
+
+function piUsageRecords(record) {
+  if (record?.message?.role === "assistant") return [record];
   const records = [];
-  details.results.forEach((result, resultIndex) => {
+  piSubagentResults(record).forEach((result, resultIndex) => {
     if (result?.sessionFile) return;
     let detailed = false;
     (Array.isArray(result?.messages) ? result.messages : []).forEach((child, messageIndex) => {
@@ -27,4 +31,4 @@ function piUsageRecords(record) {
   return records;
 }
 
-module.exports = { piUsageRecords };
+module.exports = { piUsageRecords, piSubagentResults };

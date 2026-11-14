@@ -66,8 +66,8 @@ async function cmdProxy(argv = []) {
   }
 
   if (sub === "stop") {
-    bridge.stopBridge();
     const result = await manager.stop();
+    bridge.stopBridge();
     process.stdout.write(result.stopped ? "Proxy core stopped.\n" : "Proxy core was not running.\n");
     return;
   }

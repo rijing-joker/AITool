@@ -80,12 +80,12 @@ function createCoreInstallService({ manager, bridge, fetchCoreModule }) {
         task.cancellable = false;
         if (wasRunning) {
           applyProgress({ phase: "stopping" });
-          // Restore the bridge even if stopping the core fails after the
-          // bridge has stopped. Never replace a binary while stop failed.
+          // Keep collecting the final requests while the core drains. Never
+          // replace a binary while stop failed; restore service on failure.
           stoppedForInstall = true;
-          bridge.stopBridge();
           await manager.stop();
           if (await coreRunning()) throw new Error("failed to stop the running core");
+          bridge.stopBridge();
         }
         previousInstallation = fetchCoreModule.backupInstallation?.();
         const result = await fetchCoreModule.installStagedCore(staged, { signal });

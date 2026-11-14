@@ -89,8 +89,8 @@ test("a fresh install stages the release before stopping and restarting the core
     "resolve",
     "download-start",
     "download-done",
-    "bridge-stop",
     "stop",
+    "bridge-stop",
     "install",
     "start",
     "bridge-start",
@@ -222,6 +222,7 @@ test("stop failure prevents installation and restores the usage bridge", async (
   assert.match(service.snapshot().error, /stop denied/);
   assert.ok(!fakes.log.includes("install"));
   assert.ok(fakes.log.includes("bridge-start"));
+  assert.ok(!fakes.log.includes("bridge-stop"));
 });
 
 test("a core that survives stop is not overwritten", async () => {
@@ -232,6 +233,7 @@ test("a core that survives stop is not overwritten", async () => {
   assert.ok(await waitFor(() => service.snapshot()?.running === false));
   assert.equal(service.snapshot().phase, "failed");
   assert.ok(!fakes.log.includes("install"));
+  assert.ok(!fakes.log.includes("bridge-stop"));
 });
 
 test("restart failure is a failed task instead of a completed update", async () => {

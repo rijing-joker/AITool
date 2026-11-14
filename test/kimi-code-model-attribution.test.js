@@ -62,3 +62,42 @@ test("model-less Kimi updates do not erase the known request model", async (t) =
   await parse(f);
   assert.equal(latest(f.queuePath)[0].model, "k3-256k");
 });
+
+test("Kimi retries a record completed between the size snapshot and opening the stream", async (t) => {
+  const f = fixture(t, [{ type: "profile.bind", modelAlias: "kimi-code/k3", time: T0 }]);
+  const completeOffset = fs.statSync(f.file).size;
+  const record = Buffer.from(JSON.stringify(step("usage-中文")) + "\r\n");
+  const split = record.indexOf(Buffer.from("中")) + 1;
+  fs.appendFileSync(f.file, record.subarray(0, split));
+  const createReadStream = fs.createReadStream;
+  let appended = false;
+  t.mock.method(fs, "createReadStream", function (file, options) {
+    if (file === f.file && !appended) {
+      appended = true;
+      fs.appendFileSync(file, record.subarray(split));
+    }
+    return createReadStream.call(this, file, options);
+  });
+
+  assert.equal((await parse(f)).eventsAggregated, 0);
+  assert.equal(f.cursors.kimiCode.fileOffsets[f.file].size, completeOffset);
+  assert.equal((await parse(f)).eventsAggregated, 1);
+  assert.deepEqual(latest(f.queuePath).map(row => [row.model, row.total_tokens]), [["k3", 200]]);
+  assert.equal(f.cursors.kimiCode.fileOffsets[f.file].size, completeOffset + record.length);
+  assert.equal((await parse(f)).eventsAggregated, 0);
+});
+
+test("Kimi leaves an incomplete final record retryable across repeated scans", async (t) => {
+  const f = fixture(t, [{ type: "profile.bind", modelAlias: "kimi-code/k3", time: T0 }]);
+  const completeOffset = fs.statSync(f.file).size;
+  const record = JSON.stringify(step("delayed"));
+  fs.appendFileSync(f.file, record.slice(0, -2));
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await parse(f)).eventsAggregated, 0);
+    assert.equal(f.cursors.kimiCode.fileOffsets[f.file].size, completeOffset);
+  }
+  fs.appendFileSync(f.file, record.slice(-2) + "\n");
+  assert.equal((await parse(f)).eventsAggregated, 1);
+  assert.equal(latest(f.queuePath)[0].total_tokens, 200);
+  assert.equal((await parse(f)).eventsAggregated, 0);
+});

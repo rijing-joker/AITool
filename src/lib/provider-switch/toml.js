@@ -216,7 +216,7 @@ function getTopLevelValue(text, key) {
 // Find the header line index of a dotted table, or -1.
 function findTableStart(lines, dottedName, context = scanLines(lines)) {
   for (let i = 0; i < lines.length; i++) {
-    if (!context[i].header?.array && JSON.stringify(context[i].header?.parts) === JSON.stringify(dottedName.split("."))) return i;
+    if (!context[i].header?.array && JSON.stringify(context[i].header?.parts) === JSON.stringify(parseDottedPath(dottedName))) return i;
   }
   return -1;
 }
@@ -227,7 +227,7 @@ function tableBlockEnd(lines, startIndex, dottedName, context = scanLines(lines)
   let end = lines.length;
   for (let i = startIndex + 1; i < lines.length; i++) {
     const header = context[i].header;
-    const owned = header?.parts && dottedName.split(".").every((part, index) => header.parts[index] === part);
+    const owned = header?.parts && parseDottedPath(dottedName).every((part, index) => header.parts[index] === part);
     if (header && (header.array || !owned)) {
       end = i;
       break;
@@ -282,7 +282,7 @@ function assignmentEnd(context, start) {
 // assignments containing the owned path are rewritten; unrelated tables,
 // comments and multiline values stay byte-for-byte intact.
 function replaceTable(text, dottedName, entries) {
-  const target = dottedName.split(".");
+  const target = parseDottedPath(dottedName);
   const doc = require("smol-toml").parse(text || "");
   const lines = text.split(/\r?\n/);
   const context = scanLines(lines);
@@ -328,13 +328,13 @@ function replaceTable(text, dottedName, entries) {
 // Patch one child value without replacing its siblings. Handles block,
 // dotted and inline tables, including multiline values and quoted keys.
 function setTableValue(text, dottedName, key, value) {
-  const target = [...dottedName.split("."), key];
+  const target = [...parseDottedPath(dottedName), key];
   const doc = require("smol-toml").parse(text || "");
   const previous = target.reduce((node, part) => node?.[part], doc);
   const object = (item) => item !== null && typeof item === "object" && !Array.isArray(item);
-  if (object(value)) return replaceTable(text, target.join("."), value);
+  if (object(value)) return replaceTable(text, target.map(formatTomlKey).join("."), value);
   if (object(previous)) {
-    const without = replaceTable(text, target.join("."), null);
+    const without = replaceTable(text, target.map(formatTomlKey).join("."), null);
     return value === undefined ? without : setTableValue(without, dottedName, key, value);
   }
   const lines = text.split(/\r?\n/);

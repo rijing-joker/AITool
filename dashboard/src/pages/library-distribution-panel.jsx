@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { copy } from "../lib/copy";
 import { distributionApi } from "../lib/provider-switch-api";
 import { Button, Card } from "../ui/components";
+import { RoleImportPanel } from "./role-import-panel";
 const empty = { name: "", description: "", prompt: "", dir: "", apps: [], skills: [], mcp: [] };
 const inputClass = "min-w-0 rounded-lg border border-oai-gray-200 bg-transparent p-3 text-sm dark:border-oai-gray-700";
 export function LibraryDistributionPanel() {
@@ -17,6 +18,7 @@ export function LibraryDistributionPanel() {
   return <Card>
     <h3 className="text-sm font-semibold">{copy("pswitch.distribution.title")}</h3><p className="mt-2 text-sm text-oai-gray-500 dark:text-oai-gray-400">{copy("pswitch.distribution.description")}</p>
     <div className="mt-3 flex flex-wrap gap-2">{["subagent", "project"].map(value => <Button key={value} size="sm" variant={kind === value ? "primary" : "secondary"} disabled={busy} onClick={() => { setKind(value); setRow(empty); setPreview(null); setResult(null); }}>{copy(`pswitch.distribution.${value}`)}</Button>)}</div>
+    {kind === "subagent" ? <RoleImportPanel disabled={busy} onImported={load} /> : null}
     {Boolean(existing.length) ? <div className="mt-3 flex flex-wrap gap-2">{existing.map(item => <Button key={item.name || item.dir} variant="secondary" size="sm" disabled={busy} onClick={() => { setRow({ ...empty, ...item }); setPreview(null); setResult(null); }}>{item.name || item.dir}</Button>)}</div> : null}
     <div className="mt-4 grid gap-3">
       {kind === "subagent" ? <><label className="flex flex-col gap-1 text-xs"><span>{copy("pswitch.distribution.name")}</span><input className={inputClass} value={row.name} disabled={busy} onChange={event => change({ name: event.currentTarget.value })} /></label><label className="flex flex-col gap-1 text-xs"><span>{copy("pswitch.distribution.purpose")}</span><input className={inputClass} value={row.description} disabled={busy} onChange={event => change({ description: event.currentTarget.value })} /></label><label className="flex flex-col gap-1 text-xs"><span>{copy("pswitch.distribution.prompt")}</span><textarea className={inputClass} rows={5} value={row.prompt} disabled={busy} onChange={event => change({ prompt: event.currentTarget.value })} /></label></> : <label className="flex flex-col gap-1 text-xs"><span>{copy("pswitch.distribution.directory")}</span><input className={`${inputClass} font-mono`} value={row.dir} disabled={busy} onChange={event => change({ dir: event.currentTarget.value })} /></label>}

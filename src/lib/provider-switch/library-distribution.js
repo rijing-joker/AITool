@@ -215,4 +215,4 @@ async function apply(input) {
     async function stateSave() { await writeFileAtomic(path.join(recovery, "manifest.json"), JSON.stringify(manifest, null, 2), { mode: 0o600 }); }
   });
 }
-module.exports = { list, preview, apply, role, rolePath, skillFiles, ROLE_APPS, PROJECT_APPS, PROJECT_MCP_APPS };
+module.exports = { list, preview, apply, role, rolePath, skillFiles, ROLE_APPS, PROJECT_APPS, PROJECT_MCP_APPS, readStore: load, storeFile: file };

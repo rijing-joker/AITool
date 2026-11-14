@@ -4028,3 +4028,30 @@ pswitch.catalog.refreshed,shared,*,*,refreshed,Models refreshed. Added {{count}}
 pswitch.catalog.refreshed_unmanaged,shared,*,*,refreshed_unmanaged,Proxy models refreshed. Select a Codex provider connected to AiTool with a managed mapping to sync it.,,active
 pswitch.catalog.refresh_partial,shared,*,*,refresh_partial,Some model sources could not refresh.,,active
 pswitch.catalog.refresh_failed,shared,*,*,refresh_failed,Model refresh failed; retry when the proxy is running.,,active
+pswitch.catalog.tool_search,pswitch,ProviderSwitchPage,CodexCatalogEditor,tool_search,Tool Search,,active
+pswitch.catalog.tool_search_auto,pswitch,ProviderSwitchPage,CodexCatalogEditor,tool_search_auto,Follow model template,,active
+pswitch.catalog.tool_search_on,pswitch,ProviderSwitchPage,CodexCatalogEditor,tool_search_on,Enabled,,active
+pswitch.catalog.tool_search_off,pswitch,ProviderSwitchPage,CodexCatalogEditor,tool_search_off,Disabled,,active
+pswitch.catalog.tool_search_hint,pswitch,ProviderSwitchPage,CodexCatalogEditor,tool_search_hint,Load tools on demand. Enable only for a compatible upstream; custom models default to disabled.,,active
+pswitch.roles.import_title,pswitch,ProviderSwitchPage,RoleImportPanel,import_title,Import roles from a repository,,active
+pswitch.roles.import_hint,pswitch,ProviderSwitchPage,RoleImportPanel,import_hint,Review and import roles into the local library. Existing edits are kept. Select target apps and preview distribution separately.,,active
+pswitch.roles.source,pswitch,ProviderSwitchPage,RoleImportPanel,source,Repository or local directory,,active
+pswitch.roles.source_placeholder,pswitch,ProviderSwitchPage,RoleImportPanel,source_placeholder,owner/repository or /absolute/directory,,active
+pswitch.roles.discover,pswitch,ProviderSwitchPage,RoleImportPanel,discover,Find roles,,active
+pswitch.roles.discovering,pswitch,ProviderSwitchPage,RoleImportPanel,discovering,Finding roles…,,active
+pswitch.roles.selected,pswitch,ProviderSwitchPage,RoleImportPanel,selected,{{count}} selected,,active
+pswitch.roles.empty,pswitch,ProviderSwitchPage,RoleImportPanel,empty,No supported roles found. Choose Markdown files with a description in their YAML frontmatter.,,active
+pswitch.roles.state.new,pswitch,ProviderSwitchPage,RoleImportPanel,state.new,New,,active
+pswitch.roles.state.update,pswitch,ProviderSwitchPage,RoleImportPanel,state.update,Update available,,active
+pswitch.roles.state.have,pswitch,ProviderSwitchPage,RoleImportPanel,state.have,Already imported,,active
+pswitch.roles.state.edited,pswitch,ProviderSwitchPage,RoleImportPanel,state.edited,Local edits kept,,active
+pswitch.roles.read_prompt,pswitch,ProviderSwitchPage,RoleImportPanel,read_prompt,Read full prompt,,active
+pswitch.roles.skipped,pswitch,ProviderSwitchPage,RoleImportPanel,skipped,{{count}} unsupported or duplicate files skipped.,,active
+pswitch.roles.import_selected,pswitch,ProviderSwitchPage,RoleImportPanel,import_selected,Import selected roles,,active
+pswitch.roles.importing,pswitch,ProviderSwitchPage,RoleImportPanel,importing,Importing…,,active
+pswitch.roles.done,pswitch,ProviderSwitchPage,RoleImportPanel,done,"Added {{added}} roles, updated {{updated}}. Native app files have not been changed.",,active
+pswitch.roles.expired,pswitch,ProviderSwitchPage,RoleImportPanel,expired,Preview expired. Find the roles again before importing.,,active
+pswitch.roles.source_changed,pswitch,ProviderSwitchPage,RoleImportPanel,source_changed,The source changed after preview. Find the roles again to review the new content.,,active
+pswitch.roles.library_changed,pswitch,ProviderSwitchPage,RoleImportPanel,library_changed,The role library changed. Find the roles again to refresh the import preview.,,active
+pswitch.roles.duplicate,pswitch,ProviderSwitchPage,RoleImportPanel,duplicate,Duplicate role name,,active
+pswitch.roles.unsupported,pswitch,ProviderSwitchPage,RoleImportPanel,unsupported,Missing or unsupported role metadata,,active

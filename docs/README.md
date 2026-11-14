@@ -43,6 +43,7 @@
 
 | 记录 | 用途 |
 | --- | --- |
+| [November 14 upstream integration](upstream-integration-2026-11-14.md)、[实施计划](upstream-implementation-plan-2026-11-14.md) | 核心 8.0.69、Qoder/Codex/ZCode 修复、定价别名、Tool Search、Kimi Work/Pi 和角色仓库导入 |
 | [2026-11-14 五上游候选审阅](upstream-review-2026-11-14.md) | Qoder 缓存计量、Codex profile、ZCode 校验、代理定价别名、核心 8.0.69，以及 Tool Search/Kimi Work/角色导入候选 |
 | [2026-11-12 五上游候选审阅](upstream-review-2026-11-12.md) | 1,181 条增量、Codex ordinal fork/云 refresh 探针、新模型定价、agy/Insiders、核心 8.0.67 和 Copilot/MCP/额度管理候选 |
 | [November 13 upstream integration](upstream-integration-2026-11-13.md) | 核心 8.0.67、Copilot 原生 BYOK、AGY/Kimi 额度及常规管理增量 |

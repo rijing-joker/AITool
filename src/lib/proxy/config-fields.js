@@ -16,6 +16,7 @@ add("integer", "routing.retry.request-retry routing.retry.max-retry-credentials 
 add("integer", "requests.streaming.keepalive-seconds requests.nonstream-keepalive-interval", { min: -2147483648, max: 2147483647 });
 add("integer", "routing.cooldown.transient-error-cooldown-seconds", { min: -1, max: 2147483647 });
 add("integer", "server.port", { min: 1, max: 65535, restart: true });
+add("integer", "server.shutdown-timeout", { min: 0, max: 120 });
 add("integer", "observability.usage.redis-usage-queue-retention-seconds", { min: 1, max: 3600 });
 add("string", "server.host", { restart: true });
 add("string", "requests.proxy-url");

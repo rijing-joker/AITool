@@ -376,7 +376,7 @@ async function cmdStatus(argv = []) {
 
   const kimiCodeWireFiles = resolveKimiCodeWireFiles(process.env);
   const kimiCodeHome = process.env.KIMI_CODE_HOME || path.join(home, ".kimi-code");
-  const kimiCodeInstalled = fssync.existsSync(path.join(kimiCodeHome, "sessions"));
+  const kimiCodeInstalled = kimiCodeWireFiles.length > 0 || fssync.existsSync(path.join(kimiCodeHome, "sessions"));
 
   // Kiro CLI — reads the legacy SQLite/session files and Kiro CLI 2.13+
   // event sessions. End-user dashboards show them merged under "Kiro"; this

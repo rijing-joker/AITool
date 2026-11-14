@@ -230,12 +230,14 @@ function toolNameFromBlock(block) {
 
 async function readOmpSessionFiles(mainFiles, { seenEntryIds = new Set(), onSkip, pi = false } = {}) {
   const rows = [];
-  const mains = [...new Set((mainFiles || []).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const inventory = [...new Set((mainFiles || []).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const piGroups = pi ? require("./pi-session-files").groups(inventory) : null;
+  const mains = piGroups ? [...piGroups.keys()] : inventory;
 
   for (const mainPath of mains) {
     let nested = [];
     try {
-      nested = pi ? [] : ompSubagentFilesForMain(mainPath, { strict: true });
+      nested = pi ? piGroups.get(mainPath).filter(file => file !== mainPath) : ompSubagentFilesForMain(mainPath, { strict: true });
     } catch (error) {
       // An unreadable subagent directory must not hide the parent transcript.
       onSkip?.(mainPath, error);

@@ -21,13 +21,11 @@ if (typeof window !== "undefined") {
     const d = event?.detail?.isDark;
     if (typeof d !== "boolean") return;
     nativeSystemDark = d;
-    // Defensive: also write .dark directly so the page reflects the change
-    // even before React re-renders. ThemeProvider's applyThemeToDOM will
-    // converge on the same value moments later.
+    // System mode updates immediately; pinned themes only refresh the cache.
     try {
-      const root = document.documentElement;
-      if (d) root.classList.add("dark");
-      else root.classList.remove("dark");
+      if ((localStorage.getItem("tokentracker-theme") || "system") === "system") {
+        document.documentElement.classList.toggle("dark", d);
+      }
     } catch { /* ignore */ }
     nativeSystemListeners.forEach((cb) => {
       try { cb(d); } catch { /* ignore listener errors */ }

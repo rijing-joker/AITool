@@ -130,7 +130,8 @@ fn proxy_command(port: u16, action: &str) -> Result<(), String> {
     let response = ureq::post(&format!("{origin}/api/proxy/{action}"))
         .set("x-tokentracker-local-auth", &token)
         .set("Origin", &origin)
-        .timeout(Duration::from_secs(30))
+        // Includes the optional core drain (up to 120s) and lifecycle cleanup.
+        .timeout(Duration::from_secs(140))
         .call();
     match response {
         Ok(r) if r.status() == 200 => Ok(()),

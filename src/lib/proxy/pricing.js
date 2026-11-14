@@ -107,6 +107,9 @@ function flattenModelsDev(data) {
       if (!normalizedId) continue;
       entries.push({
         normalizedId,
+        canonicalId: typeof model.canonical_model_id === "string" &&
+          model.canonical_model_id.split("/")[0].toLowerCase() === providerId.toLowerCase()
+          ? normalizeModelId(model.canonical_model_id) : null,
         providerId,
         modelId,
         modelName: String(model.name ?? modelId),
@@ -142,7 +145,26 @@ function flattenModelsDev(data) {
       });
     }
   }
+  // Maker-declared canonical aliases never override an explicitly listed ID.
+  // Keep the dated alias too; only its undated spelling may follow a newer
+  // maker snapshot. Relays cannot declare aliases for another maker's prices.
+  for (const entry of entries) {
+    if (!entry.canonicalId) continue;
+    const price = models.get(entry.normalizedId);
+    if (price?.provider !== entry.providerId) continue;
+    for (const alias of [entry.canonicalId, canonicalWithoutDate(entry.canonicalId)]) {
+      if (alias && !models.has(alias)) models.set(alias, { ...price, pricingAlias: true });
+    }
+  }
   return models;
+}
+
+function canonicalWithoutDate(id) {
+  const match = /-(\d{4}|\d{8}|\d{4}-\d{2}-\d{2})$/.exec(id);
+  if (!match) return id;
+  const digits = match[1].replaceAll("-", "");
+  const month = Number(digits.slice(-4, -2)), day = Number(digits.slice(-2));
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? id.slice(0, match.index) : id;
 }
 
 async function fetchModelsDevIndex({ fetchImpl = globalThis.fetch, timeoutMs = PRICING_FETCH_TIMEOUT_MS } = {}) {
@@ -349,6 +371,10 @@ function pricingLookupCandidates(model) {
   if (/^claude/.test(withoutDate)) {
     const dashed = withoutDate.replace(/(\d)\.(\d)/g, "$1-$2");
     if (dashed !== withoutDate && !candidates.includes(dashed)) candidates.push(dashed);
+  }
+  for (const candidate of [...candidates]) {
+    const base = candidate.replace(/-(?:extra-high|extra-low|minimal|low|medium|high|xhigh)$/, "");
+    if (base !== candidate && /\d/.test(base) && !candidates.includes(base)) candidates.push(base);
   }
   return candidates;
 }

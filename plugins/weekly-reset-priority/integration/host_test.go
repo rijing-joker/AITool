@@ -318,7 +318,8 @@ func TestManifest(t *testing.T) {
 		SDK    string `json:"sdk_version"`
 		Across bool   `json:"scheduler_across_priorities"`
 	}
-	if json.Unmarshal(raw, &manifest) != nil || manifest.ID != "weekly-reset-priority" || manifest.SDK != "v8.0.54" || manifest.Across {
+	module, moduleErr := os.ReadFile("../go.mod")
+	if json.Unmarshal(raw, &manifest) != nil || moduleErr != nil || manifest.ID != "weekly-reset-priority" || !strings.Contains(string(module), "github.com/router-for-me/CLIProxyAPI/v8 "+manifest.SDK+"\n") || manifest.Across {
 		t.Fatal("invalid distribution manifest")
 	}
 }

@@ -365,11 +365,13 @@ function buildCodexCatalog(models, officialModels, { autoReviewModel, speedTiers
     const found = findCodexOfficialModel(slug, official);
     if (found) {
       const entry = codexOfficialModelEntry(found, slug, entries.length);
+      if (typeof row.supportsSearchTool === "boolean") entry.supports_search_tool = row.supportsSearchTool;
       applyContextWindow(entry, configuredWindow, compactLimit);
       entries.push(entry);
       continue;
     }
     const entry = JSON.parse(JSON.stringify(TEMPLATE));
+    if (typeof row.supportsSearchTool === "boolean") entry.supports_search_tool = row.supportsSearchTool;
     const displayName = String((row && row.displayName) || "").trim() || slug;
     const window = configuredWindow || TEMPLATE.context_window;
     entry.slug = slug;
@@ -457,6 +459,7 @@ function parseCodexCatalog(text, officialModels) {
         const row = { model: slug.slice(0, 200) };
         const window = positiveWindow(entry.context_window);
         if (window && window !== found.context_window) row.contextWindow = String(window);
+        if (typeof entry.supports_search_tool === "boolean" && entry.supports_search_tool !== found.supports_search_tool) row.supportsSearchTool = entry.supports_search_tool;
         rows.push(row);
         continue;
       }
@@ -468,6 +471,7 @@ function parseCodexCatalog(text, officialModels) {
         Number.isFinite(entry.context_window) && entry.context_window > 0 ? String(Math.floor(entry.context_window)) : "",
     };
     const tiers = sanitizeServiceTiers(entry.service_tiers);
+    if (typeof entry.supports_search_tool === "boolean") row.supportsSearchTool = entry.supports_search_tool;
     const speeds = sanitizeSpeedTiers(entry.additional_speed_tiers);
     if (tiers.length) row.serviceTiers = tiers;
     if (speeds.length) row.additionalSpeedTiers = speeds;

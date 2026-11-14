@@ -129,7 +129,9 @@ async function readLives(app) {
 // stash vs e5b1e0966's multi-slot LoginStash). `rowAuths` are the official
 // codex cards' settingsConfig.auth values; `liveAuth` is the live auth.json.
 async function readCodexStash(rowAuths, liveAuth) {
-  const raw = await readJson(paths.codexAuthStashPath());
+  await require("./agy-fs").privateFile(paths.codexAuthStashPath());
+  const text = await fs.readFile(paths.codexAuthStashPath(), "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; });
+  const raw = text === null ? null : JSON.parse(text);
   if (!raw || typeof raw !== "object") {
     return targets.emptyCodexStash();
   }
@@ -773,6 +775,8 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
         const plan = await distribution.preview(body);
         json(res, { ok: true, revision: plan.revision, errors: plan.errors, changes: plan.changes.map(change => ({ path: change.path, action: change.next === null ? "remove" : change.beforeHash ? "update" : "create", app: change.app })) });
       } else if (body.action === "apply") json(res, { ok: true, ...await distribution.apply(body) });
+      else if (body.action === "discover-roles") json(res, { ok: true, ...await require("./role-import").probe(body) });
+      else if (body.action === "import-roles") json(res, { ok: true, ...await require("./role-import").importSelection(body) });
       else throw new Error("Unknown distribution action");
       return true;
     }
@@ -1546,7 +1550,8 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       : p === `${prefix}/environments` ? error?.code === "ENOENT" ? "NATIVE_DIRECTORY_EXISTING" : "NATIVE_DIRECTORY_INVALID"
       : method === "POST" ? "NATIVE_RECOVERY_INVALID" : "NATIVE_CONFIG_INVALID";
     const status = error?.statusCode ?? error?.status;
-    json(res, { ok: false, error: error?.message || String(error), ...(nativeRoute ? { code } : {}) }, status >= 400 && status < 600 ? status : 400);
+    const roleCode = p === `${prefix}/distribution` && /^ROLE_IMPORT_/.test(error?.code || "") ? error.code : null;
+    json(res, { ok: false, error: error?.message || String(error), ...(nativeRoute ? { code } : roleCode ? { code: roleCode } : {}) }, status >= 400 && status < 600 ? status : 400);
     return true;
   }
 }

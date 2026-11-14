@@ -111,6 +111,8 @@ export function ThemeProvider({ children }) {
     const unsubscribe = subscribeNativeSystemAppearance((isDark) => {
       if (themeRef.current === "system") {
         setResolvedTheme(isDark ? "dark" : "light");
+      } else {
+        applyThemeToDOM(themeRef.current);
       }
     });
     return unsubscribe;

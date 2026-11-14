@@ -268,8 +268,8 @@ async function cmdServe(argv) {
       clearInterval(desktopWatchdog);
       (async () => {
         try {
-          require("../lib/proxy/usage-bridge").stopBridge();
           await require("../lib/proxy/manager").stop();
+          require("../lib/proxy/usage-bridge").stopBridge();
         } catch {}
         process.exit(0);
       })();
@@ -344,7 +344,7 @@ async function cmdServe(argv) {
       require("../lib/proxy/manager").stop(),
       new Promise(resolve => server.close(resolve)),
     ]).then(() => process.exit(0));
-    setTimeout(() => process.exit(0), 10000).unref();
+    setTimeout(() => process.exit(0), require("../lib/proxy/manager").stopBudgetMs() + 4000).unref();
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);

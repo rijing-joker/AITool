@@ -196,6 +196,9 @@ function sanitizeMeta(value) {
   if (JSON.stringify(value).length > 256 * 1024) {
     throw new Error("meta is too large");
   }
+  for (const row of Array.isArray(value.codexCatalogModels) ? value.codexCatalogModels : []) {
+    if (row?.supportsSearchTool !== undefined && typeof row.supportsSearchTool !== "boolean") throw new Error("Tool Search must be enabled, disabled or inherited");
+  }
   return value;
 }
 

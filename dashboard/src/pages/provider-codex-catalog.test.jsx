@@ -75,6 +75,17 @@ it("per-row dropdown fills blank parameters and preserves manual values", () => 
   expect(onChange.mock.calls[0][0][0]).toMatchObject({ displayName: "Kept", contextWindow: "999", reasoningLevels: ["low", "medium"] });
 });
 
+it("Tool Search changes one row and can return to the inherited model default", () => {
+  const rows = [{ model: "custom", displayName: "Keep", contextWindow: "999", supportsSearchTool: false }];
+  const onChange = vi.fn();
+  const view = render(<CodexCatalogEditor {...baseProps} models={rows} onChange={onChange} />);
+  fireEvent.change(screen.getByLabelText("pswitch.catalog.tool_search"), { target: { value: "true" } });
+  expect(onChange).toHaveBeenLastCalledWith([{ ...rows[0], supportsSearchTool: true }]);
+  view.rerender(<CodexCatalogEditor {...baseProps} models={onChange.mock.calls.at(-1)[0]} onChange={onChange} />);
+  fireEvent.change(screen.getByLabelText("pswitch.catalog.tool_search"), { target: { value: "auto" } });
+  expect(onChange.mock.calls.at(-1)[0][0]).toEqual({ ...rows[0], supportsSearchTool: undefined });
+});
+
 it("move buttons preserve row metadata and disable movement past catalog boundaries", () => {
   const rows = [{ model: "a", displayName: "Alpha", contextWindow: "999", baseInstructions: "keep", inputModalities: ["text", "image"] }, { model: "b", displayName: "Beta", reasoningLevels: ["high"], defaultReasoningLevel: "high" }];
   const onChange = vi.fn();

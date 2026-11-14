@@ -27,7 +27,8 @@ function kimiSessionDependencies(files) {
   return [...new Set(files.flatMap((file) => {
     const location = kimiSessionLocation(file);
     const root = path.dirname(path.dirname(path.dirname(location.directory)));
-    return [path.join(location.directory, "state.json"), path.join(root, "config.toml"), path.join(root, "kimi.json")];
+    const work = require("./kimi-work").runtime(file);
+    return [path.join(location.directory, "state.json"), path.join(root, "config.toml"), path.join(root, "kimi.json"), ...(work ? [path.join(work, "config.toml")] : [])];
   }))];
 }
 
@@ -105,6 +106,8 @@ async function readKimiSessions(files) {
     // the imported wire is history, never another prompt or usage event.
     group.files.sort((a, b) => Number(a.official) - Number(b.official) || Number(b.main) - Number(a.main) || a.file.localeCompare(b.file));
     for (const location of group.files) {
+      const workRuntime = require("./kimi-work").runtime(location.file);
+      const workModels = workRuntime ? require("./kimi-work").models(workRuntime) : null;
       const root = path.dirname(path.dirname(path.dirname(location.directory)));
       let model = location.official
         ? resolveKimiCodeDefaultModel({ KIMI_CODE_HOME: root })
@@ -132,7 +135,8 @@ async function readKimiSessions(files) {
         try { entry = JSON.parse(line); } catch { continue; }
         if (!entry || typeof entry !== "object") continue;
         const message = entry.message && typeof entry.message === "object" ? entry.message : null;
-        const event = entry.type === "context.append_loop_event" ? entry.event : entry;
+        const event = workRuntime ? require("./kimi-work").usageEvent(entry, location.file, workModels) : entry.type === "context.append_loop_event" ? entry.event : entry;
+        if (event?.model && workRuntime) model = event.model;
         const timestampMs = Number(location.official ? entry.time ?? event?.time : entry.timestamp ?? message?.payload?.timestamp) * (location.official ? 1 : 1000);
         const timestamp = Number.isFinite(timestampMs) && timestampMs > 0 && timestampMs <= 8640000000000000
           ? new Date(timestampMs).toISOString() : null;

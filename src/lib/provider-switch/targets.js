@@ -168,7 +168,16 @@ function projectCodex({ prev, target, liveToml, liveAuth, stash, catalogPath = r
 
   // Sidecar action for the caller: write the catalog file for the target,
   // remove ours when only the previous provider had one, or leave it alone.
-  const catalogConfig = require("smol-toml").parse(text || "");
+  const profile = require("./codex-profile").project({ before: liveToml, after: text, official: targetOfficial, receipt: stash?.routing, ownedKeys: Object.keys(targetConfig) });
+  text = profile.text;
+  let stashNext = auth.stashNext || null;
+  if (!require("node:util").isDeepStrictEqual(stash?.routing || null, profile.receipt)) {
+    stashNext = { ...(stashNext || normalizeCodexStash(stash) || emptyCodexStash()) };
+    if (profile.receipt) stashNext.routing = profile.receipt;
+    else delete stashNext.routing;
+  }
+  const rootConfig = require("smol-toml").parse(text || "");
+  const catalogConfig = { ...rootConfig, ...(rootConfig.profiles?.[rootConfig.profile] || {}) };
   const catalogAction = targetCatalog.length > 0
     ? { action: "write", models: targetCatalog, options: {
       autoReviewModel: target.meta?.codexAutoReviewModel,
@@ -180,7 +189,7 @@ function projectCodex({ prev, target, liveToml, liveAuth, stash, catalogPath = r
       ? { action: "remove" }
       : { action: "keep" };
 
-  return { configToml: text, auth, catalog: catalogAction, stashNext: auth.stashNext || null };
+  return { configToml: text, auth, catalog: catalogAction, stashNext };
 }
 
 function normalizeTable(entries) {
@@ -358,7 +367,8 @@ function normalizeCodexStash(raw) {
     for (const [id, auth] of Object.entries(raw.logins)) {
       if (auth && typeof auth === "object" && !Array.isArray(auth)) logins[id] = auth;
     }
-    return { version: CODEX_STASH_VERSION, logins, last: typeof raw.last === "string" ? raw.last : null };
+    const routing = require("./codex-profile").validate(raw.routing);
+    return { version: CODEX_STASH_VERSION, logins, last: typeof raw.last === "string" ? raw.last : null, ...(routing ? { routing } : {}) };
   }
   return null;
 }

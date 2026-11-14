@@ -36,10 +36,13 @@ async function mutate<T>(path: string, method: string, body?: unknown, signal?: 
 }
 export interface DistributionRow { name?: string; description?: string; prompt?: string; dir?: string; apps: string[]; skills: string[]; mcp: string[]; partial?: boolean }
 export interface DistributionState { subagents: DistributionRow[]; projects: DistributionRow[]; roleApps: string[]; projectApps: string[]; projectMcpApps: string[]; skills: Array<{ id: string; name: string }>; mcp: Array<{ id: string; name: string }> }
+export interface RoleImportPreview { token: string; revision: string | null; candidates: Array<{ name: string; path: string; description: string; prompt: string; state: "new" | "update" | "have" | "edited" }>; left: Array<{ path: string; reason: string }> }
 export const distributionApi = {
   list: () => get<DistributionState>("/api/provider-switch/distribution"),
   preview: (kind: string, row: DistributionRow) => mutate<{ revision: string; errors: string[]; changes: Array<{ path: string; action: string; app: string }> }>("/api/provider-switch/distribution", "POST", { action: "preview", kind, row }),
   apply: (kind: string, row: DistributionRow, revision: string) => mutate<{ results: Array<{ path: string; status: string; error?: string }>; recoveryPath: string }>("/api/provider-switch/distribution", "POST", { action: "apply", kind, row, revision }),
+  discoverRoles: (source: string) => mutate<RoleImportPreview>("/api/provider-switch/distribution", "POST", { action: "discover-roles", source }),
+  importRoles: (token: string, selected: string[]) => mutate<{ added: string[]; updated: string[]; kept: string[] }>("/api/provider-switch/distribution", "POST", { action: "import-roles", token, selected }),
 };
 
 export type ProviderSwitchApp =

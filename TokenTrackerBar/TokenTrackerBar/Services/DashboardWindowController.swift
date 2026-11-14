@@ -282,7 +282,11 @@ final class DashboardWindowController: NSObject, NSWindowDelegate, WKNavigationD
         let js = """
         (function(){
           var d = \(isDark ? "true" : "false");
-          if (d) { document.documentElement.classList.add('dark'); } else { document.documentElement.classList.remove('dark'); }
+          try {
+            if ((localStorage.getItem('tokentracker-theme') || 'system') === 'system') {
+              document.documentElement.classList.toggle('dark', d);
+            }
+          } catch (e) {}
           window.dispatchEvent(new CustomEvent('native:systemAppearanceChanged', { detail: { isDark: d } }));
         })();
         """

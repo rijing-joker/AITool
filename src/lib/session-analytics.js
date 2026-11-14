@@ -93,7 +93,8 @@ const {
 // date-filtered session views and cached sidecars keep the 6x premium.
 // v29 adds oh-my-pi (omp) sessions from ~/.omp/agent/sessions/**/*.jsonl.
 // v32 rebuilds DSH request timing and first-response samples.
-const SIDECAR_VERSION = 32;
+// v33 groups linked Pi subagents and discovers Kimi Desktop Work metadata.
+const SIDECAR_VERSION = 33;
 const CODEX_USAGE_VERSION = 1;
 const EDIT_TOOLS = new Set([
   "apply_patch",
@@ -2096,7 +2097,8 @@ async function discoverSessionFiles(home, env = process.env, deps = {}) {
     }
     return roots;
   });
-  const kimi = discoverKimiWireFiles(dedupeDirsByRealpath(kimiRoots), incomplete);
+  const kimiWorkEnv = path.resolve(home) === path.resolve((deps.homedir || os.homedir)()) ? env : {};
+  const kimi = discoverKimiWireFiles(dedupeDirsByRealpath([...kimiRoots, ...require("./kimi-work").homes({ home, env: kimiWorkEnv, platform: zcodePlatform })]), incomplete);
   const usingMachineHome = path.resolve(home) === path.resolve((deps.homedir || os.homedir)());
   const ompEnv = usingMachineHome
     ? { ...env, HOME: home }

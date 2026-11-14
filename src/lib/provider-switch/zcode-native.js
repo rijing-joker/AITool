@@ -50,10 +50,14 @@ function validate(id, text, before) {
       if (rule.config.properties?.maxOutputTokens !== undefined &&
         rule.config.properties.maxOutputTokens !== previous?.config?.properties?.maxOutputTokens) throw Object.assign(new Error("Output budgets belong in config.optionSpecs.maxOutputTokens.max"), { code: "NATIVE_OUTPUT_BUDGET" });
       const max = rule.config.optionSpecs?.maxOutputTokens?.max;
+      const context = rule.config.properties?.contextWindow;
+      if (context != null && (!Number.isSafeInteger(context) || context <= 0)) throw Object.assign(new Error("Enter a positive whole-number context window"), { code: "NATIVE_CONTEXT_WINDOW" });
       if (field === "manualProviderModelRules" && max == null) throw Object.assign(new Error("Manual ZCode models require config.optionSpecs.maxOutputTokens.max; enter the model's output limit before saving"), { code: "NATIVE_OUTPUT_BUDGET_REQUIRED" });
       if (max != null && (!Number.isSafeInteger(max) || max <= 0)) throw Object.assign(new Error("Invalid native output budget"), { code: "NATIVE_OUTPUT_BUDGET" });
       const levels = rule.config.optionSpecs?.reasoningLevel?.values;
-      if (levels != null && (!Array.isArray(levels) || levels.some(value => typeof value !== "string" || value.length > 64))) throw new Error("Invalid native reasoning levels");
+      if (levels != null && (!Array.isArray(levels) || !levels.length || levels.length > 32 ||
+        levels.some(value => typeof value !== "string" || !value.trim() || value !== value.trim() || value.length > 64 || /[\x00-\x1f\x7f]/.test(value)) ||
+        new Set(levels).size !== levels.length)) throw Object.assign(new Error("Reasoning levels must be nonempty, unique names without surrounding whitespace"), { code: "NATIVE_REASONING_LEVELS" });
     }
   }
 }

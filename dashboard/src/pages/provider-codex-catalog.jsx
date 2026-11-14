@@ -313,6 +313,19 @@ export function CodexCatalogEditor({ models, onChange, fetchedModels, fetchState
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
               </div>
+              <div className="md:col-span-5 flex flex-col gap-1.5 text-xs">
+                <label className="flex min-h-10 flex-wrap items-center gap-3">
+                  <span className="font-medium text-oai-gray-700 dark:text-oai-gray-200">{copy("pswitch.catalog.tool_search")}</span>
+                  <select aria-label={copy("pswitch.catalog.tool_search")} value={typeof row.supportsSearchTool === "boolean" ? String(row.supportsSearchTool) : "auto"}
+                    onChange={event => updateRow(index, { supportsSearchTool: event.target.value === "auto" ? undefined : event.target.value === "true" })}
+                    className="h-10 rounded-lg border border-oai-gray-200 bg-white px-3 text-oai-gray-700 dark:border-oai-gray-700 dark:bg-oai-gray-900 dark:text-oai-gray-200">
+                    <option value="auto">{copy("pswitch.catalog.tool_search_auto")}</option>
+                    <option value="true">{copy("pswitch.catalog.tool_search_on")}</option>
+                    <option value="false">{copy("pswitch.catalog.tool_search_off")}</option>
+                  </select>
+                </label>
+                <p className="text-oai-gray-500 dark:text-oai-gray-400">{copy("pswitch.catalog.tool_search_hint")}</p>
+              </div>
               <details className="md:col-span-5 rounded-md border border-oai-gray-200 bg-white px-2 py-1.5 dark:border-oai-gray-800 dark:bg-oai-gray-950">
                 <summary
                   className="flex cursor-pointer list-none items-center justify-between gap-1 text-xs text-oai-gray-600 dark:text-oai-gray-300"

@@ -237,6 +237,10 @@ async function startCore() {
   throw new Error(`Core did not become healthy within 15s: ${lastError || "timeout"}`);
 }
 
+function stopBudgetMs(document = config.readConfig()) {
+  const seconds = document?.server?.["shutdown-timeout"] ?? document?.["shutdown-timeout"] ?? 0;
+  return 6000 + (Number.isSafeInteger(seconds) && seconds > 0 ? Math.min(seconds, 120) * 1000 : 0);
+}
 async function stopCore() {
   const pid = readPid();
   if (!(await managedCoreAlive(pid))) {
@@ -246,7 +250,7 @@ async function stopCore() {
     return { stopped: false, running: false };
   }
   process.kill(pid, "SIGTERM");
-  const deadline = Date.now() + 6_000;
+  const deadline = Date.now() + stopBudgetMs();
   while (Date.now() < deadline) {
     if (!pidAlive(pid)) {
       clearPid();
@@ -395,4 +399,5 @@ module.exports = {
   pidAlive,
   managedCoreAlive,
   readBinaryVersion,
+  stopBudgetMs,
 };

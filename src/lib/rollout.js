@@ -6712,14 +6712,20 @@ function normalizeQoderNewTokens(usage) {
     const cach = Math.max(0, Math.trunc(cached));
     const out = Math.max(0, Math.trunc(output));
     const cc = Math.max(0, Math.trunc(cacheCreation));
+    // Remote-chat Qoder records carry a cache-inclusive prompt count and its
+    // context ratio. Older Anthropic-shaped records keep disjoint columns.
+    const inclusive = typeof usage.context_usage_ratio === "number" &&
+      Number.isFinite(usage.context_usage_ratio) && cach + cc <= inp;
+    const ordinary = inclusive ? inp - cach - cc : inp;
+    const total = ordinary + cach + cc + out;
     return {
-      input_tokens: inp,
+      input_tokens: ordinary,
       cached_input_tokens: cach,
       cache_creation_input_tokens: cc,
       output_tokens: out,
       reasoning_output_tokens: 0,
-      total_tokens: inp + cach + cc + out,
-      billable_total_tokens: inp + cach + cc + out,
+      total_tokens: total,
+      billable_total_tokens: total,
       credits: Number.isFinite(credits) && credits > 0 ? credits : 0,
       // `credits` dies at the totals boundary — parseQoderNewIncremental never
       // copies it into bucket totals or the cursor, and must not start: there
@@ -9907,8 +9913,6 @@ function resolveKimiCodeHome(env = process.env) {
 function resolveKimiCodeWireFiles(env = process.env) {
   const kimiHome = resolveKimiCodeHome(env);
   if (!kimiHome) return [];
-  const sessionsDir = path.join(kimiHome, "sessions");
-  if (!fssync.existsSync(sessionsDir)) return [];
   const files = [];
   const walk = (dir, depth) => {
     if (depth > 5) return;
@@ -9917,11 +9921,11 @@ function resolveKimiCodeWireFiles(env = process.env) {
     for (const ent of entries) {
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) walk(full, depth + 1);
-      else if (ent.name === "wire.jsonl") files.push(full);
+      else if (ent.isFile() && ent.name === "wire.jsonl") files.push(full);
     }
   };
-  walk(sessionsDir, 0);
-  return files;
+  for (const root of new Set([kimiHome, ...require("./kimi-work").homes({ env })])) walk(path.join(root, "sessions"), 0);
+  return [...new Set(files)].sort();
 }
 
 function resolveKimiCodeDefaultModel(env = process.env) {
@@ -9949,6 +9953,7 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
   await ensureDir(path.dirname(queuePath));
   const state = cursors.kimiCode && typeof cursors.kimiCode === "object" ? cursors.kimiCode : {};
   const seenIds = new Set(Array.isArray(state.seenIds) ? state.seenIds : []);
+  const workSeenIds = new Set(Array.isArray(state.workSeenIds) ? state.workSeenIds : []);
   const fileOffsets =
     state.fileOffsets && typeof state.fileOffsets === "object" ? { ...state.fileOffsets } : {};
 
@@ -9967,6 +9972,9 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
 
   for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
     const filePath = files[fileIdx];
+    const workRuntime = require("./kimi-work").runtime(filePath);
+    const workModels = workRuntime ? require("./kimi-work").models(workRuntime) : null;
+    const eventIds = workRuntime ? workSeenIds : seenIds;
     let stat;
     try { stat = fssync.statSync(filePath); } catch { continue; }
 
@@ -9982,14 +9990,24 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
 
     let stream;
     try {
-      stream = fssync.createReadStream(filePath, { encoding: "utf8", start: startOffset });
+      stream = fssync.createReadStream(filePath, { ...(workRuntime ? {} : { encoding: "utf8" }), start: startOffset, end: stat.size - 1 });
     } catch { continue; }
-    const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    const rl = workRuntime ? require("./jsonl-lines").physicalJsonlRecords(stream, { maxRecordBytes: 4 * 1024 * 1024 }) : readline.createInterface({ input: stream, crlfDelay: Infinity });
+    let completeOffset = startOffset;
 
-    for await (const line of rl) {
+    for await (const physical of rl) {
+      if (workRuntime && !physical.terminated) break;
+      const line = workRuntime ? physical.line : physical;
+      if (workRuntime) completeOffset += physical.physicalBytes;
       if (!line || !line.trim()) continue;
       let entry;
       try { entry = JSON.parse(line); } catch { continue; }
+      if (workRuntime) {
+        const event = require("./kimi-work").usageEvent(entry, filePath, workModels);
+        if (!event) continue;
+        fileModel = event.model;
+        entry = { type: "context.append_loop_event", time: event.time, event };
+      }
 
       if (["config.update", "profile.bind", "llm.request"].includes(entry.type)) {
         const alias = kimiCodeModelAlias(entry.modelAlias || entry.model);
@@ -10005,7 +10023,7 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
       const usage = evt.usage;
       if (!usage || typeof usage !== "object") continue;
       const id = evt.uuid;
-      if (!id || seenIds.has(id)) continue;
+      if (!id || eventIds.has(id)) continue;
 
       recordsProcessed++;
 
@@ -10046,7 +10064,7 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
         output = toNonNegativeInt(usage.output_tokens);
       }
       if (input === 0 && output === 0 && cacheRead === 0 && cacheCreation === 0) {
-        seenIds.add(id);
+        eventIds.add(id);
         continue;
       }
 
@@ -10069,7 +10087,8 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
       const bucket = getHourlyBucket(hourlyState, "kimi", fileModel, bucketStart);
       addTotals(bucket.totals, delta);
       touchedBuckets.add(bucketKey("kimi", fileModel, bucketStart));
-      seenIds.add(id);
+      eventIds.add(id);
+      if (workSeenIds.size > 1_000_000) throw new Error("Kimi Work usage identity limit exceeded");
       eventsAggregated++;
 
       if (cb) {
@@ -10085,7 +10104,7 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
 
     let postStat = stat;
     try { postStat = fssync.statSync(filePath); } catch {}
-    fileOffsets[filePath] = { size: postStat.size, mtimeMs: postStat.mtimeMs, ino: postStat.ino, model: fileModel };
+    fileOffsets[filePath] = { size: workRuntime ? completeOffset : stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino, model: fileModel };
   }
 
   const seenArr = Array.from(seenIds);
@@ -10095,7 +10114,7 @@ async function parseKimiCodeIncremental({ wireFiles, cursors, queuePath, onProgr
   const updatedAt = new Date().toISOString();
   hourlyState.updatedAt = updatedAt;
   cursors.hourly = hourlyState;
-  cursors.kimiCode = { ...state, seenIds: cappedSeen, fileOffsets, updatedAt };
+  cursors.kimiCode = { ...state, seenIds: cappedSeen, workSeenIds: [...workSeenIds], fileOffsets, updatedAt };
 
   return { recordsProcessed, eventsAggregated, bucketsQueued };
 }
@@ -16729,8 +16748,8 @@ function resolvePiSessionFiles(env = process.env) {
   } catch {
     // ignore — no Multica install
   }
-  files.sort((a, b) => a.localeCompare(b));
-  return files;
+  files.push(...require("./pi-session-files").externalFiles(agentDir, files, env.HOME || require("node:os").homedir()));
+  return [...new Set(files)].sort((a, b) => a.localeCompare(b));
 }
 
 function resolvePiDefaultModel() {

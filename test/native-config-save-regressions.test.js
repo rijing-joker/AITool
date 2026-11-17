@@ -27,6 +27,35 @@ async function fixture(t) {
   return home;
 }
 
+test("client settings revisions reject writes from another configuration directory", async t => {
+  const home = await fixture(t);
+  const alternate = path.join(home, "alternate-claude");
+  const settings = '{"language":"English"}\n';
+  await fs.mkdir(path.join(home, ".claude"));
+  await fs.mkdir(alternate);
+  await fs.writeFile(path.join(home, ".claude", "settings.json"), settings);
+  await fs.writeFile(path.join(alternate, "settings.json"), settings);
+  const options = require("../src/lib/provider-switch/client-options");
+  const original = await envs.run({}, async () => ({
+    args: await options.readArgs(),
+    language: await options.readLanguage(),
+    cache: await options.readCacheTtl(),
+  }));
+  await envs.run({ claude: alternate }, async () => {
+    const next = await options.readArgs();
+    assert.notEqual(next.revision, original.args.revision, "missing files still belong to different environments");
+    const conflict = error => error.statusCode === 409;
+    await assert.rejects(options.setArgs("claude", ["--verbose"], original.args.revision), conflict);
+    await assert.rejects(options.setLanguage("French", original.language.revision), conflict);
+    await assert.rejects(options.setCacheTtl({ promptCacheTtl: "1h" }, original.cache.revision), conflict);
+    assert.equal(await fs.readFile(path.join(alternate, "settings.json"), "utf8"), settings);
+    await options.setArgs("claude", ["--verbose"], next.revision);
+    assert.deepEqual(await options.launchArgs("claude"), ["--verbose"]);
+  });
+  assert.deepEqual((await envs.run({}, () => options.readArgs())).args, {});
+  assert.equal(await fs.readFile(path.join(home, ".claude", "settings.json"), "utf8"), settings);
+});
+
 function document() {
   return {
     default_model: "official/m",

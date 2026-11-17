@@ -28,15 +28,15 @@ export async function nativeRequest(route, method = "GET", body) {
     return data;
   } catch (reason) { if (reason.status != null) throw reason; throw new Error(copy("shared.error")); }
 }
-export function ConfigurationDirectory({ onSelected, disabled = false }) {
+export function ConfigurationDirectory({ onSelected, onBusyChange, disabled = false }) {
   const [data, setData] = useState(null), [app, setApp] = useState("claude"), [root, setRoot] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const lock = useRef(false);
   useEffect(() => { let live = true; nativeRequest("environments").then(value => { if (live) { setData(value); setRoot(value.roots.claude || ""); } }).catch(reason => { if (live) setError(reason.message); }); return () => { live = false; }; }, []);
   const reload = async () => { const next = await nativeRequest("environments"); setData(next); setRoot(next.roots[app] || ""); setError(""); };
   const save = async () => {
-    if (lock.current) return; lock.current = true; setBusy(true); setError("");
-    try { const next = await nativeRequest("environments", "PUT", { app, directory: root, revision: data.revision }); setData(next); setRoot(next.roots[app] || ""); onSelected?.(); }
-    catch (reason) { setError(reason.message); } finally { lock.current = false; setBusy(false); }
+    if (lock.current || disabled || !data) return; lock.current = true; setBusy(true); onBusyChange?.(true); setError("");
+    try { const next = await nativeRequest("environments", "PUT", { app, directory: root, revision: data.revision }); setData(next); setRoot(next.roots[app] || ""); await onSelected?.(next); }
+    catch (reason) { setError(reason.message); } finally { lock.current = false; setBusy(false); onBusyChange?.(false); }
   };
   return <details className="mb-5 rounded-xl border border-oai-gray-200 p-4 dark:border-oai-gray-700">
     <summary className="cursor-pointer text-sm font-medium">{copy("config_directory.title")}</summary>

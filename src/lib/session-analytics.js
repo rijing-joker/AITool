@@ -3060,10 +3060,12 @@ function listSessionsForBrowser(sessions, { from = "", to = "", limit = 0, timeZ
     // the model replied. Both render as "unknown · 0 tokens · $0.00" rows with
     // no model, no cost and nothing to analyze.
     .filter((row) => finite(row.total_tokens) > 0)
-    .filter((row) => !selectedHash || row.session_hash === selectedHash)
     .filter((row) => withinDayRange(row, from, to, context))
     .map((row) => scopeSessionUsage(row, from, to, context))
-    .filter((row) => !Array.isArray(row.usage_buckets) || finite(row.total_tokens) > 0));
+    .filter((row) => !Array.isArray(row.usage_buckets) || finite(row.total_tokens) > 0))
+    // Detail responses need the same ancestry and descendant totals as the
+    // list, even though only the selected session is returned to the client.
+    .filter((row) => !selectedHash || row.session_hash === selectedHash);
   filtered.sort((a, b) => String(b.ended_at || "").localeCompare(String(a.ended_at || "")));
   const cap = Number(limit) > 0 ? Number(limit) : 0;
   const limited = cap > 0 ? filtered.slice(0, cap) : filtered;

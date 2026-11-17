@@ -7,7 +7,9 @@ const { withFileLock, writeFileAtomic } = require("../fs");
 const { privateFile, privateDirectory } = require("./agy-fs");
 const apps = ["claude", "codex", "agy", "dsh", "omp", "grokbuild"];
 const digest = raw => crypto.createHash("sha256").update(raw ?? "missing").digest("hex");
-async function snapshot(file, live = false) { if (!live) await privateFile(file); else { const stat = await fs.stat(file).catch(error => { if (error.code === "ENOENT") return null; throw error; }); if (stat && (!stat.isFile() || stat.size > 8 * 1024 * 1024)) throw new Error("Invalid client settings file"); } const raw = await fs.readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; }); const value = raw == null ? {} : JSON.parse(raw); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid client settings"); return { value, raw, revision: digest(raw) }; }
+// Equal contents (including missing files) in different environments must not
+// authorize saving a snapshot to the newly selected configuration directory.
+async function snapshot(file, live = false) { if (!live) await privateFile(file); else { const stat = await fs.stat(file).catch(error => { if (error.code === "ENOENT") return null; throw error; }); if (stat && (!stat.isFile() || stat.size > 8 * 1024 * 1024)) throw new Error("Invalid client settings file"); } const raw = await fs.readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; }); const value = raw == null ? {} : JSON.parse(raw); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid client settings"); return { value, raw, revision: digest(JSON.stringify([file, raw])) }; }
 function validateArgs(app, args) {
   if (!apps.includes(app) || !Array.isArray(args) || args.length > 64 || args.some(arg => typeof arg !== "string" || arg.length > 4096 || /[\x00-\x1f\x7f]/.test(arg)) || JSON.stringify(args).length > 16384) throw new Error("Launch arguments must be a bounded string array");
   const owned = /^--(?:gemini[_-]dir|model|config(?:[_-]dir)?|agent[_-]dir|profile|api[_-]key|auth[_-]token)(?:=|$)/i;

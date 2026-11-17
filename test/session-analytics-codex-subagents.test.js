@@ -168,6 +168,39 @@ test("session browser exposes exact recursive Codex subagent totals", () => {
   assert.equal(result.sessions.reduce((sum, row) => sum + row.total_tokens, 0), 170);
 });
 
+for (const source of ["codex", "zcode", "opencode"]) {
+  test(`${source} session details retain scoped descendants and ancestor links`, () => {
+    const rows = [
+      codexRow({ id: "root", tokens: 100, cost: 1 }),
+      codexRow({ id: "child", parent: "root", tokens: 40, cost: 0.4 }),
+      codexRow({ id: "grandchild", parent: "child", tokens: 10, cost: 0.1 }),
+      codexRow({ id: "older-child", parent: "root", tokens: 200, cost: 2, startedAt: "2026-08-23T00:00:00.000Z" }),
+    ].map(row => ({ ...row, source }));
+    const range = { from: "2026-08-24", to: "2026-08-24", timeZone: "UTC", includeBuckets: false };
+    const list = listSessionsForBrowser(rows, { ...range, includeModelDetail: false });
+    const details = ["root", "child", "grandchild"].map(id => {
+      const result = listSessionsForBrowser(rows, { ...range, sessionHash: `hash-${id}` });
+      assert.equal(result.session_count, 1);
+      assert.equal(result.returned_count, 1);
+      assert.equal(result.sessions.length, 1);
+      const [detail] = result.sessions;
+      const listed = list.sessions.find(row => row.session_id === id);
+      for (const field of ["subagent_total_tokens", "subagent_cost_usd", "combined_total_tokens", "combined_cost_usd", "parent_session_hash", "root_session_hash", "orphaned_subagent"]) {
+        assert.equal(detail[field], listed[field], `${id} detail must retain ${field}`);
+      }
+      assert.ok(Array.isArray(detail.model_usage));
+      return detail;
+    });
+    assert.equal(details[0].combined_total_tokens, 150);
+    assert.equal(details[0].combined_cost_usd, 1.5);
+    assert.equal(details[0].descendant_subagent_count, 2);
+    assert.equal(details[1].parent_session_hash, "hash-root");
+    assert.equal(details[2].root_session_hash, "hash-root");
+    assert.equal(details[2].orphaned_subagent, false);
+    assert.deepEqual(listSessionsForBrowser(rows, { ...range, sessionHash: "missing" }).sessions, []);
+  });
+}
+
 test("Codex subagent summaries use observed child rows and keep lineage local", () => {
   const rows = [
     {

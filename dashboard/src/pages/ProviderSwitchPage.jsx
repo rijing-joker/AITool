@@ -486,10 +486,22 @@ function providerBaseUrl(app, provider) {
 }
 
 export function ProviderSwitchPage() {
+  const [environment, setEnvironment] = useState({ revision: "initial", app: "claude" });
+  // Every panel and pending read belongs to one environment. Remount the
+  // page state together so old snapshots cannot survive a directory change.
+  return <ProviderSwitchEnvironment
+    key={environment.revision}
+    initialApp={environment.app}
+    onEnvironmentSelected={(next, app) => setEnvironment({ revision: next.revision, app })}
+  />;
+}
+
+function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
   const [status, setStatus] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [activeApp, setActiveApp] = useState("claude");
+  const [activeApp, setActiveApp] = useState(initialApp);
+  const [directoryBusy, setDirectoryBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   // Provider search (cc-switch 5cbb/5c5efe0b port): a header button toggles
   // the panel; matches cover the row's name, notes and base URL.
@@ -886,9 +898,13 @@ export function ProviderSwitchPage() {
     }
   }, [activeApp, refreshBackups, restoreTarget]);
 
+  const editorDirty = (dialogOpen && dialogDirty) || utilityEditor.dirty || auxEditor.dirty || clientOptionsEditor.dirty;
+  const editorBusy = (dialogOpen && dialogSaving) || utilityEditor.busy || auxEditor.busy || clientOptionsEditor.busy;
+  const directoryDisabled = Boolean(busy || editorDirty || editorBusy || dialogOpen || failoverDialogOpen || failoverSaving || backupDialog || switchTarget || deleteTarget || restoreTarget);
+
   return (
     <div className={`mx-auto w-full px-4 py-6 sm:px-6 sm:py-8 ${utilityEditor.open ? "flex flex-1 flex-col" : "max-w-6xl"}`}>
-      <UnsavedChangesGuard dirty={(dialogOpen && dialogDirty) || utilityEditor.dirty || auxEditor.dirty || clientOptionsEditor.dirty} busy={(dialogOpen && dialogSaving) || utilityEditor.busy || auxEditor.busy || clientOptionsEditor.busy} />
+      <UnsavedChangesGuard dirty={editorDirty} busy={editorBusy || directoryBusy} />
       <ConfirmModal
         open={pendingApp !== null}
         title={copy("shared.unsaved.title")}
@@ -904,11 +920,16 @@ export function ProviderSwitchPage() {
         }}
       />
       {!utilityEditor.open ? <PageHeader title={copy("pswitch.title")} description={copy("pswitch.subtitle")}
-        actions={<Button variant="secondary" size="sm" onClick={() => void refreshStatus()} disabled={busy}>
+        actions={<Button variant="secondary" size="sm" onClick={() => void refreshStatus()} disabled={busy || directoryBusy}>
           <RefreshCw className="h-4 w-4" />{copy("pswitch.action.refresh")}
         </Button>} /> : null}
 
-      {!utilityEditor.open ? <ConfigurationDirectory onSelected={() => void refreshStatus()} /> : null}
+      {!utilityEditor.open ? <ConfigurationDirectory
+        disabled={directoryDisabled}
+        onBusyChange={setDirectoryBusy}
+        onSelected={(next) => onEnvironmentSelected(next, activeApp)}
+      /> : null}
+      <div className="contents" inert={directoryBusy ? "" : undefined}>
       {loadError ? (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
           {copy("pswitch.error.load")}: {loadError}
@@ -1204,6 +1225,7 @@ export function ProviderSwitchPage() {
         onConfirm={() => void confirmRestore()}
         onCancel={() => setRestoreTarget(null)}
       />
+      </div>
     </div>
   );
 }

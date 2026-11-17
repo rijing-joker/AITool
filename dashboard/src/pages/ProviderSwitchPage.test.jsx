@@ -58,26 +58,105 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function clientOptionsFixture(save) {
+function clientOptionsFixture(save, { selectDirectory } = {}) {
   providerSwitchApi.getStatus.mockResolvedValue({
     apps: ["claude", "codex"].map(app => ({ app, current: null, providers: [] })), visibleApps: {}, storagePath: "/tmp/x",
   });
-  let args = {};
+  let directory = "";
+  const argsByDirectory = { "": {}, "/alternate": { claude: ["--debug"], codex: ["--search"] } };
+  const selections = [];
   vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
     let data;
     if (url === "/api/local-auth") data = { token: "fixture" };
+    else if (url.endsWith("/environments")) {
+      if (options.method === "PUT") {
+        const body = JSON.parse(options.body);
+        selections.push(body);
+        const result = await selectDirectory?.(body);
+        if (result?.ok === false) return { ok: false, status: 409, json: async () => result };
+        directory = body.directory;
+      }
+      data = { ok: true, apps: ["claude", "codex"], roots: directory ? { claude: directory } : {}, revision: directory || "default" };
+    }
     else if (url.endsWith("/client-options")) {
       if (options.method === "POST") {
         const body = JSON.parse(options.body);
         if (save) return { ok: true, json: async () => save(body) };
-        args = { ...args, [body.app]: body.args };
+        argsByDirectory[directory] = { ...argsByDirectory[directory], [body.app]: body.args };
       }
-      data = { ok: true, args, revision: "args-revision" };
-    } else if (url.endsWith("/claude/language")) data = { ok: true, language: "English", revision: "language-revision" };
+      data = { ok: true, args: argsByDirectory[directory] || {}, revision: "args-revision" };
+    } else if (url.endsWith("/claude/language")) data = { ok: true, language: directory ? "日本語" : "English", revision: "language-revision" };
+    else if (url.endsWith("/claude/cache-ttl")) data = { ok: true, values: { promptCacheTtl: null, subagentPromptCacheTtl: null }, environment: {}, revision: "cache-revision" };
     else data = { ok: false, error: "Unused fixture endpoint" };
     return { ok: data.ok !== false, json: async () => data };
   }));
+  return { selections, argsByDirectory };
 }
+
+it("blocks directory changes until client drafts are saved or reverted", async () => {
+  const { selections } = clientOptionsFixture();
+  render(<MemoryRouter><ProviderSwitchPage /></MemoryRouter>);
+  const args = await screen.findByLabelText("pswitch.client_options.args");
+  await waitFor(() => expect(args).toBeEnabled());
+  fireEvent.click(screen.getByText("pswitch.client_options.title"));
+  fireEvent.click(screen.getByText("config_directory.title"));
+  const root = await screen.findByLabelText("config_directory.path");
+  const select = within(root.closest("details")).getByRole("button", { name: "shared.action.save" });
+  fireEvent.change(root, { target: { value: "/alternate" } });
+  fireEvent.change(args, { target: { value: '["--verbose"]' } });
+  expect(select).toBeDisabled();
+  fireEvent.click(select);
+  expect(selections).toHaveLength(0);
+  expect(args).toHaveValue('["--verbose"]');
+  fireEvent.click(within(args.closest("details")).getAllByRole("button", { name: "proxy.action.revert" }).find(button => !button.disabled));
+  await waitFor(() => expect(select).toBeEnabled());
+  const language = screen.getByLabelText("pswitch.client_options.language_value");
+  fireEvent.change(language, { target: { value: "French" } });
+  expect(select).toBeDisabled();
+});
+
+it("reloads client configuration on directory selection and retains the active app", async () => {
+  const { argsByDirectory } = clientOptionsFixture();
+  render(<MemoryRouter><ProviderSwitchPage /></MemoryRouter>);
+  const oldArgs = await screen.findByLabelText("pswitch.client_options.args");
+  await waitFor(() => expect(oldArgs).toBeEnabled());
+  fireEvent.click(screen.getByRole("tab", { name: "pswitch.tab.codex" }));
+  fireEvent.click(screen.getByText("config_directory.title"));
+  const root = await screen.findByLabelText("config_directory.path");
+  fireEvent.change(root, { target: { value: "/alternate" } });
+  fireEvent.click(within(root.closest("details")).getByRole("button", { name: "shared.action.save" }));
+  await waitFor(() => expect(screen.getByLabelText("pswitch.client_options.args")).toHaveValue(JSON.stringify(["--search"], null, 2)));
+  expect(screen.getByRole("tab", { name: "pswitch.tab.codex" })).toHaveAttribute("aria-selected", "true");
+  fireEvent.click(screen.getByRole("tab", { name: "pswitch.tab.claude" }));
+  fireEvent.click(screen.getByText("pswitch.client_options.title"));
+  expect(await screen.findByLabelText("pswitch.client_options.language_value")).toHaveValue("日本語");
+  const args = screen.getByLabelText("pswitch.client_options.args");
+  await waitFor(() => expect(args).toHaveValue(JSON.stringify(["--debug"], null, 2)));
+  fireEvent.change(args, { target: { value: '["--verbose"]' } });
+  fireEvent.click(within(args.closest("details")).getByRole("button", { name: "shared.action.save" }));
+  await waitFor(() => expect(argsByDirectory["/alternate"].claude).toEqual(["--verbose"]));
+  expect(argsByDirectory[""]).toEqual({});
+});
+
+it("keeps the old editor after a failed directory selection and blocks interaction while selecting", async () => {
+  let finish;
+  clientOptionsFixture(undefined, { selectDirectory: () => new Promise(resolve => { finish = resolve; }) });
+  render(<MemoryRouter><ProviderSwitchPage /></MemoryRouter>);
+  const args = await screen.findByLabelText("pswitch.client_options.args");
+  await waitFor(() => expect(args).toBeEnabled());
+  fireEvent.click(screen.getByText("config_directory.title"));
+  const root = await screen.findByLabelText("config_directory.path");
+  fireEvent.change(root, { target: { value: "/alternate" } });
+  fireEvent.click(within(root.closest("details")).getByRole("button", { name: "shared.action.save" }));
+  await waitFor(() => expect(finish).toBeTypeOf("function"));
+  expect(args.closest("[inert]")).not.toBeNull();
+  await act(async () => finish({ ok: false, code: "NATIVE_CONFIG_CONFLICT" }));
+  await screen.findByText("native_config.conflict");
+  expect(screen.getByLabelText("pswitch.client_options.args")).toBe(args);
+  expect(args.closest("[inert]")).toBeNull();
+  expect(args).toHaveValue("[]");
+  expect(root).toHaveValue("/alternate");
+});
 
 it("keeps client language and argv drafts until a tab change is explicitly discarded", async () => {
   clientOptionsFixture();
@@ -115,6 +194,8 @@ it.each(["success", "failure"])("keeps the client mounted during a pending save 
   fireEvent.change(args, { target: { value: '["--verbose"]' } });
   fireEvent.click(within(args.closest("details")).getByRole("button", { name: "shared.action.save" }));
   await waitFor(() => expect(args).toBeDisabled());
+  const directoryInput = screen.getByLabelText("config_directory.path");
+  expect(directoryInput).toBeDisabled();
   fireEvent.click(screen.getByRole("tab", { name: "pswitch.tab.codex" }));
   expect(screen.getByRole("tab", { name: "pswitch.tab.claude" })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("dialog")).toBeNull();

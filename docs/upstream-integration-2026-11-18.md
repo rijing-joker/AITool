@@ -14,8 +14,8 @@
 | A1 | 完成，`aee1bbb` | 逐次原生 generation/role/tier、账本与 transcript 一致、两轮实际 sync |
 | P1 | 完成，`f81f621` | 官方价格证据、exact/alias 规则、五份 edge、独立 live index |
 | P2 | 完成，`374e0e2` | 一个实际档位成本入口、未知金额、执行身份、48 张真实 API 截图与独立复核 |
-| C1 | 完成 | 两阶段撤销、102项组合回归、原生会话、48张界面证据与独立复核/文档比对 |
-| R1 | 实施中 | 核心及插件联调，通过全部 gates 后更新 pin/SDK |
+| C1 | 完成，`d93ac85` | 两阶段撤销、102项组合回归、原生会话、48张界面证据与独立复核/文档比对 |
+| R1 | 完成 | 新安装 pin/插件 SDK 8.0.76，隔离四协议/WS/owner/插件重载与阶段全量 |
 | T1、S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
@@ -177,3 +177,32 @@ node scripts/acceptance/claude-switch-ui.mjs
 新的完整复核要求三项修复：连续切换继承旧空串时重新核对完整 native revision/current provider/receipt；单条与组合 profile 保留并显示启动模型的重启证据；通知关闭按钮达到40×40px。三项同批完成，新增外部同字节保存/条目或 receipt 修改后再切换回归；profile/disconnect/bundle 的实际结果路径和恢复 manifest 保留 metadata，重启说明独立于失败 warnings。
 
 最终102项后端组合与63项前端相关回归通过；Node 全量5,073通过、12条件跳过、0失败/取消，前端全量1,286通过。类型、copy/locale/UI-hardcode/guardrails、production build 和 diff 通过；日志 `/tmp/aitool-20261118-claude-retraction-review-fix-{targets,ui,full-node,full-ui,typecheck,validators,build,browser}.log`。原生2.1.318交互自动清理/快速切换在 ownership-fix 日志再次通过。全部32张原图重捕获，追加16张 profile-restart/bundle-restart 的八组合图，共48张；浏览器同时断言实际Tab焦点、40px hit area、完整重启文案及原生外部值不变。没有第二次 detector；同一 reviewer 将三项均判 resolved / ship，最终评分只覆盖这三项，不当作重新审查整页。该 reviewer 总共查看50张图，没有使用替代评分。Fresh documenter 已完成系统/功能事实比对，PRODUCT.md、DESIGN.md 与 sidecar 保持原字节；既有 neutral/radius/Card elevation 漂移仅报告。证据在本地 `documentation-check.md`。
+
+## R1：实际核心 8.0.76 与可选插件基线
+
+新安装 `core-version.txt` 与两个 source-only 插件的 SDK/manifest 统一为8.0.76。普通服务启动不替换已安装核心，也不默认开启插件、continuity 策略、文本替换或 pool TOS pause。SDK 增加其必需的 moego 间接依赖；应用/插件发行版本没有 bump，二进制/构建产物不进入仓库或应用包。
+
+实际 Linux amd64 正式 release：Version 8.0.76、Commit `7df56074`、BuiltAt `2026-11-17T02:10:24Z`，完整固定上游 SHA `7df56074b252384d878ec4fca840552c6fb5236e`。Archive SHA-256 `3cdd1218e8e7566613d98f393e4d9f5fd96043dc0f1cc568358646d3dd9eefd0`，binary SHA-256 `120fe02acee5e338b634057ea420088d17748b2461a23dd2ab77c7bc84ae17ea`；发布包 checksum 已核对。`go version -m` 确认核心由Go1.26.10构建，插件使用同工具链/SDK原生重建。所有 core/config/auths/queue 和推理都在临时目录与本地 fixture 中，所启动 PID 随验收退出。
+
+现有 `proxy-core-smoke.cjs` 完成四协议 JSON/SSE、工具/结果、gzip、取消、ETag stale 拒绝、typed sparse 配置和 RESP bucket 跨 bridge 重启连续性：26次上游调用、26条 records、26个 request ID。取消记录为499。截断的 Claude/Responses 流记failed/502；原生 OpenAI Chat/Gemini 的文本EOF仍可能保持200，不能将所有截断流宣称为统一失败。`proxy-core-drain.cjs` 的 stop/restart/manager 分别通过，usage bridge 贯穿 drain，实际 elapsed约8.3/9.0/8.3秒；已配置 drain 与原默认零的管理合同保留。
+
+新增 `proxy-core-websocket.cjs` 通过实际 public Responses WS 的文本/follow-up、零调用 prewarm、提交前503重试、文本提交后截断不再执行与客户端取消：6次上游调用、6条 records、6个 execution ID、4个连接 request ID。跟随/重试共享request ID，不能靠它去重实际执行。验收脚本现在追踪并终止自己的 WS sockets，按 exitCode/signalCode 回收自己的 child；旧验收残留的临时脚本已回收，不涉及运行中的用户服务。
+
+新增 `proxy-core-protocols.cjs` 通过 native Gemini thinkingLevel、Gemini inlineData → Responses image_generation_call（JSON/SSE，thought image不泄漏）、Claude Schema 从 Chat/Responses 到 output_config.format、异常终止零输出JSON、只有signature的SSE EOF在HTTP提交前返回502、nested/string/no-type错误、真实SSE error event、429整数与HTTP-date Retry-After及随后的零上游调用cooldown。另以两个独立合成 key 验证Claude Thread创建/继续的确切owner；owner401后返回thread_not_found/404，禁止转投另一key，JSON/SSE各通过。22次实际上游调用对应22条记录和22个execution ID。
+
+Management config 只暴露原先提交的 sparse 文档，未配置的有效默认值不能从缺字段直接推断。8.0.76固定源码的TOSPauseWindowConfigurable race回归证明 unset/zero/off等默认不触发pool pause，正duration显式生效；实际配置保留unset。非流式signature-only且无异常finishReason仍可返回200；本次非流式gate用MALFORMED_FUNCTION_CALL，SSE gate用纯signature EOF，保留这个真实边界。
+
+两个最终原生插件构建/实际加载通过。semantic-router验证分类/目标独立计量、显式模型绕过、SSE/工具、递归保护、错误/超时fallback、持久配置、不可用候选与停用。weekly-reset-priority在实际核心中验证reset先后选择、缺quota恢复fill-first、live config停用/重启、停用后quota worker静止，以及保持enabled=true时移走library并reload回到普通路由，重新放回library/reload恢复选择；三次连续实际请求证明每个状态。两插件都未声明scheduler_continuity，因此沿现有能力回退，不借SDK升级自动开启新hook。
+
+固定8.0.76 SDK/source的`-race -count=1`专项补齐continuity候选排除/有界等待/预算收紧/取消/scope authority、active scheduler的disable/reload能力、Claude owner错误、Codex refresh终止/disabled/backoff和bootstrap错误形状。它们是固定源码的进程内fixture证据；没有使用一个真实云账号或新continuity插件去宣称外部core上的waiting已验收。实际二插件的普通fallback与生命周期由上面的native ABI验收证明。
+
+日志：`/tmp/aitool-20261118-core-{smoke,drain-stop,drain-restart,drain-manager,websocket-final,protocols-final,source-gates,owner-refresh-gates,default-gates,pin-targets}.log`；两个最终plugin的`{semantic,weekly}-final-{race,build,abi}.log`。最终插件`go test -race -count=1 ./...`均通过；实际ABI以`-count=1`强制运行。六项Node pin/install/update相关回归通过，新pin后的B阶段全量5,073通过、12条件跳过、0失败/取消，日志`/tmp/aitool-20261118-stage-b-final-node.log`。UI源未随R1改变，保留C1最终1,286项前端全量和构建/复核证据。其他平台的插件ABI、真实OAuth刷新与账单未验收。
+
+新增专项复现：
+
+```sh
+node scripts/acceptance/proxy-core-websocket.cjs /absolute/path/to/cli-proxy-api
+node scripts/acceptance/proxy-core-protocols.cjs /absolute/path/to/cli-proxy-api
+```
+
+原有core/plugin复现命令仍见实施计划，插件路径使用各自build.sh实际输出的library绝对路径。

@@ -273,6 +273,48 @@ func TestActualCoreABI(t *testing.T) {
 	resets["a"] = 7200
 	mu.Unlock()
 	expect("b", "weekly b sooner again")
+	// Exercise the actual host's watcher/config-reload lifecycle. A disabled
+	// scheduler stops background quota work and restores ordinary routing.
+	configPath := filepath.Join(root, "config.yaml")
+	enabledConfig, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabledConfig := bytes.Replace(enabledConfig, []byte("weekly-reset-priority:\n      enabled: true"), []byte("weekly-reset-priority:\n      enabled: false"), 1)
+	if bytes.Equal(enabledConfig, disabledConfig) {
+		t.Fatal("fixture did not find plugin switch")
+	}
+	mustWrite(t, configPath, disabledConfig)
+	expect("a", "live config disables scheduler")
+	// Allow in-flight quota callbacks to finish before checking quiescence.
+	time.Sleep(1200 * time.Millisecond)
+	mu.Lock()
+	pausedQuota := quotaCalls["a"] + quotaCalls["b"]
+	mu.Unlock()
+	time.Sleep(1200 * time.Millisecond)
+	mu.Lock()
+	stableQuota := quotaCalls["a"] + quotaCalls["b"]
+	mu.Unlock()
+	if stableQuota != pausedQuota {
+		t.Fatalf("disabled reload kept quota worker running: %d -> %d", pausedQuota, stableQuota)
+	}
+	mustWrite(t, configPath, enabledConfig)
+	expect("b", "live config reenables scheduler")
+	// Removing the library during a reload must remove its scheduler authority.
+	pluginPath := filepath.Join(pluginDir, filepath.Base(library))
+	if err := os.Rename(pluginPath, pluginPath+".unloaded"); err != nil {
+		t.Fatal(err)
+	}
+	// Keep enabled=true: ordinary routing now proves absence of the library,
+	// rather than merely repeating the disabled-config assertion above.
+	unloadedConfig := bytes.Replace(enabledConfig, []byte("freshness_seconds: 2"), []byte("freshness_seconds: 3"), 1)
+	mustWrite(t, configPath, unloadedConfig)
+	expect("a", "unloaded scheduler restores ordinary routing")
+	if err := os.Rename(pluginPath+".unloaded", pluginPath); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, configPath, enabledConfig)
+	expect("b", "reloaded library restores scheduler")
 	mu.Lock()
 	missing = true
 	mu.Unlock()

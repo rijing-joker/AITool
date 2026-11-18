@@ -318,7 +318,7 @@ node scripts/acceptance/proxy-core-drain.cjs "$AITOOL_TEST_CORE" manager
 实施完成逐项勾选：
 
 - [x] A：K1、Q1、G1、H1、M1 均有合同证据（实机与复核范围见 implementation 记录）。
-- [ ] B：A1、P1、P2、C1、R1 均通过对应 fixture、原生、核心和价格验收。
+- [x] B：A1、P1、P2、C1、R1 均通过对应适用 fixture、原生、核心和价格验收；平台/能力限制见 implementation 记录。
 - [ ] C：T1、S1、K2、A2、U1、U2、L1、O1 均完成 API、UI、迁移与恢复。
 - [ ] D：Q2、B1、D1、W1、X1 分别有原生/平台与启停证据。
 - [ ] 全量适用校验、UI/文档复核、integration 记录与普通 dev 提交完成。

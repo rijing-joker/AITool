@@ -491,7 +491,9 @@ test("parseCommandCodeIncremental corrects an unversioned ledger even when file 
     assert.deepEqual(cursors.commandCode.messages[messageKey].totals, { input_tokens: 100, cached_input_tokens: 600, cache_creation_input_tokens: 50, output_tokens: 20 });
     assert.deepEqual(cursors.hourly.buckets[hourlyKey].totals, corrected);
     assert.deepEqual(cursors.projectHourly.buckets[projectBucketKey].totals, corrected);
-    assert.deepEqual(cursors.commandCode.files[filePath], { size, mtimeMs });
+    const fingerprint = cursors.commandCode.files[filePath];
+    assert.deepEqual({ size: fingerprint.size, mtimeMs: fingerprint.mtimeMs }, { size, mtimeMs });
+    assert.equal(fingerprint.ctimeNs, fs.statSync(filePath, { bigint: true }).ctimeNs.toString());
     const currentStat = fs.statSync(filePath);
     assert.equal(currentStat.size, size);
     assert.equal(currentStat.mtimeMs, mtimeMs, "migration must not depend on a transcript rewrite");
@@ -1894,4 +1896,23 @@ test("compact Command Code cursor has no redundant record fields and stays byte-
     assert.equal(JSON.stringify(options.cursors.commandCode), before);
   }
   assert.equal(commandCodeRows(options.queuePath)[0].total_cost_usd, 0);
+});
+
+test("Command Code cache detects an equal-size rewrite even when metadata remains equal", async () => {
+  const { dir, filePath } = makeTree({ lines: [headerLine("same-metadata"), messageLine({ id: "m1", inputTokens: 1000, outputTokens: 100 })] });
+  const options = { sessionFiles: [filePath], cursors: {}, queuePath: path.join(dir, "queue.jsonl") };
+  try {
+    await parseCommandCodeIncremental(options);
+    const old = fs.readFileSync(filePath);
+    const replacement = Buffer.from(old.toString().replace('"m1"', '"m2"'));
+    assert.equal(replacement.length, old.length);
+    assert.notDeepEqual(replacement, old);
+    fs.writeFileSync(filePath, replacement);
+    // Reproduce a filesystem timestamp collision without relying on wall-clock luck.
+    options.cursors.commandCode.files[filePath].mtimeMs = fs.statSync(filePath).mtimeMs;
+    const corrected = await parseCommandCodeIncremental(options);
+    assert.equal(corrected.eventsAggregated, 1);
+    assert.equal(latestCommandCodeTokens(options.queuePath), 2200, "old contribution remains and the new exact identity is counted once");
+    assert.equal((await parseCommandCodeIncremental(options)).eventsAggregated, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -25104,7 +25104,7 @@ function normalizeCommandCodeState(raw) {
       const size = Number(value.size);
       const mtimeMs = Number(value.mtimeMs);
       if (!Number.isFinite(size) || !Number.isFinite(mtimeMs)) continue;
-      files[key] = { size, mtimeMs };
+      files[key] = { size, mtimeMs, ...Object.fromEntries(["ctimeNs", "inode", "device"].filter(field => typeof value[field] === "string").map(field => [field, value[field]])) };
     }
   }
   const fileIndex = {};
@@ -25143,13 +25143,21 @@ async function readCommandCodeSessionSnapshot(filePath, previous = null, headerR
   let handle;
   try {
     handle = await fs.open(filePath, "r");
-    let stat = await handle.stat();
+    const readStat = async () => {
+      const raw = await handle.stat({ bigint: true });
+      const ms = (ns, fallback) => typeof ns === "bigint" ? Number(ns / 1000000n) + Number(ns % 1000000n) / 1e6 : Number(fallback);
+      return { isFile: () => raw.isFile(), size: Number(raw.size), mtimeMs: ms(raw.mtimeNs, raw.mtimeMs),
+        ctimeNs: String(raw.ctimeNs ?? raw.ctimeMs), inode: String(raw.ino), device: String(raw.dev) };
+    };
+    let stat = await readStat();
     if (!stat.isFile()) return null;
-    const metadata = { size: stat.size, mtimeMs: stat.mtimeMs };
+    const metadata = { size: stat.size, mtimeMs: stat.mtimeMs, ctimeNs: stat.ctimeNs, inode: stat.inode, device: stat.device };
     if (
       previous &&
       previous.size === metadata.size &&
       previous.mtimeMs === metadata.mtimeMs &&
+      previous.ctimeNs === metadata.ctimeNs &&
+      previous.inode === metadata.inode && previous.device === metadata.device &&
       (!headerRanges || headerRanges.reduce((sum, range) => sum + range.length, 0) <= COMMAND_CODE_HEADER_MAX_BYTES)
     ) {
       if (!headerRanges) return { ...metadata, unchanged: true, text: null };
@@ -25169,8 +25177,8 @@ async function readCommandCodeSessionSnapshot(filePath, previous = null, headerR
         if (!complete) break;
         headers.push(data.toString("utf8"));
       }
-      const finalStat = await handle.stat();
-      if (complete && finalStat.size === stat.size && finalStat.mtimeMs === stat.mtimeMs) {
+      const finalStat = await readStat();
+      if (complete && finalStat.size === stat.size && finalStat.mtimeMs === stat.mtimeMs && finalStat.ctimeNs === stat.ctimeNs) {
         return { ...metadata, unchanged: true, text: headers.join("\n") };
       }
       // The file changed during the header read. Rebuild through this handle;
@@ -25178,14 +25186,14 @@ async function readCommandCodeSessionSnapshot(filePath, previous = null, headerR
       stat = finalStat;
     }
     const data = await handle.readFile();
-    const finalStat = await handle.stat();
-    const finalMetadata = { size: finalStat.size, mtimeMs: finalStat.mtimeMs };
+    const finalStat = await readStat();
+    const finalMetadata = { size: finalStat.size, mtimeMs: finalStat.mtimeMs, ctimeNs: finalStat.ctimeNs, inode: finalStat.inode, device: finalStat.device };
     // Appends and equal-size rewrites during a full read both need a retry:
     // old bytes must not be acknowledged under the rewritten file's metadata.
     if (
       finalMetadata.size !== data.length ||
       finalMetadata.size !== stat.size ||
-      finalMetadata.mtimeMs !== stat.mtimeMs
+      finalMetadata.mtimeMs !== stat.mtimeMs || finalMetadata.ctimeNs !== stat.ctimeNs
     ) finalMetadata.mtimeMs = -1;
     return { ...finalMetadata, unchanged: false, text: data.toString("utf8") };
   } catch (error) {
@@ -25251,7 +25259,7 @@ async function parseCommandCodeIncremental({
       projectEnabled && ownsSnapshot ? index.headerRanges : null,
     );
     if (!snapshot) continue;
-    nextFiles[filePath] = { size: snapshot.size, mtimeMs: snapshot.mtimeMs };
+    nextFiles[filePath] = { size: snapshot.size, mtimeMs: snapshot.mtimeMs, ctimeNs: snapshot.ctimeNs, inode: snapshot.inode, device: snapshot.device };
 
     const parsed = extractCommandCodeSessionUsage(snapshot.text);
 

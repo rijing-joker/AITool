@@ -106,3 +106,9 @@ Gemini/OpenAI Chat/Responses 的可证明 reasoning-only token 上限结果单�
 `scripts/acceptance/agy-model-sync.cjs` 从 legacy model/extractor cursor 出发，在临时 home 和保留打开的 WAL writer 中执行两轮真实 CLI sync（自动上传关闭）。Carbon-high / Hydrogen 分别归属，AGY tokens 保持 30，加其他来源哨兵总量 39；第二轮追加 0 字节，原前缀与 cursor 哨兵保留。记录 `/tmp/aitool-20261118-agy-sync.log`。此脚本使用现有 analytics scanner 的 transcript.jsonl；原生 transcript_full.jsonl 的统一发现与 T3 roots 属于后续 T1，不把直接解析当成发现验收。
 
 固定模型 schema/role 来源：[cc-switch f37b4ba27513 native_models](https://github.com/farion1231/cc-switch/blob/f37b4ba27513/src-tauri/src/services/session_usage_agy/native_models.rs)；官方 [Orchestrator 模型说明](https://antigravity.google/docs/models) 于 2026-11-18 获取，证实同一任务在 Carbon/Argon planner 与 Hydrogen worker 间交接。未运行本机官方 AGY 二进制，也未验证 macOS/Windows 原生锁；这些不是本次读取合同已验证的能力。
+
+## 全量检查发现的 Command Code 缓存修正
+
+价格阶段全量检查暴露了快速同长度改写的时钟碰撞：只以 size/mtimeMs 判断未变会漏掉新的 exact record identity。修正使用同一文件描述符的 nanosecond ctime、inode/device，前后读也核对该标识；旧缓存缺标识会重读一次，贡献身份/丢失记录保留/两队列提交合同不变。
+
+保留未变缓存只读取短 header 范围、绝不解析或重读 message body 的性能/隐私回归；没有为此在每轮扫描整个缓存正文。先前尝试的全正文摘要未保留。新增同 size/mtime 的确定性回归验证旧贡献保留、新 ID 只计一次、第三轮幂等。69 项 Command Code 回归通过；连同价格/五份 edge 的 212 项相关回归通过。最终全量 5,041 通过、12 条件跳过、0 失败/取消，日志 `/tmp/aitool-20261118-pricing-final-full-node.log`。

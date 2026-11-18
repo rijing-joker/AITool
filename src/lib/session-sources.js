@@ -379,15 +379,14 @@ async function readFile(app, file, validate) {
   const header = rows.find(row => row.type === "session") || {};
   const titleSlot = app === "omp" ? rows.find(row => row.type === "title" && typeof row.title === "string")?.title : null;
   if (app === "agy") {
-    const latest = new Map();
-    for (const row of rows) if (Number.isInteger(row.step_index)) latest.set(row.step_index, row);
+    rows = agyNative.latestSteps(rows);
     const db = agyNative.resolveDatabasePath(file);
     let generations = new Map();
     if (db) {
       try { await fs.lstat(db); await validate(db); generations = await agyNative.readGenerations(db, (target, sql, options) => query(target, sql, validate, options)); }
       catch (error) { if (error.code !== "ENOENT") throw error; }
     }
-    rows = [...latest].sort((a, b) => a[0] - b[0]).map(([, row]) => {
+    rows = rows.map(row => {
       const generation = row.type === "PLANNER_RESPONSE" && row.status === "DONE" ? generations.get(row.step_index) : null;
       if (!generation) return row;
       const usage = agyNative.nativeUsage(generation);

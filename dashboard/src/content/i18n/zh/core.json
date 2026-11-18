@@ -979,5 +979,9 @@
   "pswitch.kimi.options.error.effort": "所选思考等级不受支持，请选择模型共用的等级或继承默认值。",
   "pswitch.kimi.options.error.pool": "显式模型池至少需要一个模型，且默认模型必须属于池。请移除缺失别名或调整默认模型。",
   "pswitch.kimi.options.error.generic": "无法保存或读取运行选项，请保留草稿、检查原生配置后重试。",
-  "pswitch.kimi.options.purpose": "用途"
+  "pswitch.kimi.options.purpose": "用途",
+  "sessions.performance.native_method": "原生调用输出 tokens ÷ 起止耗时（含响应等待）。仅纳入已完成、至少 200 输出 tokens 且计时有效满 1 秒的调用，不代表纯生成速度。编辑/重试指标未提取，供应商身份未知。",
+  "sessions.performance.native_first_response_method": "原生调用开始至首个可见内容的平均等待时间；缺失或无效的时间不纳入样本。",
+  "sessions.performance.mixed_method": "输出 tokens 总和 ÷ 调用耗时总和。Antigravity 使用原生起止时间，其他工具使用估算请求时间；此汇总混合了两种方法，不代表纯生成速度。",
+  "sessions.summary.native_scope": "有时间戳的用量按所选日期汇总 token 和费用。Antigravity 调用性能按所选日期筛选，其他工具可能保留全会话性能。轮次和时长仍描述完整会话。每个会话与子代理只计一次。"
 }

@@ -5,7 +5,7 @@ import { copy } from "./copy";
 
 const SLUG = "tokentracker-sessions";
 
-export type SessionSource = "claude" | "codex" | "grok" | "zcode" | "opencode" | "kimi" | "omp" | "dsh";
+export type SessionSource = "claude" | "codex" | "grok" | "zcode" | "opencode" | "kimi" | "omp" | "dsh" | "antigravity";
 
 export interface SessionPerformance {
   estimated_output_tokens: number;
@@ -92,6 +92,7 @@ export interface SessionRow {
   parent_link_conflict: boolean;
   title: string | null;
   source: SessionSource;
+  performance_source?: "antigravity-native";
   project_key: string;
   project_ref: string | null;
   model: string;

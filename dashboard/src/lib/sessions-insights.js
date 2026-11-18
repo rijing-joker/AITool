@@ -21,6 +21,7 @@ export function scopeSessionsToRange(sessions, startMs = 0, endMs = Infinity) {
         ...(session.model_usage || []).find((model) => model.model === bucket.model),
         model: bucket.model, ...Object.fromEntries([...USAGE_FIELDS, ...PRICING_FIELDS].map((key) => [key, 0])), cost_usd: 0,
         selected_models: [], reroute_reasons: [], model_attribution: "selected",
+        ...(session.performance_source === "antigravity-native" ? { performance: undefined } : {}),
       };
       for (const key of [...USAGE_FIELDS, ...PRICING_FIELDS]) {
         const value = finiteValue(bucket[key]);
@@ -32,10 +33,12 @@ export function scopeSessionsToRange(sessions, startMs = 0, endMs = Infinity) {
         if (Array.isArray(bucket[field])) row[field] = [...new Set([...row[field], ...bucket[field]])];
       }
       if (bucket.model_attribution === "effective") row.model_attribution = "effective";
+      if (session.performance_source === "antigravity-native") row.performance = aggregateSessionPerformance([{ performance: row.performance }, { performance: bucket.performance }]);
       models.set(bucket.model, row);
     }
     return { ...session, ...totals, total_tokens: tokens, own_total_tokens: tokens,
-      cost_usd: cost, own_cost_usd: cost, model_usage: [...models.values()] };
+      cost_usd: cost, own_cost_usd: cost, model_usage: [...models.values()],
+      ...(session.performance_source === "antigravity-native" ? { performance: aggregateSessionPerformance(buckets) } : {}) };
   }).filter((row) => !Array.isArray(row.usage_buckets) || sessionOwnTokens(row) > 0);
   const children = new Map();
   for (const row of rows) {
@@ -117,7 +120,7 @@ export function aggregateSessionPerformance(sessions) {
     }
     const firstCount = finiteValue(performance.first_response_sample_count);
     const firstTotal = finiteValue(performance.first_response_total_ms);
-    if (firstCount > 0 && firstTotal > 0) {
+    if (firstCount > 0 && typeof performance.first_response_total_ms === "number" && Number.isFinite(performance.first_response_total_ms) && performance.first_response_total_ms >= 0) {
       total.first_response_total_ms += firstTotal;
       total.first_response_sample_count += firstCount;
     }
@@ -129,6 +132,13 @@ export function aggregateSessionPerformance(sessions) {
     total.first_response_ms = total.first_response_total_ms / total.first_response_sample_count;
   }
   return total;
+}
+
+export function sessionPerformanceMethod(sessions) {
+  const contributors = sessions.filter(session => finiteValue(session.performance?.estimated_duration_ms) > 0
+    && finiteValue(session.performance?.estimated_output_tokens) > 0 && finiteValue(session.performance?.estimated_request_count) > 0);
+  const nativeCount = contributors.filter(session => session.performance_source === "antigravity-native").length;
+  return nativeCount === 0 ? "estimated" : nativeCount === contributors.length ? "native" : "mixed";
 }
 
 export function summarizeSessions(sessions) {
@@ -193,7 +203,7 @@ export function parseSessionFilters(search) {
   const from = dateValue("from");
   const to = dateValue("to");
   return {
-    source: ["claude", "codex", "grok", "zcode", "opencode", "kimi", "omp", "dsh"].includes(source) ? source : "all",
+    source: ["claude", "codex", "grok", "zcode", "opencode", "kimi", "omp", "dsh", "antigravity"].includes(source) ? source : "all",
     model: params.get("model") || "all",
     from,
     to,

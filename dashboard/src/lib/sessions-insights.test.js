@@ -1,7 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { aggregateSessionPerformance, overlapsSessionDates, parseSessionFilters, scopeSessionsToRange, sessionModels, sortSessions, summarizeSessions } from "./sessions-insights";
+import { aggregateSessionPerformance, overlapsSessionDates, parseSessionFilters, scopeSessionsToRange, sessionModels, sessionPerformanceMethod, sortSessions, summarizeSessions } from "./sessions-insights";
 
 describe("session statistics", () => {
+  it("derives native, mixed or estimated summary methods from valid speed contributors", () => {
+    const performance = { estimated_output_tokens: 500, estimated_duration_ms: 2000, estimated_request_count: 1 };
+    const native = { performance_source: 'antigravity-native', performance }, legacy = { performance };
+    expect(sessionPerformanceMethod([native])).toBe('native');
+    expect(sessionPerformanceMethod([native, legacy])).toBe('mixed');
+    expect(sessionPerformanceMethod([legacy, { ...native, performance: { ...performance, estimated_duration_ms: 0 } }])).toBe('estimated');
+    expect(sessionPerformanceMethod([native, { performance: { ...performance, estimated_output_tokens: 0 } }])).toBe('native');
+    expect(sessionPerformanceMethod([])).toBe('estimated');
+  });
+  it("keeps an explicitly observed zero first-content wait distinct from missing timing after date scoping", () => {
+    const performance = { estimated_output_tokens: 500, estimated_duration_ms: 2000, estimated_request_count: 1, first_response_total_ms: 0, first_response_sample_count: 1 };
+    const [row] = scopeSessionsToRange([{ session_hash: 'zero-first', performance_source: 'antigravity-native', total_tokens: 570,
+      usage_buckets: [{ timestamp: '2026-11-19T10:00:00Z', model: 'native-model', total_tokens: 570, performance }] }], Date.parse('2026-11-19T00:00:00Z'), Date.parse('2026-11-19T23:59:59Z'));
+    expect(row.performance.first_response_sample_count).toBe(1); expect(row.performance.first_response_ms).toBe(0); expect(row.model_usage[0].performance.first_response_ms).toBe(0);
+    expect(aggregateSessionPerformance([{ performance: { first_response_sample_count: 1 } }]).first_response_ms).toBeNull();
+    expect(aggregateSessionPerformance([{ performance: { first_response_total_ms: -1, first_response_sample_count: 1 } }]).first_response_ms).toBeNull();
+  });
+  it("scopes native call timing with its usage instead of carrying lifetime samples into a shorter date range", () => {
+    const fast = { estimated_output_tokens: 500, estimated_duration_ms: 2000, estimated_request_count: 1, first_response_total_ms: 100, first_response_sample_count: 1 };
+    const slow = { estimated_output_tokens: 500, estimated_duration_ms: 5000, estimated_request_count: 1, first_response_total_ms: 500, first_response_sample_count: 1 };
+    const rows = [{ session_hash: 'native', performance_source: 'antigravity-native', total_tokens: 1140,
+      performance: aggregateSessionPerformance([{ performance: fast }, { performance: slow }]),
+      model_usage: [{ model: 'native-model', performance: fast }],
+      usage_buckets: [{ timestamp: '2026-11-18T10:00:00Z', model: 'native-model', total_tokens: 570, performance: fast },
+        { timestamp: '2026-11-19T10:00:00Z', model: 'native-model', total_tokens: 570, performance: slow }] }];
+    const [scoped] = scopeSessionsToRange(rows, Date.parse('2026-11-19T00:00:00Z'), Date.parse('2026-11-19T23:59:59Z'));
+    expect(scoped.total_tokens).toBe(570); expect(scoped.performance.estimated_tokens_per_second).toBe(100); expect(scoped.performance.first_response_ms).toBe(500);
+    expect(scoped.model_usage[0].performance).toEqual(scoped.performance);
+  });
   it("scopes cross-day tokens, cost and descendant totals using local calendar boundaries", () => {
     const rows = [{ session_hash: "parent", own_total_tokens: 180, total_tokens: 180,
       input_tokens: 150, output_tokens: 30,
@@ -45,6 +74,7 @@ describe("session statistics", () => {
     expect(parseSessionFilters("?source=kimi").source).toBe("kimi");
     expect(parseSessionFilters("?source=omp").source).toBe("omp");
     expect(parseSessionFilters("?source=dsh").source).toBe("dsh");
+    expect(parseSessionFilters("?source=antigravity").source).toBe("antigravity");
     expect(parseSessionFilters("?source=other&from=2026-02-30&to=wrong")).toEqual({ source: "all", model: "all", from: "", to: "" });
   });
 

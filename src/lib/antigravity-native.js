@@ -237,4 +237,13 @@ function nativeUsage(info) {
     output_tokens: info.textOutput > 0 ? info.textOutput + reasoning : Math.max(reasoning, info.outputTokens || 0),
     reasoning_tokens: reasoning };
 }
-module.exports = { resolveDatabasePath, nativeUsage, modelIdOf, protoString, resolveNativeModel, decodeAntigravityVarint, findAntigravityProtoFields, extractAntigravityGenInfo, generationsFromRows, readGenerationsSync, readGenerations };
+function latestSteps(rows) {
+  const latest = new Map();
+  for (const row of rows) {
+    if (!Number.isSafeInteger(row?.step_index) || row.step_index < 0) continue;
+    if (latest.size >= 100000 && !latest.has(row.step_index)) throw new Error("Antigravity step inventory limit exceeded");
+    latest.set(row.step_index, row);
+  }
+  return [...latest].sort((a, b) => a[0] - b[0]).map(([, row]) => row);
+}
+module.exports = { resolveDatabasePath, nativeUsage, modelIdOf, protoString, resolveNativeModel, decodeAntigravityVarint, findAntigravityProtoFields, extractAntigravityGenInfo, generationsFromRows, readGenerationsSync, readGenerations, latestSteps };

@@ -920,5 +920,9 @@
   "pswitch.kimi.options.error.effort": "所選思考等級不受支援，請選擇模型共用的等級或繼承預設值。",
   "pswitch.kimi.options.error.pool": "明確的模型池至少需要一個模型，且預設模型必須屬於池。請移除缺失別名或調整預設模型。",
   "pswitch.kimi.options.error.generic": "無法儲存或讀取執行選項，請保留草稿、檢查原生設定後重試。",
-  "pswitch.kimi.options.purpose": "用途"
+  "pswitch.kimi.options.purpose": "用途",
+  "sessions.performance.native_method": "原生呼叫輸出 tokens ÷ 起止耗時（含回應等待）。僅納入已完成、至少 200 輸出 tokens 且計時有效滿 1 秒的呼叫，不代表純生成速度。編輯/重試指標未擷取，供應商身分未知。",
+  "sessions.performance.native_first_response_method": "原生呼叫開始至首個可見內容的平均等待時間；缺失或無效的時間不納入樣本。",
+  "sessions.performance.mixed_method": "輸出 tokens 總和 ÷ 呼叫耗時總和。Antigravity 使用原生起止時間，其他工具使用估算請求時間；此彙總混合了兩種方法，不代表純生成速度。",
+  "sessions.summary.native_scope": "有時間戳記的用量按所選日期彙總 token 和費用。Antigravity 呼叫效能按所選日期篩選，其他工具可能保留全會話效能。輪次和時長仍描述完整會話。每個會話與子代理只計一次。"
 }

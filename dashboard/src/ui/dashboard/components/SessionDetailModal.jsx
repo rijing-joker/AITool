@@ -77,6 +77,7 @@ export function SessionDetailModal({ session, subagents = [], onClose }) {
   const subagentTokens = Number(session.subagent_total_tokens ?? descendants.tokens);
   const subagentCost = Number(session.subagent_cost_usd ?? descendants.cost);
   const performance = session.performance;
+  const isNative = session.performance_source === "antigravity-native";
   const hasSpeed = Number(performance?.estimated_tokens_per_second) > 0 && Number(performance?.estimated_request_count) > 0;
   const hasFirstResponse = Number(performance?.first_response_sample_count) > 0
     && performance?.first_response_ms != null
@@ -170,9 +171,9 @@ export function SessionDetailModal({ session, subagents = [], onClose }) {
               <Kpi label={copy("sessions.col.tokens")}>{formatCompactNumber(ownTokens + subagentTokens)}</Kpi>
               <Kpi label={copy("sessions.col.cost")} className="border-l">{combinedPartial ? "≥" : ""}{formatCost(ownCost + subagentCost)}</Kpi>
               <Kpi label={copy("sessions.summary.speed")} className="border-t" title={hasSpeed ? copy("sessions.performance.samples", { count: performance.estimated_request_count }) : copy("sessions.detail.no_speed")}>
-                {hasSpeed ? <SessionPerformance performance={performance} /> : "—"}
+                {hasSpeed ? <SessionPerformance native={isNative} performance={performance} /> : "—"}
               </Kpi>
-              <Kpi label={copy("sessions.performance.first_response")} className="border-l border-t" title={copy("sessions.performance.first_response_method")}>
+              <Kpi label={copy("sessions.performance.first_response")} className="border-l border-t" title={copy(isNative ? "sessions.performance.native_first_response_method" : "sessions.performance.first_response_method")}>
                 {hasFirstResponse
                   ? (Number(performance.first_response_sample_count) === 1
                     ? copy("sessions.performance.first_response_value_single", firstResponseParams)
@@ -180,6 +181,12 @@ export function SessionDetailModal({ session, subagents = [], onClose }) {
                   : "—"}
               </Kpi>
             </dl>
+            {isNative ? (
+              <div className="mt-3 space-y-1.5 text-xs leading-5 text-oai-gray-600 dark:text-oai-gray-300">
+                <p>{copy("sessions.performance.native_method")}</p>
+                <p>{copy("sessions.performance.native_first_response_method")}</p>
+              </div>
+            ) : null}
             {hasSubagents ? (
               <dl className="mt-3 space-y-1.5">
                 {ledger.map((row) => (
@@ -230,7 +237,7 @@ export function SessionDetailModal({ session, subagents = [], onClose }) {
                     {model.pricing ? (
                       <details className="group text-xs text-oai-gray-500 dark:text-oai-gray-400">
                         <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 sm:min-h-0 sm:pt-1 [&::-webkit-details-marker]:hidden">
-                          <SessionPerformance performance={model.performance} className="tabular-nums" />
+                          <SessionPerformance native={isNative} performance={model.performance} className="tabular-nums" />
                           <span className="underline decoration-dotted underline-offset-4 group-open:no-underline">{copy("sessions.detail.pricing_details")}</span>
                         </summary>
                         <div className="space-y-1 pt-1.5 leading-5">
@@ -240,7 +247,7 @@ export function SessionDetailModal({ session, subagents = [], onClose }) {
                           {pricingSourceLabel(model.pricing.source) ? <p>{pricingSourceLabel(model.pricing.source)}</p> : null}
                         </div>
                       </details>
-                    ) : <SessionPerformance performance={model.performance} className="block pt-1 text-xs tabular-nums text-oai-gray-500 dark:text-oai-gray-400" />}
+                    ) : <SessionPerformance native={isNative} performance={model.performance} className="block pt-1 text-xs tabular-nums text-oai-gray-500 dark:text-oai-gray-400" />}
                   </li>
                 );
               })}
@@ -268,7 +275,7 @@ export function SessionDetailModal({ session, subagents = [], onClose }) {
           </details>
 
           <div className="mt-2 space-y-1.5 border-t border-oai-gray-200 pt-4 text-xs leading-5 text-oai-gray-500 dark:border-oai-gray-800 dark:text-oai-gray-400">
-            {hasSpeed ? <p>{copy("sessions.performance.method")}</p> : null}
+            {hasSpeed && !isNative ? <p>{copy("sessions.performance.method")}</p> : null}
             {hasReasoning ? <p>{copy("sessions.detail.reasoning_note")}</p> : null}
             <p>{copy("sessions.privacy")}</p>
           </div>

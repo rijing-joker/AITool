@@ -40,6 +40,7 @@ const { USD_TICKS_PER_USD, normalizeGrokUsage } = require("./grok-usage");
 const wsl = require("./wsl-probe");
 const { discoverKimiWireFiles, kimiSessionDependencies, readKimiSessions } = require("./kimi-session");
 const { discoverOmpSessionFiles, ompSessionDependencies, readOmpSessions } = require("./omp-session");
+const agySessions = require("./antigravity-session");
 const {
   appendUniqueDirs,
   dedupeDirsByRealpath,
@@ -95,7 +96,9 @@ const {
 // v32 rebuilds DSH request timing and first-response samples.
 // v33 groups linked Pi subagents and discovers Kimi Desktop Work metadata.
 // v34 requires subagent results before grouping Pi children, preserving forks.
-const SIDECAR_VERSION = 34;
+// v35 registers native AGY sessions and revision-checked step timing. This
+// rebuilds derived sidecars only; the native usage ledger is unchanged.
+const SIDECAR_VERSION = 35;
 const CODEX_USAGE_VERSION = 1;
 const EDIT_TOOLS = new Set([
   "apply_patch",
@@ -1959,6 +1962,14 @@ async function scanKimiSessions(filePaths) {
   }));
 }
 
+async function scanAntigravitySessions(filePaths, options = {}) {
+  const rows = await agySessions.readSessions(Array.isArray(filePaths) ? filePaths : [filePaths], options);
+  return rows.map(({ identity, files, title, ...row }) => finalizeRecord({
+    ...row, title: cleanSessionTitle(title), version: SIDECAR_VERSION, source: "antigravity",
+    session_hash: sessionHash("antigravity", identity), project_key: projectKey(row.project_ref, files[0]), ...sessionStorageUsage(files),
+  }));
+}
+
 async function scanOmpSessions(filePaths, options = {}) {
   // Batch the whole OMP inventory so fork copies that reuse entry ids are
   // counted once across sessions (same contract as the hourly seenIds set).
@@ -2109,7 +2120,9 @@ async function discoverSessionFiles(home, env = process.env, deps = {}) {
   const dshRoots = providerRoots(home, ".dsh", env, deps);
   if (usingMachineHome && env.DSH_HOME) dshRoots[0] = expandHome(env.DSH_HOME, home);
   const dsh = require("./dsh-session").discoverDshSessionFiles(dedupeDirsByRealpath(dshRoots), incomplete);
-  return { dsh, claude, codex: groupCodexFiles([...codex, ...archived]), grok, zcode, opencode, kimi, omp, pi, incomplete };
+  const agy = await require("./antigravity-discovery").discoverTranscripts({ home, env });
+  if (!agy.complete) incomplete.push({ path: "antigravity-discovery", error: "incomplete" });
+  return { antigravity: agy.files, dsh, claude, codex: groupCodexFiles([...codex, ...archived]), grok, zcode, opencode, kimi, omp, pi, incomplete };
 }
 
 // Warn once per unreadable directory per process: the dashboard polls this
@@ -2204,6 +2217,7 @@ function analyticsEntryStatKey(source, filePath) {
   const sessionStats = filePaths.map((value) => sessionFileStatKey(value) || "missing");
   if (sessionStats.every((value) => value === "missing")) return null;
   const sessionStat = sessionStats.join("|");
+  if (source === "antigravity") return agySessions.revision(filePaths);
   if (source === "codex") {
     const titleStats = filePaths.map((value) => (
       sessionFileStatKey(codexTitleIndexPathFor(value)) || "missing"
@@ -2261,13 +2275,15 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
   const retryOmpScan = fs.existsSync(incompleteOmpPath);
   const incompleteCodexPath = `${metaPath}.codex-incomplete`;
   const retryCodexScan = fs.existsSync(incompleteCodexPath);
+  const incompleteAgyPath = `${metaPath}.antigravity-incomplete`;
+  const retryAgyScan = fs.existsSync(incompleteAgyPath);
   let previousMeta = null;
   if (!force) {
     try {
       previousMeta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
       const checkedAt = Date.parse(previousMeta.checked_at || previousMeta.generated_at || "");
       if (
-        !retryZcodeScan && !retryOpencodeScan && !retryKimiScan && !retryOmpScan && !retryCodexScan && previousMeta.version === SIDECAR_VERSION && previousMeta.codex_usage_version === CODEX_USAGE_VERSION &&
+        !retryZcodeScan && !retryOpencodeScan && !retryKimiScan && !retryOmpScan && !retryCodexScan && !retryAgyScan && previousMeta.version === SIDECAR_VERSION && previousMeta.codex_usage_version === CODEX_USAGE_VERSION &&
         Number.isFinite(checkedAt) &&
         Date.now() - checkedAt < Math.max(0, Number(cacheTtlMs) || 0)
       ) {
@@ -2308,8 +2324,8 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
     ...discovered.grok.map(grokSignalsPathFor),
     // db + its WAL sidecars: the trio is one logical file for change detection.
     ...[...(discovered.zcode || []), ...(discovered.opencode || [])].flatMap((dbPath) => [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]),
-  ]);
-  if (!force && !retryZcodeScan && !retryOpencodeScan && !retryKimiScan && !retryOmpScan && !retryCodexScan && previousMeta?.version === SIDECAR_VERSION && previousMeta.codex_usage_version === CODEX_USAGE_VERSION && previousMeta.signature === signature) {
+  ]) + `|antigravity:${agySessions.revision(discovered.antigravity)}`;
+  if (!force && !retryZcodeScan && !retryOpencodeScan && !retryKimiScan && !retryOmpScan && !retryCodexScan && !retryAgyScan && previousMeta?.version === SIDECAR_VERSION && previousMeta.codex_usage_version === CODEX_USAGE_VERSION && previousMeta.signature === signature) {
     await writeAtomic(metaPath, `${JSON.stringify({ ...previousMeta, checked_at: new Date().toISOString() })}\n`);
     return readSidecar(sidecarPath);
   }
@@ -2336,6 +2352,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
     ...(discovered.dsh.length ? [{ source: "dsh", filePath: discovered.dsh, scan: scanDshSessions }] : []),
     ...(discovered.pi.length ? [{ source: "pi", filePath: discovered.pi, scan: files => scanOmpSessions(files, { pi: true }) }] : []),
     ...(discovered.omp.length ? [{ source: "omp", filePath: discovered.omp, scan: scanOmpSessions }] : []),
+    ...(discovered.antigravity.length ? [{ source: "antigravity", filePath: discovered.antigravity, scan: files => scanAntigravitySessions(files, { home }) }] : []),
   ];
   // Files we could not turn into a row (permission denied, half-written line,
   // vanished mid-scan). Swallowing these silently made sessions disappear with
@@ -2346,6 +2363,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
   let incompleteKimiScan = false;
   let incompleteOmpScan = false;
   let incompleteCodexScan = false;
+  let incompleteAgyScan = false;
   for (const entry of entries) {
     const cacheKey = sessionFileCacheKey(entry.source, entry.filePath);
     let statKey = analyticsEntryStatKey(entry.source, entry.filePath);
@@ -2358,12 +2376,13 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
       if (entry.source === "zcode") incompleteZcodeScan = true;
       if (entry.source === "opencode") incompleteOpencodeScan = true;
       if (entry.source === "kimi") incompleteKimiScan = true;
+      if (entry.source === "antigravity") incompleteAgyScan = true;
       if ((entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) incompleteOmpScan = true;
       continue;
     }
     let rows = null;
-    if (!force && !(entry.source === "zcode" && retryZcodeScan) && !(entry.source === "opencode" && retryOpencodeScan) && !(entry.source === "kimi" && retryKimiScan) && !((entry.source === "omp" || entry.source === "dsh" || entry.source === "pi") && retryOmpScan) && !(entry.source === "codex" && retryCodexScan) && !(entry.source === "codex" && previousMeta?.codex_usage_version !== CODEX_USAGE_VERSION) && previousFiles[cacheKey]?.stat_key === statKey) {
-      if (entry.source === "zcode" || entry.source === "opencode" || entry.source === "kimi" || (entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) {
+    if (!force && !(entry.source === "zcode" && retryZcodeScan) && !(entry.source === "opencode" && retryOpencodeScan) && !(entry.source === "kimi" && retryKimiScan) && !(entry.source === "antigravity" && retryAgyScan) && !((entry.source === "omp" || entry.source === "dsh" || entry.source === "pi") && retryOmpScan) && !(entry.source === "codex" && retryCodexScan) && !(entry.source === "codex" && previousMeta?.codex_usage_version !== CODEX_USAGE_VERSION) && previousFiles[cacheKey]?.stat_key === statKey) {
+      if (entry.source === "zcode" || entry.source === "opencode" || entry.source === "kimi" || entry.source === "antigravity" || (entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) {
         // One db scans to many cached rows; recover them all from the previous
         // pass. An empty recovery means the sidecar lost its rows — rescan.
         const cached = previousRows.filter((row) => row?.source === entry.source);
@@ -2388,6 +2407,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
         if (entry.source === "zcode") incompleteZcodeScan = true;
         if (entry.source === "opencode") incompleteOpencodeScan = true;
         if (entry.source === "kimi") incompleteKimiScan = true;
+        if (entry.source === "antigravity") incompleteAgyScan = true;
         if ((entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) incompleteOmpScan = true;
         if (entry.source === "codex" && error.code === "CODEX_FORK_DEFERRED") incompleteCodexScan = true;
         if (!process.env.NODE_TEST_CONTEXT) {
@@ -2396,7 +2416,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
         rows = [];
       }
     }
-    if (rows.length === 0 && !["zcode", "opencode", "kimi", "omp", "dsh", "pi"].includes(entry.source)) {
+    if (rows.length === 0 && !["zcode", "opencode", "kimi", "omp", "dsh", "pi", "antigravity"].includes(entry.source)) {
       const previous = previousRowsByFile.get(cacheKey);
       if (previous) { sessions.push(previous); nextFiles[cacheKey] = previousFiles[cacheKey]; }
       continue;
@@ -2408,8 +2428,8 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
       // so key each by the db path plus its session id; a bare session id as a
       // separate path element would be path.resolve()d against the process cwd
       // and never match across runs.
-      row._cache_key = (entry.source === "zcode" || entry.source === "opencode" || entry.source === "kimi" || (entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) && (row.session_id || row.session_hash)
-        ? `${cacheKey}#${sessionHash(entry.source, row.session_id || row.session_hash)}`
+      row._cache_key = (entry.source === "zcode" || entry.source === "opencode" || entry.source === "kimi" || entry.source === "antigravity" || (entry.source === "omp" || entry.source === "dsh" || entry.source === "pi")) && (row.session_id || row.session_hash)
+        ? `${cacheKey}#${sessionHash(entry.source, entry.source === "antigravity" ? row.session_hash : row.session_id || row.session_hash)}`
         : cacheKey;
       sessions.push(row);
     }
@@ -2449,10 +2469,15 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
     sessions.push(...readSidecar(sidecarPath).filter((row) =>
       row.source === "codex" && row.version === SIDECAR_VERSION && !retained.has(row._cache_key)));
   }
+  if (incompleteAgyScan) {
+    await writeAtomic(incompleteAgyPath, "1\n");
+    const complete = readSidecar(sidecarPath).filter(row => row.source === "antigravity" && row.version === SIDECAR_VERSION);
+    if (complete.length) sessions = [...sessions.filter(row => row.source !== "antigravity"), ...complete];
+  }
   sessions.sort((a, b) => String(b.ended_at || "").localeCompare(String(a.ended_at || "")));
   // A failed database scan is an incomplete inventory. Keep the last complete
   // snapshot and signature so an unchanged database is retried next build.
-  if (incompleteDirs.length === 0 && !incompleteZcodeScan && !incompleteOpencodeScan && !incompleteKimiScan && !incompleteOmpScan && !incompleteCodexScan) {
+  if (incompleteDirs.length === 0 && !incompleteZcodeScan && !incompleteOpencodeScan && !incompleteKimiScan && !incompleteOmpScan && !incompleteCodexScan && !incompleteAgyScan) {
     const content = sessions.map(serializeSessionRecord).join("\n") + (sessions.length ? "\n" : "");
     await writeAtomic(sidecarPath, content);
     const generatedAt = new Date().toISOString();
@@ -2469,6 +2494,7 @@ async function buildSessionAnalyticsInternal({ home = os.homedir(), force = fals
     await fsp.rm(incompleteKimiPath, { force: true });
     await fsp.rm(incompleteOmpPath, { force: true });
     await fsp.rm(incompleteCodexPath, { force: true });
+    await fsp.rm(incompleteAgyPath, { force: true });
   }
   // Non-enumerable so the array still behaves exactly like a plain row list
   // for every existing caller (map/filter/JSON of the rows is unaffected).
@@ -2545,12 +2571,14 @@ function scopeSessionUsage(row, from, to, context) {
     const model = byModel.get(bucket.model) || { model: bucket.model, ...emptyTotals(), usage_events: 0 };
     addTotals(model, bucket);
     mergeUsageMetadata(model, bucket);
+    if (row.performance_source === "antigravity-native") model.performance = mergePerformance(model.performance, bucket.performance);
     if (!bucket.usage_events) model.usage_events += 1;
     byModel.set(bucket.model, model);
   }
   return repriceSessionRecord({ ...row, tokens, total_tokens: tokens.total_tokens,
     model_usage: [...byModel.values()], usage_buckets: buckets, cost_usd: 0,
-    lifetime_total_tokens: row.total_tokens, lifetime_cost_usd: row.cost_usd });
+    lifetime_total_tokens: row.total_tokens, lifetime_cost_usd: row.cost_usd,
+    ...(row.performance_source === "antigravity-native" ? { performance: buckets.reduce((total, bucket) => mergePerformance(total, bucket.performance), normalizePerformance()) } : {}) });
 }
 
 function summarizeSessions(sessions, { from = "", to = "", includeSessions = true, timeZone, offsetMinutes } = {}) {
@@ -2789,6 +2817,7 @@ function toSessionBrowserRow(row) {
     model_usage: modelUsageForAggregation(row),
     ...(Array.isArray(row.usage_buckets) ? { usage_buckets: row.usage_buckets } : {}),
     performance: normalizePerformance(row.performance),
+    ...(row.performance_source === "antigravity-native" ? { performance_source: "antigravity-native" } : {}),
     started_at: row.started_at || null,
     ended_at: row.ended_at || null,
     duration_ms: finite(row.duration_ms),
@@ -3107,6 +3136,7 @@ module.exports = {
   scanZcodeSessions,
   scanOpencodeSessions,
   scanKimiSessions,
+  scanAntigravitySessions,
   scanOmpSessions,
   scanOmpSession,
   buildSessionAnalytics,

@@ -19,7 +19,8 @@
 | T1 | 完成，`d94d8ff` | 共用 native/T3/managed 根、复制去重、旧 cursor、两轮 sync、reader/FTS/status |
 | S1 | 完成，`2eaae74` | 多 forge 来源、不可变 commit、96 项合同回归与 80 张真实 API 界面证据；独立修复评分 ship |
 | K2 | 已完成 | 原生运行选项、草稿/环境保护、官方CLI与真实API界面验收；平台/账号限制见下文 |
-| A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
+| A2 | 已完成 | 原生 timing、AGY scanner/sidecar v35、日期/per-model consumer；实机/平台限制见下文 |
+| U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
@@ -253,3 +254,17 @@ Node 24.22.0 相关后端45项通过；初次全量5,100通过、1项既有Comma
 官方Linux Kimi 2.6.2 release/checksum 已核验，归档 SHA256 `4674a0f54c055336b497bab1502684c718819e7896cb895a2999f5dcc3960387`。隔离HOME中经 AiTool 保存的pool、disabled thinking和reset均被实际CLI成功加载，各只执行一次loopback fixture inference，凭据保留；不包含真实账号/模型调用。复现脚本 `scripts/acceptance/kimi-runtime-options.cjs`。
 
 真实鉴权运行API与production Dashboard取得128张最终截图、56次GET/PUT、0浏览器错误（`scripts/acceptance/kimi-options-ui.mjs`）：简/繁、明/暗、1440/390覆盖loading/pool/disabled/invalid-pool/empty-purpose/unsaved/saving/saved/conflict/focused-conflict/reload/inheritance/actions/keyboard/off-unavailable/empty-pool。focused captures展示滚动区下部恢复和操作；普通手机顶部截图不声称展示所有footer。独立完整复核提出可见用途label与GET误报saving，两项已修复并评分resolved/ship，该verdict仅覆盖修复清单。detector一次无发现未重跑；fresh documenter核对全部128文件及代表渲染，无新增系统冲突，既有radius/neutral/Card文档漂移仅报告。证据保留本地 `.impeccable/review/20261118/kimi-options/`，PRODUCT/DESIGN/sidecar保持原样。Windows/macOS原生CLI、真实账号、物理手机、屏幕阅读器待验证。
+
+## A2：Antigravity 原生会话性能
+
+`antigravity-session.js` 注册 AGY scanner，sidecar v35 重建派生 metrics，不改原贡献账本/队列。T1 的 native/T3/managed 发现、物理与逻辑身份继续共用；原生 UUID 的 CLI/T3 副本选一次，Insiders 独立。A1 generation/model/usage decoder 保持 field-21 优先、角色别名和独立 text/reasoning token 列；正文 output 中 reasoning 的 informational subset 不再加一次。重复 step 快照共用 latestSteps，速度按原生 response ID + step 顺序合并，usage 保留已完成 step 的原合同。
+
+固定 timing 来源 Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` / `1549ccf7436f`：CortexStepMetadata 1/6/7 为开始/首内容/完成，9.11 为 response 身份。只把 revision 一致的最新 DONE transcript 视为完成凭据；失败/取消/未完成、缺失或倒序时间及模型冲突不生成速度。速度仍用会话既有 200 输出 tokens / 1 秒门槛，TTFT 样本独立。显式零等待保留为零，缺失/非数值/负值不制造零。原生性能和完成 step 的 usage 一起按日期裁剪、per-model 汇总；active_ms 单独按事件时间计算。不证明账号/供应商身份，不加入 Proxy 供应商排行；编辑/重试指标明确尚未提取。
+
+读取逐路径重验 root、transcript、DB/WAL/SHM/journal 与 summary。私有临时数据库视图保持原生目录零 query-side WAL/SHM 写入，0700/0600 并在失败时清理；复制总量 512 MiB/会话、transcript 128 MiB / 200,000物理记录 / 100,000step。SQL materialization 前检查 100,000行 / 24 MiB metadata，输出上限64 MiB、传递15秒查询预算；共用 Node fallback 的超时中断未单独验证。SHM read marks 只取身份/大小，实际内容由 DB/WAL 纳秒 revision 判断。未完成 JSON、外部改写及读取失败保留最近完整 sidecar 并设置持久重试 marker。正文和工具参数随物理行解码即丢弃；response ID 不写 sidecar。详见 [来源、样本与缓存](antigravity-session-performance.md)。
+
+A2 初始稳定快照 Node24.22.0 全量5,116通过、12条件跳过、0失败（`/tmp/aitool-resume-a2-full-node.log`），前端全量1,297通过/172文件（`/tmp/aitool-resume-a2-full-ui.log`）。之后 native preflight 内存预算 guard 的最终63项相关后端通过，包含实际SQLite/WAL、三消费者用量一致、两轮sync队列字节不变、T3/Insiders、summary变更、路径冲突、私有副本清理与范围。最终汇总说明及零值边界修正后33项相关前端通过；类型、copy/locale/UI-hardcode/guardrails与production build通过。全量结果不冒充最后小修后的重跑。相关日志 `/tmp/aitool-resume-a2-{contracts-final,review-fix-checks,final-ui-contracts,final-copy-build,final-build}.log`。
+
+真实 local analytics API + production Dashboard 与隔离原生SQLite/transcript/Claude metadata fixtures 完成88张最终截图、48次API调用、0浏览器错误，原72文件同路径覆盖并加入summary-help/mixed-summary。覆盖简/繁、明/暗、1440/390 × loading/ready/summary-help/detail/keyboard/mixed-summary/unknown-timing/first-only/refresh-error/retry-success/filtered-empty；每个PNG解码/尺寸及contact sheets已验证。混合样例原生250tok/s + 估算100tok/s 的加权汇总为142.9tok/s。初次runner误把缺失Vercel脚本返回HTML、对带旧数据的refresh错误等待初次加载标题，均修正fixture后再验收；不把失败runner记作产品验收通过。复现 `node scripts/acceptance/antigravity-performance-ui.mjs`。
+
+独立完整复核指出汇总的旧估算title/ARIA与全会话scope说明不适用原生日期样本，两项已修正并评分resolved/ship；此verdict只覆盖两项修复及直接回归。方法按有效贡献样本识别native/estimated/mixed，范围帮助区分原生所选日期与其他工具的完整会话。detector一次无发现未重跑；独立文档比对保留PRODUCT/DESIGN/sidecar及既有漂移。最后数字边界补充后，同一88路径重新构建/拍摄，reviewer复验两项仍resolved/ship，documenter核对零值、全部88文件和最新source/build hashes，无新增系统矛盾。证据仅在本地 `.impeccable/review/20261118/antigravity-performance/`。本次没有官方AGY真实推理、账号/额度查询、macOS/Windows客户端、物理手机或屏幕阅读器验收；native-format fixtures不冒充这些实机证据。

@@ -83,7 +83,7 @@ test("Pi native forks retain their identity, project and user turns after a v33 
   // machine's Pi/OMP installation signals and environment overrides.
   t.mock.method(rollout, "resolvePiSessionFiles", () => [lead, fork]);
   check(await analytics.buildSessionAnalytics({ home, cacheTtlMs: 60 * 60_000 }));
-  assert.equal(JSON.parse(await fs.readFile(`${sidecar}.meta.json`, "utf8")).version, 34);
+  assert.equal(JSON.parse(await fs.readFile(`${sidecar}.meta.json`, "utf8")).version, 35);
 });
 
 test("Pi groups confirmed child chains but ignores unrelated tools and conflicting parent headers", async t => {

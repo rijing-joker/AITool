@@ -712,6 +712,52 @@ describe("SessionsPage", () => {
     expect(screen.getByRole("heading", { name: "lumaradio" })).toBeInTheDocument();
   });
 
+  it("uses contributing native/mixed methods in summary disclosures and explains dated native performance", async () => {
+    const performance = { estimated_output_tokens: 500, estimated_duration_ms: 2000, estimated_request_count: 1,
+      estimated_tokens_per_second: 250, first_response_total_ms: 100, first_response_sample_count: 1, first_response_ms: 100 };
+    const native = { ...zcodeRow, source: "antigravity", session_hash: "native-summary", title: "Native summary", performance_source: "antigravity-native", performance };
+    const legacy = { ...response.sessions[0], performance };
+    getSessions.mockResolvedValue({ ...response, sessions: [native, legacy] });
+    render(<SessionsPage />);
+    await screen.findByText("Native summary");
+    const help = screen.getByRole("button", { name: copy("sessions.summary.scope_help") });
+    const summary = help.closest("section");
+    expect(within(summary).getByText(/tok\/s/)).toHaveAttribute("title", expect.stringContaining(copy("sessions.performance.mixed_method")));
+    await chooseSelect("Filter by session source", "Antigravity");
+    expect(within(summary).getByText(/tok\/s/)).toHaveAttribute("title", expect.stringContaining(copy("sessions.performance.native_method")));
+    fireEvent.click(help);
+    expect(await screen.findByText(copy("sessions.summary.native_scope"))).toBeInTheDocument();
+    expect(screen.getByText(copy("sessions.performance.native_method"))).toBeInTheDocument();
+    expect(screen.queryByText(copy("sessions.summary.scope"))).not.toBeInTheDocument();
+  });
+
+  it("filters native Antigravity sessions and explains first-only samples without estimated speed or provider attribution", async () => {
+    const session = {
+      ...zcodeRow, source: "antigravity", title: "Native AGY call", session_hash: "native-agy",
+      resume_command: null, performance_source: "antigravity-native",
+      performance: { estimated_output_tokens: 0, estimated_duration_ms: 0, estimated_request_count: 0,
+        estimated_tokens_per_second: null, first_response_total_ms: 300, first_response_sample_count: 1, first_response_ms: 300 },
+    };
+    getSessions.mockResolvedValue({ ...response, sessions: [session, ...response.sessions] });
+    window.history.replaceState(null, "", "/sessions?source=antigravity");
+    render(<SessionsPage />);
+    const opener = await screen.findByRole("button", { name: "View statistics for Native AGY call" });
+    expect(screen.queryByText("Review release")).not.toBeInTheDocument();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "Session statistics" });
+    expect(within(dialog).getByText("0.30s · 1 sample")).toBeInTheDocument();
+    expect(within(dialog).getByText(copy("sessions.performance.native_method"))).toBeInTheDocument();
+    expect(within(dialog).getByText(copy("sessions.performance.native_first_response_method"))).toBeInTheDocument();
+    expect(within(dialog).queryByText(copy("sessions.performance.method"))).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/≈.*tok\/s/)).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close session statistics" }));
+    await chooseSelect("Filter by session source", "All tools");
+    expect(screen.getByText("Review release")).toBeInTheDocument();
+    await chooseSelect("Filter by session source", "Antigravity");
+    expect(screen.getByText("Native AGY call")).toBeInTheDocument();
+    expect(screen.queryByText("Review release")).not.toBeInTheDocument();
+  });
+
   it("opens metadata details with weighted timing, model pricing, keyboard focus, and no message bodies", async () => {
     const performance = {
       estimated_output_tokens: 300,

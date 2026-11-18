@@ -16,7 +16,7 @@ import { useCurrency } from "../hooks/useCurrency";
 import { useLocale } from "../hooks/useLocale";
 import { isLocalDashboardHost } from "../lib/host-mode";
 import { isMockEnabled } from "../lib/mock-data";
-import { groupSessions, overlapsSessionDates, parseSessionFilters, scopeSessionsToRange, sessionDayKey, sessionModels, sortSessions, summarizeSessions } from "../lib/sessions-insights";
+import { groupSessions, overlapsSessionDates, parseSessionFilters, scopeSessionsToRange, sessionDayKey, sessionModels, sessionPerformanceMethod, sortSessions, summarizeSessions } from "../lib/sessions-insights";
 import { SessionDetailModal } from "../ui/dashboard/components/SessionDetailModal.jsx";
 import { SessionPerformance } from "../ui/dashboard/components/SessionPerformance.jsx";
 import "./sessions-layout.css";
@@ -41,6 +41,7 @@ const SOURCE_FILTERS = [
   { id: "opencode", label: () => copy("leaderboard.column.opencode") },
   { id: "kimi", label: () => copy("leaderboard.column.kimi") },
   { id: "dsh", label: () => copy("provider.display.deepseek_harness") },
+  { id: "antigravity", label: () => copy("limits.provider.antigravity") },
   { id: "omp", label: () => "oh-my-pi" },
 ];
 
@@ -252,7 +253,7 @@ const SessionRow = React.memo(function SessionRow({
         </div>
         <div className="sessions-row-value">
           <dt className="text-xs text-oai-gray-600 dark:text-oai-gray-300 md:sr-only">{copy("sessions.col.speed")}</dt>
-          <dd className="mt-1 min-h-5 text-sm tabular-nums text-oai-gray-600 dark:text-oai-gray-300 md:mt-0"><SessionPerformance focusable performance={session.performance} /></dd>
+          <dd className="mt-1 min-h-5 text-sm tabular-nums text-oai-gray-600 dark:text-oai-gray-300 md:mt-0"><SessionPerformance focusable native={session.performance_source === "antigravity-native"} performance={session.performance} /></dd>
         </div>
       </dl>
       <button
@@ -447,6 +448,8 @@ export function SessionsPage() {
   }, [scopedSessions, sourceFilter, projectFilter, modelFilter, rangeFilter, customFrom, customTo, deferredQuery]);
 
   const summary = useMemo(() => summarizeSessions(filtered), [filtered]);
+  const summaryMethod = useMemo(() => sessionPerformanceMethod(filtered), [filtered]);
+  const hasNativeInScope = useMemo(() => filtered.some(row => row.performance_source === "antigravity-native"), [filtered]);
 
   const grouped = useMemo(() => {
     const visibleHashes = new Set(filtered.map((row) => row.session_hash));
@@ -654,13 +657,16 @@ export function SessionsPage() {
                 <div><dt className="text-xs text-oai-gray-500 dark:text-oai-gray-400">{copy("sessions.summary.count")}</dt><dd className="mt-1 text-lg font-medium tabular-nums">{formatCompactNumber(summary.count)}</dd></div>
                 <div><dt className="text-xs text-oai-gray-500 dark:text-oai-gray-400">{copy("sessions.col.tokens")}</dt><dd className="mt-1 text-lg font-medium tabular-nums">{formatCompactNumber(summary.tokens)}</dd></div>
                 <div><dt className="text-xs text-oai-gray-500 dark:text-oai-gray-400">{copy("sessions.col.cost")}</dt><dd className="mt-1 text-lg font-medium tabular-nums">{summary.costIsPartial ? "≥" : ""}{formatUsdCurrency(summary.cost, { currency, rate })}</dd></div>
-                <div><dt className="text-xs text-oai-gray-500 dark:text-oai-gray-400">{copy("sessions.summary.speed")}</dt><dd className="mt-1 text-lg font-medium tabular-nums"><SessionPerformance performance={summary.performance} />{summary.performance.estimated_tokens_per_second == null ? "—" : null}</dd></div>
+                <div><dt className="text-xs text-oai-gray-500 dark:text-oai-gray-400">{copy("sessions.summary.speed")}</dt><dd className="mt-1 text-lg font-medium tabular-nums"><SessionPerformance native={summaryMethod === "native"} mixed={summaryMethod === "mixed"} performance={summary.performance} />{summary.performance.estimated_tokens_per_second == null ? "—" : null}</dd></div>
               </dl>
               <Popover.Root>
                 <Popover.Trigger aria-label={copy("sessions.summary.scope_help")} className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-oai-gray-500 hover:bg-oai-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 dark:text-oai-gray-400 dark:hover:bg-oai-gray-800 sm:h-8 sm:w-8"><Info className="h-4 w-4" aria-hidden /></Popover.Trigger>
                 <Popover.Portal>
                   <Popover.Positioner side="bottom" align="end" sideOffset={8} className="z-[60]">
-                    <Popover.Popup className="max-w-xs rounded-lg border border-oai-gray-200 bg-white p-4 text-sm leading-6 text-oai-gray-700 outline-none dark:border-oai-gray-700 dark:bg-oai-gray-900 dark:text-oai-gray-200">{copy("sessions.summary.scope")}</Popover.Popup>
+                    <Popover.Popup className="max-w-xs rounded-lg border border-oai-gray-200 bg-white p-4 text-sm leading-6 text-oai-gray-700 outline-none dark:border-oai-gray-700 dark:bg-oai-gray-900 dark:text-oai-gray-200">
+                      <p>{copy(hasNativeInScope ? "sessions.summary.native_scope" : "sessions.summary.scope")}</p>
+                      {summaryMethod !== "estimated" ? <p className="mt-2">{copy(summaryMethod === "mixed" ? "sessions.performance.mixed_method" : "sessions.performance.native_method")}</p> : null}
+                    </Popover.Popup>
                   </Popover.Positioner>
                 </Popover.Portal>
               </Popover.Root>

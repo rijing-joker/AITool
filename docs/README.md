@@ -27,6 +27,7 @@
 | [devin-limits.md](devin-limits.md) / [devin-usage.md](devin-usage.md) | Devin 配额读取和用量解析 |
 | [qoder-cn-limits.md](qoder-cn-limits.md) | Qoder CN CLI 订阅、额度与 add-on credits |
 | [antigravity-limits.md](antigravity-limits.md) | Antigravity 限额来源与保守处理 |
+| [antigravity-session-performance.md](antigravity-session-performance.md) | 原生会话 timing、样本门槛、日期范围、私有 SQLite 读取与缓存 |
 | [trae.md](trae.md) | TRAE 本地数据库、授权读取与路径覆盖 |
 | [zcode-history-correction.md](zcode-history-correction.md) | ZCode 保守历史修复与队列连续性 |
 | [quality-per-dollar.md](quality-per-dollar.md) | 会话效率/价格指标的定义与限制 |

@@ -1,5 +1,6 @@
 import { RequestUsageDetails } from "./request-usage-details";
 import { ManualBalancesPanel } from "./manual-balances-panel";
+import { ProviderPerformancePanel } from "./provider-performance-panel";
 import { getSpeedMode, setSpeedMode, formatGenerationSpeed } from "../lib/request-speed";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Brain, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Database, Download, ListFilter, RefreshCw, RotateCcw, Search, Settings2, TriangleAlert, X, Zap } from "lucide-react";
@@ -959,6 +960,7 @@ export function RequestsTab() {
   }, [model, provider, query]);
   const searchPending = model.trim() !== query.model || provider.trim() !== query.provider;
   const invalidRange = range === "custom" && (!customStart || !customEnd || !Number.isFinite(Date.parse(customStart)) || !Number.isFinite(Date.parse(customEnd)) || Date.parse(customStart) >= Date.parse(customEnd));
+  const performanceRange = useCallback(() => rangeParams(range, customStart, customEnd), [range, customStart, customEnd]);
   const filtered = !!keyHash || !!upstream || !!model || !!provider || result !== "all" || range !== "24h";
   const missingKey = keyHash && !(filterOptions?.keys || []).some(option => option.key === keyHash);
   const missingUpstream = upstream && !(filterOptions?.upstreams || []).some(option => option.key === upstream);
@@ -1293,6 +1295,8 @@ export function RequestsTab() {
         {stats?.unpriced_cost_count ? <p role="status" className="border-t border-oai-gray-200 px-4 py-2.5 text-xs text-amber-800 dark:border-oai-gray-800 dark:text-amber-300 sm:px-5">{copy("proxy.requests.cost_incomplete", { count: stats.unpriced_cost_count })}</p> : null}
         {stats?.models?.[0] ? <p className="border-t border-oai-gray-200 px-4 py-2.5 text-xs text-oai-gray-600 dark:border-oai-gray-800 dark:text-oai-gray-400 sm:px-5">{copy("proxy.metric.top_model")}<span className="ml-2 font-mono text-oai-gray-800 dark:text-oai-gray-200">{stats.models[0].model}</span></p> : null}
       </div>
+
+      <ProviderPerformancePanel filters={{ result, ...(query.model ? { model: query.model } : {}), ...(query.provider ? { provider: query.provider } : {}), ...(keyHash ? { api_key_hash: keyHash } : {}), ...(upstream ? { upstream } : {}) }} rangeKey={JSON.stringify([range, customStart, customEnd])} getRangeParams={performanceRange} blocked={invalidRange || searchPending} />
 
       <Card className="usage-log overflow-hidden" bodyClassName="!p-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-oai-gray-200 px-4 py-3 dark:border-oai-gray-800 sm:px-5">

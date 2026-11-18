@@ -8,6 +8,9 @@ const manager = require("./manager");
 const bridge = require("./usage-bridge");
 const management = require("./management");
 const recordStore = require("./usage-records").createUsageRecordStore();
+const providerPerformance = require("./provider-performance");
+const performanceReader = providerPerformance.createSnapshotReader();
+const usageFilters = require("./usage-filters");
 const pricing = require("./pricing");
 const { estimateRecordCost } = require("./request-cost");
 const estimateFor = (snapshot, row) => estimateRecordCost(snapshot.models, row, { revision: snapshot.revision ?? snapshot.fetchedAt, fetchedAt: snapshot.fetchedAt });
@@ -326,6 +329,19 @@ function readRemarksStore() {
     if (parsed && Array.isArray(parsed.entries)) return parsed;
   } catch {}
   return { entries: [] };
+}
+
+async function usageLabeler(rows) {
+  let credentials = [];
+  if (rows.some(row => row.auth_index)) {
+    try {
+      const result = await management.request("GET", "/v8/management/credentials", { timeoutMs: 3000 });
+      if (result.ok && Array.isArray(result.data?.files)) credentials = result.data.files;
+    } catch {}
+  }
+  let remarks = {};
+  try { remarks = JSON.parse(fs.readFileSync(paths.apiKeyRemarksPath, "utf8")) || {}; } catch {}
+  return createUsageLabeler({ keys: clientAccessKeys(config.readConfig()), remarks, providerRemarks: readRemarksStore().entries, credentials });
 }
 
 function writeRemarksStore(store) {
@@ -880,40 +896,58 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       json(res, payload);
       return true;
     }
+    if (p === "/api/proxy/usage/provider-performance") {
+      if (method !== "GET") { res.setHeader?.("Allow", "GET"); json(res, { ok: false, error: "Method not allowed" }, 405); return true; }
+      let filters;
+      const groupId = url.searchParams.get("group_id") || "";
+      const selectedGroupId = url.searchParams.get("selected_group") || "";
+      try {
+        filters = usageFilters.parseFilters(url, { strict: true });
+        if (filters.model.length > 4096 || filters.provider.length > 512 || !["all", "success", "failed", "canceled"].includes(filters.result)
+          || [groupId, selectedGroupId].some(id => id && !/^[a-f0-9]{64}$/.test(id))) throw new Error("Invalid filters");
+      } catch { json(res, { ok: false, error: "invalid-performance-filters" }, 400); return true; }
+      try {
+        const snapshot = await performanceReader.read(paths.usageDir);
+        const rows = snapshot.rows.filter(row => usageFilters.matches(row, filters));
+        const label = await usageLabeler(rows);
+        const labeled = rows.map(label), aggregate = providerPerformance.aggregate(labeled);
+        const outsideRetention = Number.isFinite(filters.since) && snapshot.covered_since !== null && filters.since < Date.parse(snapshot.covered_since);
+        const scope = { retained_only: true, limited: snapshot.limited || aggregate.limited || outsideRetention,
+          reasons: [...snapshot.reasons, ...(outsideRetention ? ["range-outside-retention"] : [])], scanned_files: snapshot.scanned_files, scanned_rows: snapshot.rows.length,
+          covered_since: snapshot.covered_since, observed_from: aggregate.observed_from, observed_until: aggregate.observed_until };
+        const detail = id => {
+          const group = aggregate.groups.find(group => group.id === id);
+          if (!group) return null;
+          const selected = labeled.filter(row => providerPerformance.groupIdentity(row) === id);
+          const offset = Math.max(0, Math.min(Math.max(0, Math.floor((selected.length - 1) / 20) * 20), Math.floor(Number(url.searchParams.get("offset")) || 0)));
+          return { group, total: selected.length, offset, samples: selected.slice(offset, offset + 20).map(row => ({
+            id: row.id, request_id: row.request_id, execution_id: row.execution_id, timestamp: row.timestamp,
+            requested_model: row.model || null, response_model: row.response_model || null, output_tokens: row.tokens.outputTokens,
+            ttft_ms: providerPerformance.samples(row).first, latency_ms: row.latencyMs > 0 ? row.latencyMs : null,
+            decode_tps: providerPerformance.samples(row).speed, result: row.canceled ? "canceled" : row.failed ? "failed" : "success", failure_status: row.failure_status,
+          })) };
+        };
+        if (groupId) {
+          const selected = detail(groupId);
+          if (!selected) { json(res, { ok: false, error: "performance-group-not-found" }, 404); return true; }
+          json(res, { ok: true, ...selected, scope });
+        } else {
+          const pageSize = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get("page_size")) || 20)));
+          const page = Math.min(Math.max(0, Math.ceil(aggregate.groups.length / pageSize) - 1), Math.max(0, Math.floor(Number(url.searchParams.get("page")) || 0)));
+          json(res, { ok: true, groups: aggregate.groups.slice(page * pageSize, (page + 1) * pageSize), total_groups: aggregate.groups.length, attempts: aggregate.attempts, page, page_size: pageSize, scope,
+            ...(selectedGroupId ? { detail: detail(selectedGroupId) } : {}) });
+        }
+      } catch (error) {
+        console.warn("[provider-performance] read failed:", String(error?.code || "read-failed").slice(0, 64));
+        json(res, { ok: false, error: "performance-read-failed" }, 503);
+      }
+      return true;
+    }
     if (p === "/api/proxy/usage/records") {
       const rows = await recordStore.readRecords(paths.usageDir);
-      const model = (url.searchParams.get("model") || "").trim().toLowerCase();
-      const provider = (url.searchParams.get("provider") || "").trim().toLowerCase();
-      const failed = url.searchParams.get("failed");
-      const result = url.searchParams.get("result") || "all";
-      const since = Date.parse(url.searchParams.get("since") || "");
-      const until = Date.parse(url.searchParams.get("until") || "");
-      const keyHash = url.searchParams.get("api_key_hash") || "";
-      const upstream = url.searchParams.get("upstream") || "";
-      const inRange = (row) => {
-        const ts = recordTimestamp(row);
-        return !(Number.isFinite(since) && (!Number.isFinite(ts) || ts < since))
-          && !(Number.isFinite(until) && (!Number.isFinite(ts) || ts > until));
-      };
-      const rangeRows = rows.filter(inRange);
-      const filtered = rangeRows.filter((row) => {
-        if (keyHash && row.api_key_hash !== keyHash) return false;
-        if (upstream && upstreamIdentity(row) !== upstream) return false;
-        if (model && !String(row.response_model || row.model || "").toLowerCase().includes(model)) return false;
-        if (provider && !String(row.provider || "").toLowerCase().includes(provider)) return false;
-        if (failed === "true" && !row.failed) return false;
-        if (failed === "false" && row.failed) return false;
-        // Disjoint result buckets matching the stats aggregation below:
-        // success excludes canceled, canceled ⊆ failed∪canceled is never
-        // double-counted as failed.
-        if (result === "success" && (row.failed || row.canceled)) return false;
-        if (result === "failed" && (!row.failed || row.canceled)) return false;
-        if (result === "canceled" && !row.canceled) return false;
-        const ts = recordTimestamp(row);
-        if (Number.isFinite(since) && (!Number.isFinite(ts) || ts < since)) return false;
-        if (Number.isFinite(until) && (!Number.isFinite(ts) || ts > until)) return false;
-        return true;
-      });
+      const filters = usageFilters.parseFilters(url);
+      const rangeRows = rows.filter(row => usageFilters.inRange(row, filters, recordTimestamp(row)));
+      const filtered = rangeRows.filter(row => usageFilters.matches(row, filters, recordTimestamp(row)));
       const statsOnly = Boolean(url.searchParams.get("stats"));
       let stats;
       if (statsOnly || url.searchParams.get("includeStats") === "1") {
@@ -994,16 +1028,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       }
       // Refresh optional labels with every records request, including manual
       // refresh. Core outages never prevent reading the local history.
-      let credentials = [];
-      if (rangeRows.some((row) => row.auth_index)) {
-        try {
-          const result = await management.request("GET", "/v8/management/credentials", { timeoutMs: 3000 });
-          if (result.ok && Array.isArray(result.data?.files)) credentials = result.data.files;
-        } catch {}
-      }
-      let remarks = {};
-      try { remarks = JSON.parse(fs.readFileSync(paths.apiKeyRemarksPath, "utf8")) || {}; } catch {}
-      const label = createUsageLabeler({ keys: clientAccessKeys(config.readConfig()), remarks, providerRemarks: readRemarksStore().entries, credentials });
+      const label = await usageLabeler(rangeRows);
       const filterOptions = usageFilterOptions(rangeRows.map(label));
       const pageSize = Math.min(Math.max(Number(url.searchParams.get("pageSize")) || 50, 1), 500);
       const page = Math.max(Number(url.searchParams.get("page")) || 0, 0);

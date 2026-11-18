@@ -7,6 +7,7 @@ import { setProxyPrivacy } from "../lib/proxy-privacy";
 import { showToast } from "../ui/components/Toast";
 import { managementApi, providerGroupsApi } from "../lib/easy-providers";
 vi.mock("../lib/copy", () => ({ copy: (key) => key }));
+vi.mock("../hooks/useLocale", () => ({ useLocale: () => ({ resolvedLocale: "en" }) }));
 vi.mock("../ui/components/Toast", () => ({ showToast: vi.fn() }));
 const response = { ok: true, total: 1, records: [{ id: "fixture", timestamp: "2026-10-02T00:00:00Z", model: "fixture-model", tokens: { totalTokens: 123 } }], stats: { total_requests: 1, success_count: 1, failure_count: 0, canceled_count: 0, total_tokens: 123, models: [], providers: [{ provider: "fixture-provider", requests: 1, total_tokens: 123, failures: 0 }] } };
 beforeEach(() => {

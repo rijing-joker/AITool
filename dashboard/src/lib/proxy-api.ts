@@ -131,6 +131,68 @@ export interface ProxyUsageOverview {
   timeline: Array<{ hour_start: string; requests: number; failures: number; total_tokens: number }>;
 }
 
+export interface ProviderPerformanceGroup {
+  id: string;
+  source_id: string;
+  attribution: "source-hash" | "hash-only" | "runtime-index" | "unknown";
+  source_label: string;
+  provider: string;
+  model: string;
+  attempts: number;
+  successes: number;
+  failures: number;
+  canceled: number;
+  response_model_differences: number;
+  ttft_samples: number;
+  speed_samples: number;
+  median_ttft_ms: number | null;
+  median_decode_tps: number | null;
+  rank: number | null;
+}
+export interface ProviderPerformanceScope {
+  retained_only: true;
+  limited: boolean;
+  reasons: string[];
+  scanned_files: number;
+  scanned_rows: number;
+  covered_since: string | null;
+  observed_from: string | null;
+  observed_until: string | null;
+}
+export interface ProviderPerformanceSample {
+  id: string;
+  request_id: string;
+  execution_id: string;
+  timestamp: string;
+  requested_model: string | null;
+  response_model: string | null;
+  output_tokens: number;
+  ttft_ms: number | null;
+  latency_ms: number | null;
+  decode_tps: number | null;
+  result: "success" | "failed" | "canceled";
+  failure_status: number;
+}
+export interface ProviderPerformanceDetail {
+  group: ProviderPerformanceGroup;
+  total: number;
+  offset: number;
+  samples: ProviderPerformanceSample[];
+}
+export interface ProviderPerformanceResponse {
+  ok: true;
+  groups: ProviderPerformanceGroup[];
+  total_groups: number;
+  attempts: number;
+  page: number;
+  page_size: number;
+  scope: ProviderPerformanceScope;
+  detail?: ProviderPerformanceDetail | null;
+}
+export const providerPerformanceApi = {
+  get: (params: Record<string, string>, signal?: AbortSignal) => get<ProviderPerformanceResponse>(`/api/proxy/usage/provider-performance?${new URLSearchParams(params)}`, signal),
+};
+
 export interface ProxyUsageDetails {
   cache?: Record<string, number | string | Record<string, number>>;
   tools?: Record<string, number>;

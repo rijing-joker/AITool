@@ -18,9 +18,11 @@
 | R1 | 完成，`4bbd086` | 新安装 pin/插件 SDK 8.0.76，隔离四协议/WS/owner/插件重载与阶段全量 |
 | T1 | 完成，`d94d8ff` | 共用 native/T3/managed 根、复制去重、旧 cursor、两轮 sync、reader/FTS/status |
 | S1 | 完成，`2eaae74` | 多 forge 来源、不可变 commit、96 项合同回归与 80 张真实 API 界面证据；独立修复评分 ship |
-| K2 | 已完成 | 原生运行选项、草稿/环境保护、官方CLI与真实API界面验收；平台/账号限制见下文 |
-| A2 | 已完成 | 原生 timing、AGY scanner/sidecar v35、日期/per-model consumer；实机/平台限制见下文 |
-| U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
+| K2 | 完成，`1b5f0e7` | 原生运行选项、草稿/环境保护、官方CLI与真实API界面验收；平台/账号限制见下文 |
+| A2 | 完成，`41cc9c0` | 原生 timing、AGY scanner/sidecar v35、日期/per-model consumer；实机/平台限制见下文 |
+| U1 | 完成 | 原生来源/旧记录分组、同快照详情、112 张实际 API 界面证据；来源修复评分 resolved/ship，文档比对完成 |
+| U2 | 后端实施中 | 固定任务协议、独立核心/私有后台任务、真实 8.0.76 选路/工具/计量合同；API 接线与 UI 待完成 |
+| L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
@@ -268,3 +270,17 @@ A2 初始稳定快照 Node24.22.0 全量5,116通过、12条件跳过、0失败�
 真实 local analytics API + production Dashboard 与隔离原生SQLite/transcript/Claude metadata fixtures 完成88张最终截图、48次API调用、0浏览器错误，原72文件同路径覆盖并加入summary-help/mixed-summary。覆盖简/繁、明/暗、1440/390 × loading/ready/summary-help/detail/keyboard/mixed-summary/unknown-timing/first-only/refresh-error/retry-success/filtered-empty；每个PNG解码/尺寸及contact sheets已验证。混合样例原生250tok/s + 估算100tok/s 的加权汇总为142.9tok/s。初次runner误把缺失Vercel脚本返回HTML、对带旧数据的refresh错误等待初次加载标题，均修正fixture后再验收；不把失败runner记作产品验收通过。复现 `node scripts/acceptance/antigravity-performance-ui.mjs`。
 
 独立完整复核指出汇总的旧估算title/ARIA与全会话scope说明不适用原生日期样本，两项已修正并评分resolved/ship；此verdict只覆盖两项修复及直接回归。方法按有效贡献样本识别native/estimated/mixed，范围帮助区分原生所选日期与其他工具的完整会话。detector一次无发现未重跑；独立文档比对保留PRODUCT/DESIGN/sidecar及既有漂移。最后数字边界补充后，同一88路径重新构建/拍摄，reviewer复验两项仍resolved/ship，documenter核对零值、全部88文件和最新source/build hashes，无新增系统矛盾。证据仅在本地 `.impeccable/review/20261118/antigravity-performance/`。本次没有官方AGY真实推理、账号/额度查询、macOS/Windows客户端、物理手机或屏幕阅读器验收；native-format fixtures不冒充这些实机证据。
+
+## U1：同模型原生供应商性能
+
+Proxy → 请求汇总和日志之间增加默认折叠的性能比较。展开后沿用既有日期/返回模型/provider/客户端密钥/上游/结果筛选，读取本地 metadata；不启动模型、登录或供应商额度请求。每个来源显示中位 TTFT、逐请求解码 TPS 中位数、有效样本和尝试数，以及互斥的失败/取消数、请求/返回模型差异。速度至少需要 100 个安全整数输出 tokens 和实际正解码时长；没有另加 100ms 门槛。短输出可保留 TTFT，缺失/倒序/失败/取消计时不制造速度。
+
+最终来源 ID 将 provider、source hash 和 native auth_index 一起做不透明摘要。同一密钥用于不同原生地址/代理时，两个来源、备注和中位数保持独立。只有 hash 的旧记录单独显示指标但不参与供应商排名；只有 index/未知来源/未知模型同样不排名。已证明来源先于未排名观测排列，避免旧记录的高速度成为视觉上的最快供应商。列表和选中详情来自同一次读取快照；每页 20 组及 20 条样本，详情不含正文、原始密钥或完整 native index。筛选改变隐藏旧范围；同范围刷新失败保留结果并提供重试，隐私模式遮罩可见身份。说明见 [provider-performance.md](provider-performance.md)。
+
+reader 最多扫描 4,096 个目录项、最近 14 个日文件、64 MiB 原始数据、100,000 条保留观测及每条 256 KiB；读取最新尾部，缓存只保留过滤/备注/计时白名单。inode/纳秒签名校验外部变更；即使 JSON 可解析，未换行的物理记录仍待提交，不缓存竞态/待完成尾部。范围越过保留历史、达到上限、坏记录或部分读取时显式说明覆盖限制；空样本不证明供应商不可用。
+
+U1 初始稳定快照全量后端 5,130 通过、12 跳过，前端 1,305 通过/173 文件；其后单次样本 TTFT 标签及源分组修复后的工作目录全量后端 5,143 通过、12 跳过、0 失败，日志 `/tmp/aitool-resume-u1-review-full-node.log`。这个工作目录数量包含 12 项正在开发、尚未提交的 U2 后端合同测试，不表示 U2 已完成。最终相关前端 47 项通过，包含 hash-only 旧记录可见且不排名的回归；类型、copy/locale/UI-hardcode/guardrails、production build 通过，日志 `/tmp/aitool-resume-u1-review-{final-ui,types,copy,locale,hardcode,guardrails,final-build}.log`。独立修复复核另重跑 14 项 U1 backend/API 合同并通过。
+
+最终 112 张截图保持相同文件矩阵：zh/zh-TW × light/dark × 1440/390 × 14 状态，height 1200。实际生产 Dashboard + 本地性能 API 104 次读取，management HTTP client 131 次读取隔离的原生备注 fixture，浏览器错误为零；日志 `/tmp/aitool-resume-u1-browser-final.log`。包括折叠、加载、排行、实际 Tab/Shift+Tab 的可见焦点、详情/分页、旧记录不排名、未知/短输出、受限范围、错误/重试、空和隐私状态。供应商第二页的内部滚动明确聚焦独立 legacy 行，原生详情仍是 25 次尝试、23 个速度样本、1 失败及 1 取消。
+
+detector 一次检查面板目标，结果 `[]`，未重跑。首个独立审阅因工具 50 张图片上限失败并被替代；替代审阅要求补齐真实键盘焦点，重拍后进行了新完整审阅。完整审阅通过 32 图板查看全部 112 状态，另查看 16 张原尺寸图片，指出一项来源合并问题。修复后的独立 verdict 只评分该项：resolved / ship；直接查看 24 张新排行/供应商第二页/详情，并独立核验全部 112 文件的 SHA、PNG CRC、完整解压和尺寸。它不冒充新的全界面审阅或 U2 完成证据。独立文档比对确认 guide/PRODUCT/CLAUDE 与实现一致，保留 DESIGN/sidecar 和既有漂移，没有新增系统规范。证据只留本地 `.impeccable/review/20261118/provider-performance/`。没有真实供应商/核心推理、账号、账单、物理设备或屏幕阅读器验收；U2 的真实隔离核心工作另行记录。

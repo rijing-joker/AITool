@@ -4127,3 +4127,43 @@ pswitch.kimi.options.error.effort,ui,ProviderSwitchPage,ProviderKimiOptions,effo
 pswitch.kimi.options.error.pool,ui,ProviderSwitchPage,ProviderKimiOptions,pool,An explicit pool needs at least one model and a default that belongs to the pool. Remove missing aliases or revise the default.,,active
 pswitch.kimi.options.error.generic,ui,ProviderSwitchPage,ProviderKimiOptions,generic,"Runtime options could not be saved or loaded. Keep your draft, check the native configuration and retry.",,active
 pswitch.kimi.options.purpose,ui,ProviderSwitchPage,ProviderKimiOptions,purpose,Purpose,,active
+proxy.performance.title,ui,ProxyPage,ProviderPerformancePanel,title,Model and supplier performance,,active
+proxy.performance.method,ui,ProxyPage,ProviderPerformancePanel,method,Compare median TTFT and decode speed within the same reported model ID. Speed samples require at least 100 output tokens and valid first-token/end timing; failures and cancellations are excluded. Read the sample count alongside the speed rank.,,active
+proxy.performance.refresh,ui,ProxyPage,ProviderPerformancePanel,refresh,Refresh performance,,active
+proxy.performance.error_short,ui,ProxyPage,ProviderPerformancePanel,error_short,Read failed,,active
+proxy.performance.error,ui,ProxyPage,ProviderPerformancePanel,error,Performance records could not be read. Refresh to retry.,,active
+proxy.performance.stale,ui,ProxyPage,ProviderPerformancePanel,stale,Refresh failed. Showing the last result for these filters.,,active
+proxy.performance.complete_filters,ui,ProxyPage,ProviderPerformancePanel,complete_filters,Complete the filters to compare calls.,,active
+proxy.performance.scope,ui,ProxyPage,ProviderPerformancePanel,scope,Retained records: {{from}} – {{until}} · {{files}} files,,active
+proxy.performance.unknown_time,ui,ProxyPage,ProviderPerformancePanel,unknown_time,Unknown time,,active
+proxy.performance.limited,ui,ProxyPage,ProviderPerformancePanel,limited,The selected range exceeds retained records or the read limit. Only available samples are compared.,,active
+proxy.performance.empty,ui,ProxyPage,ProviderPerformancePanel,empty,No retained calls match these filters. Try another model or date range.,,active
+proxy.performance.partial_empty,ui,ProxyPage,ProviderPerformancePanel,partial_empty,No usable samples were read from this partial range. Refresh or choose another range.,,active
+proxy.performance.unknown_source,ui,ProxyPage,ProviderPerformancePanel,unknown_source,Unknown source,,active
+proxy.performance.source_ref,ui,ProxyPage,ProviderPerformancePanel,source_ref,Source ID,,active
+proxy.performance.rank,ui,ProxyPage,ProviderPerformancePanel,rank,Model speed rank {{rank}},,active
+proxy.performance.view_samples,ui,ProxyPage,ProviderPerformancePanel,view_samples,View samples,,active
+proxy.performance.hide_samples,ui,ProxyPage,ProviderPerformancePanel,hide_samples,Hide samples,,active
+proxy.performance.ttft,ui,ProxyPage,ProviderPerformancePanel,ttft,Median TTFT,,active
+proxy.performance.speed,ui,ProxyPage,ProviderPerformancePanel,speed,Decode speed,,active
+proxy.performance.samples,ui,ProxyPage,ProviderPerformancePanel,samples,Speed samples,,active
+proxy.performance.attempts,ui,ProxyPage,ProviderPerformancePanel,attempts,Attempts,,active
+proxy.performance.failures,ui,ProxyPage,ProviderPerformancePanel,failures,Failures,,active
+proxy.performance.observations,ui,ProxyPage,ProviderPerformancePanel,observations,TTFT samples {{first}} · Requested/reported model differences {{different}},,active
+proxy.performance.unverified_source,ui,ProxyPage,ProviderPerformancePanel,unverified_source,A stable source identity is missing; this source is not ranked.,,active
+proxy.performance.no_speed,ui,ProxyPage,ProviderPerformancePanel,no_speed,No call has enough output and valid decode timing for a speed sample.,,active
+proxy.performance.previous,ui,ProxyPage,ProviderPerformancePanel,previous,Previous suppliers,,active
+proxy.performance.next,ui,ProxyPage,ProviderPerformancePanel,next,Next suppliers,,active
+proxy.performance.page,ui,ProxyPage,ProviderPerformancePanel,page,{{page}} / {{total}},,active
+proxy.performance.detail,ui,ProxyPage,ProviderPerformancePanel,detail,Supplier request samples,,active
+proxy.performance.close_samples,ui,ProxyPage,ProviderPerformancePanel,close_samples,Close supplier samples,,active
+proxy.performance.detail_count,ui,ProxyPage,ProviderPerformancePanel,detail_count,Samples {{from}}–{{until}} of {{total}} · {{failed}} failed in this source,,active
+proxy.performance.output,ui,ProxyPage,ProviderPerformancePanel,output,Output tokens,,active
+proxy.performance.requested,ui,ProxyPage,ProviderPerformancePanel,requested,Requested model,,active
+proxy.performance.reported,ui,ProxyPage,ProviderPerformancePanel,reported,Reported model,,active
+proxy.performance.previous_samples,ui,ProxyPage,ProviderPerformancePanel,previous_samples,Previous request samples,,active
+proxy.performance.next_samples,ui,ProxyPage,ProviderPerformancePanel,next_samples,Next request samples,,active
+proxy.performance.detail_unavailable,ui,ProxyPage,ProviderPerformancePanel,detail_unavailable,These samples changed or could not be read. Refresh to retry.,,active
+proxy.performance.speed_value,ui,ProxyPage,ProviderPerformancePanel,speed_value,{{value}} tok/s,,active
+proxy.performance.wait_value,ui,ProxyPage,ProviderPerformancePanel,wait_value,{{value}} ms,,active
+proxy.performance.http_status,ui,ProxyPage,ProviderPerformancePanel,http_status,HTTP {{status}},,active

@@ -48,6 +48,7 @@ const SOURCE_IDENTICAL_KEY_ALLOWLIST = [
   /^pet[.]character[.](?:clawd|bot|sprout|byte|ember)$/,
   // AI Proxy tabs: protocol/units/field names that stay verbatim in zh/zh-TW.
   /^proxy[.]metric[.](?:rpm|tpm)$/,
+  /^proxy[.]performance[.](?:speed_value|wait_value|http_status)$/, // International units and HTTP protocol name.
   /^proxy[.]settings[.]config$/,
   /^proxy[.]upstream[.]provider[.](?:codex|deepseek|claude|gemini|interactions|vertex|xai|meta)$/,
   /^proxy[.]upstream[.]field[.]baseUrl$/,

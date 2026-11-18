@@ -219,6 +219,8 @@ async function cmdServe(argv) {
       if (hubState.enabled && hubState.port !== port) await hubConfig.setEnabled(true, port);
     });
   } catch { process.stderr.write("MCP Hub configuration needs recovery. Open Provider Switch → MCP.\n"); }
+  try { await require("../lib/provider-switch/claude-env-retraction").resume(); }
+  catch { process.stderr.write("Claude environment cleanup needs recovery. Open Provider Switch → Claude.\n"); }
   server.once("close", () => { void require("../lib/provider-switch/mcp-hub").closeHub(); });
   if (initialization.phase !== "failed") { initialization.phase = "ready"; initialization.completedAt = new Date().toISOString(); }
 

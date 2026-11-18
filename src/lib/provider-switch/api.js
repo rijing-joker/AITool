@@ -24,6 +24,7 @@ const quota = require("./quota");
 const failover = require("./failover");
 const codexClient = require("./codex-client");
 const diagnostics = require("./diagnostics");
+const claudeEnv = require("./claude-env-retraction");
 
 // Dashboard-facing REST surface for the provider-switch layer, mounted by
 // local-api.js under /api/provider-switch/*. Mirrors the proxy/api.js
@@ -83,10 +84,18 @@ function fileMeta(file, live) {
   };
 }
 
-async function writeLiveFile(file, content, expectedContent) {
-  await ensureDir(path.dirname(file.path));
-  await writeFileAtomic(file.path, content, { followSymlinks: true, expectedContent, ...(file.private ? { mode: 0o600 } : {}) });
-  if (file.private) await chmod600IfPossible(file.path);
+async function writeLiveFile(file, content, expectedContent, { claudeIntent } = {}) {
+  const write = async () => {
+    await ensureDir(path.dirname(file.path));
+    await writeFileAtomic(file.path, content, { followSymlinks: true, expectedContent, ...(file.private ? { mode: 0o600 } : {}) });
+    if (file.private) await chmod600IfPossible(file.path);
+    if (claudeIntent) await claudeEnv.wrote(file.path, claudeIntent);
+  };
+  if (file.path === paths.targetFiles("claude")[0].path) return claudeEnv.locked(() => claudeEnv.nativeLocked(file.path, async () => {
+    if (!claudeIntent) await claudeEnv.cancel(file.path);
+    await write();
+  }));
+  await write();
 }
 
 // MCP registries and prompt instruction files also create backups, even when
@@ -227,7 +236,10 @@ function computeSwitchPlan(app, prev, target, lives, stash, originalLives = live
   }
 
   for (const write of writes) if (!Object.hasOwn(write, "before")) write.before = originalLives[write.file.id]?.content ?? null;
-  return { writes, stashNext, catalogAction };
+  return { writes, stashNext, catalogAction, ...(app === "claude" ? { claudeTransition: {
+    prevEnv: prev?.settingsConfig?.env || {}, targetEnv: target?.settingsConfig?.env || {},
+    targetId: target?.id || null, targetConfigHash: claudeEnv.hash(target?.settingsConfig || {}),
+  } } : {}) };
 }
 
 // Kimi provider rows wrap the native node plus its model aliases.
@@ -265,7 +277,7 @@ async function persistSwitchPlan(app, plan) {
 
   const wrote = [];
   for (const write of plan.writes) {
-    await writeLiveFile(write.file, write.content, write.before);
+    await writeLiveFile(write.file, write.content, write.before, { claudeIntent: write.claudeIntent });
     wrote.push(write.file.path);
   }
 
@@ -309,12 +321,18 @@ async function officialCodexRowAuths() {
 
 function withProjectionLock(app, action) {
   if (!store.isSupportedApp(app)) throw new Error(`Unsupported app: ${app}`);
+  if (app === "claude") return claudeEnv.locked(action);
   return withFileLock(path.join(paths.providerSwitchRoot(), `${app}.projection`), () => app === "codex"
     ? withFileLock(paths.targetFiles("codex").find(file => file.id === "auth").path, action) : action());
 }
 async function recordProjection(app, provider, writes) {
-  try { await diagnostics.record(app, provider, writes); return []; }
+  try { await diagnostics.record(app, provider, writes); }
   catch { return ["Configuration applied, but its diagnostic receipt could not be saved; preview and repair to retry."]; }
+  if (app === "claude") {
+    try { await claudeEnv.commit(provider); }
+    catch { return ["Configuration applied, but Claude environment cleanup needs recovery; reload before switching again."]; }
+  }
+  return [];
 }
 async function switchProvider(payload) {
   return withProjectionLock(payload.app, () => switchProviderUnlocked(payload));
@@ -343,9 +361,10 @@ async function switchProviderUnlocked({ app, id }) {
   // committing the matching current provider after all projection writes.
   await store.setCurrentProvider(app, id);
   const warnings = await recordProjection(app, target, plan.writes);
-  return { app, current: id, wrote, backups, warnings };
+  return { app, current: id, wrote, backups, warnings, ...(app === "claude" ? { claudeEnv: claudeEnv.transition(plan) } : {}) };
 }
 async function persistTargetPlan(app, target, plan, lives) {
+  if (app === "claude") await claudeEnv.preparePlan(plan);
   if (app !== "claude" || target.category !== "official" || !target.meta?.claudeAccountId) return persistSwitchPlan(app, plan);
   let applied;
   const account = await require("./claude-accounts").manager().switchAccount(target.meta.claudeAccountId, {
@@ -394,6 +413,12 @@ async function disconnectProvider(app) {
       return applied;
     }
     const lives = await readLives(app), writes = [];
+    if (app === "claude") {
+      const target = { settingsConfig: {} }, plan = computeSwitchPlan(app, prev, target, lives, null);
+      const applied = await persistTargetPlan(app, target, plan, lives);
+      await store.setCurrentProvider(app, null); await claudeEnv.commit(null);
+      return { ...applied, claudeEnv: claudeEnv.transition(plan) };
+    }
     if (app === "dsh") {
       const dsh = require("./dsh");
       writes.push(...dsh.stageProfiles(paths.targetFiles(app), lives, prev, null, true));
@@ -623,7 +648,7 @@ async function saveProviderUnlocked({ app, id, body }) {
         : null;
     const switchPlan = computeSwitchPlan(app, existing, target, patchedLives, stash, lives);
     ({ wrote, backups } = await persistTargetPlan(app, target, switchPlan, lives));
-    applied = { wrote: wrote.slice(), backups };
+    applied = { wrote: wrote.slice(), backups, ...(app === "claude" ? { claudeEnv: claudeEnv.transition(switchPlan) } : {}) };
   } else if (accepted.length > 0) {
     // Global-settings changes reach live regardless of which provider row is
     // being edited (the row only owns its floor keys).
@@ -1315,7 +1340,7 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       }
       const created = await backup.createBackup(app, file.path, { force: true });
       if (app === "codex") await codexClient.noteCodexState();
-      await writeLiveFile(file, body.content);
+      await writeLiveFile(file, body.content, live.exists ? live.content : null);
       if (app === "codex") await codexClient.noteCodexState();
       json(res, { ok: true, file: fileMeta(file, await readLiveFile(file)), backup: created });
       return true;
@@ -1931,6 +1956,7 @@ async function buildStatus() {
       providers: annotateQuotaProviders(app, appState.providers).map(row => ({ ...row,
         ...(app === "hermes" && require("./hermes-builtins").conflicts(row.settingsConfig?.slotKey) ? { builtinIdConflict: true } : {}) })),
       files,
+      ...(app === "claude" ? { claudeEnv: await claudeEnv.status().catch(() => ({ state: "needsReview" })) } : {}),
     });
   }
   const stash = await readJson(paths.codexAuthStashPath());

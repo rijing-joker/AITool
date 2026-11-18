@@ -37,6 +37,25 @@ beforeEach(() => {
   mocks.currentIds = {};
 });
 
+it("retains successful single-profile status while explaining Claude startup-model restart", async () => {
+  mocks.profiles = [aProfile]; const onNotice = vi.fn();
+  profilesApi.apply.mockResolvedValueOnce({ ok: true, warnings: [], claudeEnv: { keys: [], restartKeys: ["ANTHROPIC_MODEL"] } });
+  render(<ProviderProfilesBar activeApp="claude" onNotice={onNotice} />);
+  fireEvent.click(await screen.findByText("Work"));
+  fireEvent.click(await screen.findByRole("button", { name: "pswitch.profile.apply" }));
+  await waitFor(() => expect(onNotice).toHaveBeenCalledWith("pswitch.profile.applied pswitch.claude.model_restart"));
+});
+
+it("shows startup-model restart in the applied Claude bundle row without changing other apps", async () => {
+  mocks.profiles = [{ ...aProfile, capturedApps: ["claude", "codex"] }];
+  profilesApi.applyBundle.mockResolvedValueOnce({ ok: true, recoveryPath: "/tmp/recovery", results: [{ app: "claude", status: "applied", warnings: [], claudeEnv: { keys: [], restartKeys: ["ANTHROPIC_MODEL"] } }, { app: "codex", status: "applied", warnings: [] }] });
+  render(<ProviderProfilesBar activeApp="claude" />);
+  fireEvent.click(await screen.findByText("Work")); fireEvent.click(screen.getByRole("button", { name: "pswitch.profile.bundle_preview" }));
+  fireEvent.click(await screen.findByRole("button", { name: "pswitch.profile.bundle_apply" }));
+  await screen.findByText("pswitch.tab.claude · pswitch.profile.bundle_applied pswitch.claude.model_restart");
+  expect(screen.getByText("pswitch.tab.codex · pswitch.profile.bundle_applied")).toBeTruthy();
+});
+
 it("captures only explicitly selected apps", async () => {
   render(<ProviderProfilesBar activeApp="claude" />);
   await screen.findByText("pswitch.profile.empty");

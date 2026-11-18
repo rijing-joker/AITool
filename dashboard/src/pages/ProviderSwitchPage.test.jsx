@@ -344,3 +344,24 @@ it("refreshes the current provider after an automatic failover", async () => {
   await waitFor(() => expect(screen.getByText("pswitch.current_badge").parentElement).toHaveTextContent("Backup"));
   expect(providerSwitchApi.runFailoverEvaluation).toHaveBeenCalledTimes(1);
 });
+
+it("shows the explicit Claude model restart instruction after the switch completes", async () => {
+  providerSwitchApi.getStatus.mockResolvedValue(providerStatus());
+  let finish;
+  providerSwitchApi.switchProvider.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  render(<MemoryRouter><ProviderSwitchPage /></MemoryRouter>);
+  await screen.findByText("Backup");
+  fireEvent.click(screen.getAllByRole("button", { name: "pswitch.action.switch" }).find(button => !button.disabled));
+  const dialog = screen.getByRole("dialog"); fireEvent.click(within(dialog).getByRole("button", { name: "pswitch.action.switch" }));
+  expect(screen.queryByText(/pswitch.claude.model_restart/)).not.toBeInTheDocument();
+  await act(async () => finish({ wrote: ["settings.json"], claudeEnv: { keys: [], restartKeys: ["ANTHROPIC_MODEL"] } }));
+  expect(await screen.findByText(/pswitch.claude.model_restart/)).toBeInTheDocument();
+});
+
+it("explains an incomplete Claude configuration change beside the provider controls", async () => {
+  const status = providerStatus(); status.apps[0].claudeEnv = { state: "needsReview" };
+  providerSwitchApi.getStatus.mockResolvedValue(status);
+  render(<MemoryRouter><ProviderSwitchPage /></MemoryRouter>);
+  expect(await screen.findByText("pswitch.claude.cleanup_review")).toBeInTheDocument();
+  expect(screen.getByText("pswitch.claude.cleanup_review")).toHaveAttribute("role", "status");
+});

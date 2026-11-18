@@ -261,6 +261,7 @@ function planToggles(currentEntries, targetIds) {
 async function applyProfile({ id, app, applyProvider }) {
   if (!isProfileApp(app)) throw new Error(`Profiles are not supported for app: ${app}`);
   const warnings = [];
+  let providerResult;
   const profileStore = await readProfilesStore();
 
   const previousId = profileStore.currentIds[app];
@@ -285,12 +286,12 @@ async function applyProfile({ id, app, applyProvider }) {
   if (targetPid != null) {
     const state = await store.listProviders(app);
     if (targetPid === "") {
-      try { await applyProvider(app, ""); } catch (error) { warnings.push(`[${app}] clear provider failed: ${error.message}`); }
+      try { providerResult = await applyProvider(app, ""); } catch (error) { warnings.push(`[${app}] clear provider failed: ${error.message}`); }
     } else if (!state.providers.some((p) => p.id === targetPid)) {
       warnings.push(`[${app}] provider '${targetPid}' no longer exists, skipped`);
     } else if (state.current !== targetPid) {
       try {
-        await applyProvider(app, targetPid);
+        providerResult = await applyProvider(app, targetPid);
       } catch (error) {
         warnings.push(`[${app}] switch provider '${targetPid}' failed: ${error?.message || error}`);
       }
@@ -360,7 +361,8 @@ async function applyProfile({ id, app, applyProvider }) {
     return profileStore;
   });
 
-  return { ok: true, warnings };
+  if (Array.isArray(providerResult?.warnings)) warnings.push(...providerResult.warnings);
+  return { ok: true, warnings, ...(providerResult?.claudeEnv ? { claudeEnv: providerResult.claudeEnv } : {}) };
 }
 
 module.exports = {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { copy } from "../lib/copy";
 import { profilesApi } from "../lib/provider-switch-api";
+import { withClaudeRestartNotice } from "../lib/claude-provider-notice";
 import { ConfirmModal } from "../ui/components";
 import { ModalFrame } from "../ui/components/ModalFrame";
 
@@ -144,9 +145,9 @@ export function ProviderProfilesBar({ activeApp, onNotice, onChanged }) {
   const applyProfile = (profile) => run(async () => {
     const res = await profilesApi.apply({ id: profile.id, app: activeApp });
     const warnings = Array.isArray(res.warnings) ? res.warnings : [];
-    onNotice?.(warnings.length > 0
+    onNotice?.(withClaudeRestartNotice(warnings.length > 0
       ? copy("pswitch.profile.applied_with_warnings", { warnings: warnings.join(" · ") })
-      : copy("pswitch.profile.applied"));
+      : copy("pswitch.profile.applied"), res));
     setApplyTarget(null);
     await load();
     await onChanged?.();
@@ -236,7 +237,7 @@ export function ProviderProfilesBar({ activeApp, onNotice, onChanged }) {
             </li>)}
           </ul> : null}
           {bundleResult ? <div className="space-y-2 text-xs">
-            {bundleResult.results.map(result => <p key={result.app}>{copy(`pswitch.tab.${result.app}`)} · {copy(result.status === "applied" ? "pswitch.profile.bundle_applied" : result.status === "partial" ? "pswitch.profile.bundle_partial" : "pswitch.profile.bundle_failed")}{result.warnings.length ? ` · ${result.warnings.join(" · ")}` : ""}</p>)}
+            {bundleResult.results.map(result => <p key={result.app}>{withClaudeRestartNotice(`${copy(`pswitch.tab.${result.app}`)} · ${copy(result.status === "applied" ? "pswitch.profile.bundle_applied" : result.status === "partial" ? "pswitch.profile.bundle_partial" : "pswitch.profile.bundle_failed")}${result.warnings.length ? ` · ${result.warnings.join(" · ")}` : ""}`, result)}</p>)}
             <p className="break-all">{copy("pswitch.profile.bundle_recovery")} <code>{bundleResult.recoveryPath}</code></p>
           </div> : null}
           {operationError ? <p role="alert" className="text-xs text-red-600 dark:text-red-400">{operationError}</p> : null}

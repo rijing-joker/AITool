@@ -211,6 +211,14 @@ it("releases the saving lock so a three-way conflict can be resolved", async () 
   expect(callbacks.onError).not.toHaveBeenCalled();
 });
 
+it("includes the native model restart instruction when a current provider edit is applied", async () => {
+  providerSwitchApi.updateProvider.mockResolvedValue({ provider: { name: "Fixture" }, applied: { wrote: ["settings.json"], claudeEnv: { keys: [], restartKeys: ["ANTHROPIC_MODEL"] } } });
+  const callbacks = props(); render(<ProviderEditDialog {...callbacks} />);
+  const save = screen.getByRole("button", { name: "pswitch.action.save" });
+  await waitFor(() => expect(save).toBeEnabled()); fireEvent.click(save);
+  await waitFor(() => expect(callbacks.onSaved).toHaveBeenCalledWith(expect.stringContaining("pswitch.claude.model_restart")));
+});
+
 it("ignores the previous editor response after closing and reopening", async () => {
   const stale = deferred();
   const fresh = deferred();

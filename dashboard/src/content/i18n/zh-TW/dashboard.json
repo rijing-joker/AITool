@@ -2978,5 +2978,7 @@
   "proxy.requests.detail.priceTime": "估價時間",
   "proxy.requests.detail.priceDataTime": "價格資料更新時間",
   "proxy.requests.detail.priceRevision": "價格版本",
-  "proxy.manual_balance.price_incomplete": "這些請求的模型和實際檔位價格不完整，暫時無法估算餘額。"
+  "proxy.manual_balance.price_incomplete": "這些請求的模型和實際檔位價格不完整，暫時無法估算餘額。",
+  "pswitch.claude.model_restart": "ANTHROPIC_MODEL 在新的 Claude Code 工作階段中生效；請重新啟動已開啟的工作階段以套用變更。",
+  "pswitch.claude.cleanup_review": "之前的 Claude 設定變更需要複核。請檢查目前設定後再切換。"
 }

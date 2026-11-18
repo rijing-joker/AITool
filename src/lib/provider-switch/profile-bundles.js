@@ -123,7 +123,7 @@ async function apply({ id, apps, revision, applyProvider }) {
           // Partial configuration belongs to neither the old nor new profile.
           // Clearing the marker also prevents autosave from corrupting either.
           if (result.warnings.length) await profiles.restoreCurrentMarker(app, null);
-          manifest.results.push({ app, status: result.warnings.length ? "partial" : "applied", warnings: result.warnings });
+          manifest.results.push({ app, status: result.warnings.length ? "partial" : "applied", warnings: result.warnings, ...(result.claudeEnv ? { claudeEnv: result.claudeEnv } : {}) });
         } catch (error) { await profiles.restoreCurrentMarker(app, null); manifest.results.push({ app, status: "failed", warnings: [error.message] }); }
         await save();
       }

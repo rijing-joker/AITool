@@ -10,6 +10,7 @@ import { providerSwitchApi } from "../lib/provider-switch-api";
 import { Button, ConfirmModal } from "../ui/components";
 import { ModalFrame } from "../ui/components/ModalFrame";
 import { showToast } from "../ui/components/Toast";
+import { withClaudeRestartNotice } from "../lib/claude-provider-notice";
 import { EndpointSpeedTestDialog } from "./provider-speed-test";
 import { ProviderIconPicker, iconComponentFor } from "./provider-icon-picker";
 import { CodexSubagentFields } from "./provider-codex-subagents";
@@ -1529,11 +1530,10 @@ export function ProviderEditDialog({
       }
       if (isEdit) {
         const res = await providerSwitchApi.updateProvider(app, editing.id, payload);
-        onSaved(
+        onSaved(withClaudeRestartNotice(
           res.applied
             ? copy("pswitch.provider.applied_live", { name: res.provider.name })
-            : copy("pswitch.provider.saved", { name: res.provider.name }),
-        );
+            : copy("pswitch.provider.saved", { name: res.provider.name }), res));
       } else {
         const res = await providerSwitchApi.createProvider(app, payload);
         onSaved(copy("pswitch.provider.created", { name: res.provider.name }));

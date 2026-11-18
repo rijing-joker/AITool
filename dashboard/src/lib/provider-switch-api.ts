@@ -181,6 +181,7 @@ export interface ProviderSwitchAppState {
   current: string | null;
   providers: ProviderSwitchProvider[];
   files: ProviderSwitchTargetFile[];
+  claudeEnv?: { state: "updating" | "needsReview" } | null;
 }
 
 export interface ProviderSwitchStatus {
@@ -319,7 +320,7 @@ export const profilesApi = {
   previewBundle(id: string, apps: string[]): Promise<ProfileBundlePreview> {
     return mutate("/api/provider-switch/profiles/preview-bundle", "POST", { id, apps });
   },
-  applyBundle(id: string, apps: string[], revision: string): Promise<{ ok: true; results: { app: string; status: string; warnings: string[] }[]; recoveryPath: string }> {
+  applyBundle(id: string, apps: string[], revision: string): Promise<{ ok: true; results: { app: string; status: string; warnings: string[]; claudeEnv?: { keys: string[]; restartKeys: string[] } }[]; recoveryPath: string }> {
     return mutate("/api/provider-switch/profiles/apply-bundle", "POST", { id, apps, revision });
   },
   update(body: { id: string; name?: string; resnapshot?: boolean; app?: string }): Promise<{ ok: true; profile: ProviderSwitchProfile }> {
@@ -328,7 +329,7 @@ export const profilesApi = {
   remove(id: string): Promise<{ ok: true }> {
     return mutate("/api/provider-switch/profiles/delete", "POST", { id });
   },
-  apply(body: { id: string; app: string }): Promise<{ ok: true; warnings: string[] }> {
+  apply(body: { id: string; app: string }): Promise<{ ok: true; warnings: string[]; claudeEnv?: { keys: string[]; restartKeys: string[] } }> {
     return mutate("/api/provider-switch/profiles/apply", "POST", body);
   },
 };
@@ -485,7 +486,7 @@ export const providerSwitchApi = {
     app: ProviderSwitchApp,
     id: string,
     payload: ProviderSwitchProviderPayload,
-  ): Promise<{ ok: true; provider: ProviderSwitchProvider; applied: { wrote: string[] } | null }> {
+  ): Promise<{ ok: true; provider: ProviderSwitchProvider; applied: { wrote: string[]; claudeEnv?: { keys: string[]; restartKeys: string[] } } | null }> {
     return mutate(`/api/provider-switch/providers/${encodeURIComponent(id)}`, "PUT", { app, ...payload });
   },
 
@@ -545,7 +546,7 @@ export const providerSwitchApi = {
     app: ProviderSwitchApp,
     id: string,
     disconnect = false,
-  ): Promise<{ ok: true; app: string; current: string; wrote: string[]; backups: string[] }> {
+  ): Promise<{ ok: true; app: string; current: string; wrote: string[]; backups: string[]; claudeEnv?: { keys: string[]; restartKeys: string[] } }> {
     // An empty id only disconnects when the explicit intent flag rides along
     // (the server refuses to clear the live provider on a missing id alone).
     return mutate("/api/provider-switch/switch", "POST", { app, id, ...(disconnect ? { disconnect: true } : {}) });

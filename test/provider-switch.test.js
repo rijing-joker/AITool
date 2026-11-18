@@ -871,7 +871,7 @@ test("provider-switch api: status / create / switch / live save conflict flow", 
       settingsConfig: { env: { ANTHROPIC_BASE_URL: "https://a.example.com", ANTHROPIC_AUTH_TOKEN: "sk-a" } },
     }),
   });
-  assert.equal(a.status, 200);
+  assert.equal(a.status, 200, a.body?.error);
   const b = await call(handler, {
     method: "POST",
     url: `${prefix}/providers`,

@@ -45,6 +45,9 @@ async function select({ app, directory: root, revision }) {
     if (updated[app]) before[app] = updated[app]; else delete before[app];
     return before;
   });
+  // Capture the old request scope: delayed cleanups never follow a selection
+  // into another native directory or survive returning to the old selection.
+  await require("./claude-env-retraction").cancel(require("./paths").targetFiles("claude")[0].path, "scope-changed").catch(() => {});
   return status();
 }
 async function status() { const roots = await read(); return { roots, apps, revision: digest(roots) }; }

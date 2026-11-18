@@ -13,10 +13,13 @@
 | H1 | 完成，`eeeef59` | 真实 HTTP 流、预算耗尽、取消、界面和独立复核 |
 | A1 | 完成，`aee1bbb` | 逐次原生 generation/role/tier、账本与 transcript 一致、两轮实际 sync |
 | P1 | 完成，`f81f621` | 官方价格证据、exact/alias 规则、五份 edge、独立 live index |
-| P2 | 完成 | 一个实际档位成本入口、未知金额、执行身份、48 张真实 API 截图与独立复核 |
-| C1、R1 | 实施中 | Claude 原生热重读、核心及插件联调 |
+| P2 | 完成，`374e0e2` | 一个实际档位成本入口、未知金额、执行身份、48 张真实 API 截图与独立复核 |
+| C1 | 完成 | 两阶段撤销、102项组合回归、原生会话、48张界面证据与独立复核/文档比对 |
+| R1 | 实施中 | 核心及插件联调，通过全部 gates 后更新 pin/SDK |
 | T1、S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
+
+用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
 
 ## K1：Kimi 模型引用与思考等级
 
@@ -142,3 +145,35 @@ P2 独立复核提出一个价格正确性修复：models.dev 缺 input/output/c
 修复后 45 项相关测试通过，最终全量后端 5,051 通过、12 条件跳过、0 失败/取消；生产重新构建与 guardrails 通过。Frontend 源码没有再改动，沿用已通过的 1,281 项全量。48 张同名截图全部重捕获：两条已定价、三条未知（含实际 default 的缺 cache/output 价）和一条明确零价，CSV 与真实 records/stats/budget/heatmap/balance 共同断言缺价不冒充零。已送回同一 reviewer 对单项修复评分；没有第二次 detector。日志 `/tmp/aitool-20261118-request-cost-rate-fix-{tests,full-node,build,browser,guardrails}.log`。
 
 同一 reviewer 最终对该单项缺价修复判 resolved / ship，并通过直接 probe 核对 fresh store、旧模糊零、API/CSV；该 verdict 没有重做全界面/原生设备/真实账单或 accessibility 审查。复核在先前 48 张图之外只打开一次更新的 contact sheet，未触发图片上限，也没有使用替代 reviewer。Fresh documenter 已完成系统比对，保留 PRODUCT.md / DESIGN.md / sidecar；中性色来源、8px/12px 控件与 Card elevation 的既有文档漂移仅报告、未修复。证据在本地 `documentation-check.md`。
+
+## C1：Claude 运行中配置的有条件撤销
+
+`claude-env-retraction.js` 在 provider 投影时暂时将上一条目仍拥有、目标未定义且 live 值未被用户修改的七种热字段写为 `""`。仅限已实测的 BASE_URL、API_KEY、AUTH_TOKEN、CUSTOM_HEADERS 和 DEFAULT_SONNET/HAIKU/OPUS_MODEL；用户自行写入的空串不作为临时字段。`ANTHROPIC_MODEL` 是启动决定项，切换/断开/当前条目编辑后出现明确重启提示。
+
+写入前保存只含字段名和哈希的私有、有界 journal；十秒可见期从实际写入完成起算。延迟删除在投影锁与原生 settings 锁中核对目录 scope、整文件身份/纳秒 revision、目标 preset、projection receipt 和 generation，仅删除本次仍为空串的字段。快速连续切换继承自己的临时字段并撤销旧代次；新原生写入、恢复备份和目录变更取消旧任务。外部编辑包括同字节重写都会撤销 cleanup，不覆盖新 token/model 或无关字段。
+
+重启只恢复可证明的阶段：未写入意图取消；pointer/投影尚不确定时留待检查；写入和 receipt 一致才重新排程；cleanup bytes 已落盘而 bookkeeping 未完成时只补 receipt/journal，不重写 native 文件。锁/验证/写入失败显示本地复核提示。只读状态不创建 native 或私有目录，进程退出清除自己的 timers，journal 留给下次恢复。
+
+原生证据：Linux Claude Code 2.1.302 与正式 2.1.318 npm 原生包，2.1.318 archive SHA-256 `2a4d5e3bd0f5bd2959bb1955bd99ea97f57af162681991dcae00fee82f9d554f`，npm SHA512 integrity 与 registry 核对。所有 home/config/cwd 和推理凭据隔离，官方 HTTPS 地址由本地 fixture 拦截，临时 CA 仅供所启动 child 信任；其他出站通过 tripwire 拒绝。未改系统 trust 或用户配置。
+
+正式 user settings 的常驻 print 与真实 PTY 交互会话证明：直接删除字段会保留旧值，先空串撤销后再删除可保持撤销。`--bare` / `--settings` 常驻模式不代表 user settings 热重读行为。七种字段分别在隔离原生用例验证；显式选定的 ANTHROPIC_MODEL 保留原运行中模型，API 提示重启。交互模式使用同一个已批准合成 API key；切换到新的 API key 还受 Claude 自己的批准机制，不能把 headless key/auth 切换扩张为交互批准已通过。
+
+复现：
+
+```sh
+node scripts/acceptance/claude-env-hot-reload.cjs /absolute/path/to/claude
+node scripts/acceptance/claude-env-hot-reload.cjs /absolute/path/to/claude --aitool
+node scripts/acceptance/claude-env-hot-reload.cjs /absolute/path/to/claude --aitool --interactive
+node scripts/acceptance/claude-env-hot-reload.cjs /absolute/path/to/claude --aitool --alias native
+node scripts/acceptance/claude-switch-ui.mjs
+```
+
+最终真实 AiTool API + Claude 2.1.318 交互验收通过，日志 `/tmp/aitool-20261118-claude-switch-native-final.log`：运行中改回本地官方 fixture、旧 header/auth/default model 撤销、自动清理、快速切回新凭据和 parent shell 不变。explicit startup-model 独立重跑在 `/tmp/aitool-20261118-claude-switch-explicit-model-debug.log` 通过；此前并行运行的 cleanup 超时不计成功，脚本现给原生/投影锁等待独立预算。
+
+18 项新增边界用例覆盖原生 symlink、完整文件 revision、用户空串、scope、preset/receipt、恢复/损坏/redirected journal、before/after-write 崩溃、cleanup 验证/receipt 故障及真实两进程竞争。74 项相关和86项含 profile-bundle 的组合回归通过。旧 bundle 测试保留最终字段不存在的断言，先核对临时空串与 cleanup settled。最终全量 Node 24.22.0：5,069 通过、12 条件跳过、0 失败/取消；前端1,284通过。Typecheck、copy/locale/UI-hardcode/guardrails、production build 与 diff 通过。日志 `/tmp/aitool-20261118-claude-retraction-{final-targets,full-node-final,full-ui,typecheck,checks,build}.log`。
+
+实际隔离 provider API 和 production Dashboard 的初次32张截图覆盖简/繁、明/暗、1440/390 × switching/restart/restart-focused/review；无页面溢出或 browser error。仅为截图冻结 cleanup timer，自动清理由上面的原生验收证明。首次独立复核要求重捕获八张键盘焦点图，其审查不作为通过：随后通过实际 Tab 导航并断言 `:focus-visible`，完整32张同名图重新生成并完成新的完整复核，修复结果见下文。Detector 只运行一次、无发现。物理设备、屏幕阅读器、macOS/Windows Claude 热重读、真实官方账号切换仍未验收。
+
+新的完整复核要求三项修复：连续切换继承旧空串时重新核对完整 native revision/current provider/receipt；单条与组合 profile 保留并显示启动模型的重启证据；通知关闭按钮达到40×40px。三项同批完成，新增外部同字节保存/条目或 receipt 修改后再切换回归；profile/disconnect/bundle 的实际结果路径和恢复 manifest 保留 metadata，重启说明独立于失败 warnings。
+
+最终102项后端组合与63项前端相关回归通过；Node 全量5,073通过、12条件跳过、0失败/取消，前端全量1,286通过。类型、copy/locale/UI-hardcode/guardrails、production build 和 diff 通过；日志 `/tmp/aitool-20261118-claude-retraction-review-fix-{targets,ui,full-node,full-ui,typecheck,validators,build,browser}.log`。原生2.1.318交互自动清理/快速切换在 ownership-fix 日志再次通过。全部32张原图重捕获，追加16张 profile-restart/bundle-restart 的八组合图，共48张；浏览器同时断言实际Tab焦点、40px hit area、完整重启文案及原生外部值不变。没有第二次 detector；同一 reviewer 将三项均判 resolved / ship，最终评分只覆盖这三项，不当作重新审查整页。该 reviewer 总共查看50张图，没有使用替代评分。Fresh documenter 已完成系统/功能事实比对，PRODUCT.md、DESIGN.md 与 sidecar 保持原字节；既有 neutral/radius/Card elevation 漂移仅报告。证据在本地 `documentation-check.md`。

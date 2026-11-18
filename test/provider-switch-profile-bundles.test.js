@@ -12,9 +12,10 @@ const api = require("../src/lib/provider-switch/api");
 const { Readable } = require("node:stream");
 const TOML = require("smol-toml");
 const paths = require("../src/lib/provider-switch/paths");
+const claudeEnv = require("../src/lib/provider-switch/claude-env-retraction");
 let dir, home, userProfile;
 beforeEach(async () => { dir = await fs.mkdtemp(path.join(os.tmpdir(), "aitool-profile-bundle-")); home = process.env.HOME; userProfile = process.env.USERPROFILE; process.env.HOME = dir; process.env.USERPROFILE = dir; });
-afterEach(async () => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; if (userProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = userProfile; await fs.rm(dir, { recursive: true, force: true }); });
+afterEach(async () => { claudeEnv.__test.stopTimer(claudeEnv.__test.context()); if (home === undefined) delete process.env.HOME; else process.env.HOME = home; if (userProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = userProfile; await fs.rm(dir, { recursive: true, force: true }); });
 async function seed(app) {
   const settingsConfig = app === "codex" ? { config: { model_provider: "custom", model: "fixture", model_providers: { custom: { base_url: "http://localhost:19990/v1", wire_api: "responses", experimental_bearer_token: "fixture-key" } } } }
     : { env: { ANTHROPIC_BASE_URL: "http://localhost:19990", ANTHROPIC_MODEL: "fixture", ANTHROPIC_AUTH_TOKEN: "fixture-key" } };
@@ -33,6 +34,23 @@ async function applyBundle(id, apps) {
   assert.ok(payload.results.every(row => row.status === "applied"), JSON.stringify(payload.results));
   return payload;
 }
+
+test("single profiles and bundles retain Claude startup-model restart evidence", async () => {
+  const single = await profiles.createProfile({ name: "Empty single", app: "claude" });
+  const bundle = await profiles.createProfile({ name: "Empty bundle", apps: ["claude", "codex"] });
+  const provider = await seed("claude");
+  const singleResult = await profiles.applyProfile({ id: single.id, app: "claude", applyProvider: async (app, id) => {
+    const req = Readable.from([Buffer.from(JSON.stringify({ app, id, ...(id === "" ? { disconnect: true } : {}) }))]); req.method = "POST"; let payload;
+    await api.handleProviderSwitchApiRequest(req, { writeHead() {}, end(value) { payload = JSON.parse(value); } }, new URL("http://localhost/api/provider-switch/switch"), { isAuthorizedLocalMutation: () => true });
+    assert.equal(payload.ok, true); return payload;
+  } });
+  assert.deepEqual(singleResult.claudeEnv.restartKeys, ["ANTHROPIC_MODEL"]); assert.deepEqual(singleResult.warnings, []);
+  await api.switchProvider({ app: "claude", id: provider.id });
+  const result = await applyBundle(bundle.id, ["claude", "codex"]), row = result.results.find(row => row.app === "claude");
+  assert.equal(row.status, "applied"); assert.deepEqual(row.claudeEnv.restartKeys, ["ANTHROPIC_MODEL"]);
+  const manifest = JSON.parse(await fs.readFile(path.join(result.recoveryPath, "manifest.json"), "utf8"));
+  assert.deepEqual(manifest.results.find(row => row.app === "claude").claudeEnv, row.claudeEnv);
+});
 
 test("multi-app capture fills selected slots and preserves uncaptured versus empty", async () => {
   const claude = await seed("claude");
@@ -169,6 +187,9 @@ test("empty provider snapshots survive automatic save and repeated bundle switch
   assert.equal(saved.payload.providers.gemini, null);
   await applyBundle(empty.id, ["claude"]);
   assert.equal((await store.listProviders("claude")).current, null);
+  assert.equal(JSON.parse(await fs.readFile(path.join(dir, ".claude/settings.json"))).env?.ANTHROPIC_AUTH_TOKEN, "");
+  const ctx = claudeEnv.__test.context(), entry = Object.values((await claudeEnv.__test.readJournal(ctx)).entries)[0];
+  assert.equal((await claudeEnv.__test.cleanup(ctx, entry.generation, entry.writtenAt + 10001)).state, "settled");
   assert.equal(JSON.parse(await fs.readFile(path.join(dir, ".claude/settings.json"))).env?.ANTHROPIC_AUTH_TOKEN, undefined);
 });
 

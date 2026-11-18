@@ -42,6 +42,7 @@ import { PageTabs } from "../ui/components/PageTabs";
 import { UnsavedChangesGuard } from "../ui/components/UnsavedChangesGuard";
 import { ModalFrame } from "../ui/components/ModalFrame";
 import { showToast } from "../ui/components/Toast";
+import { withClaudeRestartNotice } from "../lib/claude-provider-notice";
 import { useGuardedDialog } from "../hooks/use-guarded-dialog";
 import { useVisiblePolling } from "../hooks/use-visible-polling";
 import { PresetIcon, providerTileClass, ProviderEditDialog } from "./provider-edit-dialog";
@@ -750,7 +751,7 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
     setBusy(true);
     try {
       const res = await providerSwitchApi.switchProvider(activeApp, suggestion.id);
-      setNotice(copy("pswitch.switch.done", { name: suggestion.name, files: res.wrote.join(", ") }));
+      setNotice(withClaudeRestartNotice(copy("pswitch.switch.done", { name: suggestion.name, files: res.wrote.join(", ") }), res));
       await refreshStatus();
       await refreshBackups(activeApp);
       await refreshFailover();
@@ -801,7 +802,7 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
     setActionError("");
     try {
       const res = await providerSwitchApi.switchProvider(activeApp, switchTarget.id);
-      setNotice(copy("pswitch.switch.done", { name: switchTarget.name, files: res.wrote.join(", ") }));
+      setNotice(withClaudeRestartNotice(copy("pswitch.switch.done", { name: switchTarget.name, files: res.wrote.join(", ") }), res));
       setSwitchTarget(null);
       await refreshStatus();
       await refreshBackups(activeApp);
@@ -938,11 +939,12 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
       {notice ? (
         <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-oai-gray-200 bg-white px-4 py-3 text-sm text-oai-gray-700 dark:border-oai-gray-800 dark:bg-oai-gray-900 dark:text-oai-gray-300">
           <span className="min-w-0 break-all">{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} aria-label={copy("pswitch.action.close")}>
+          <button type="button" onClick={() => setNotice(null)} aria-label={copy("pswitch.action.close")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-oai-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 dark:hover:bg-oai-gray-800">
             <X className="h-4 w-4 shrink-0" />
           </button>
         </div>
       ) : null}
+      {activeApp === "claude" && appState?.claudeEnv?.state === "needsReview" ? <p role="status" className="mb-4 max-w-[72ch] text-sm text-amber-800 dark:text-amber-300">{copy("pswitch.claude.cleanup_review")}</p> : null}
       {!envBannerDismissed && envConflicts ? (
         <ProviderEnvBanner
           conflicts={envConflicts}

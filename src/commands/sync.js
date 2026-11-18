@@ -41,7 +41,7 @@ const {
   readQoderDbMessages,
   resolveQoderProjectsDir,
   resolveQoderCnProjectsDir,
-  listQoderNewSessionFiles,
+  listQoderNewSessionFilesWithStatus,
   parseQoderNewIncremental,
   resolveKiroDbPath,
   resolveKiroJsonlPath,
@@ -1566,13 +1566,14 @@ async function cmdSync(argv, context = {}) {
     if (sourceAllowed("qoder")) {
       try {
         const projectsDir = resolveQoderProjectsDir({ home, env: process.env });
-        const sessionFiles = await listQoderNewSessionFiles(projectsDir);
+        const { files: sessionFiles, complete: scanComplete } = await listQoderNewSessionFilesWithStatus(projectsDir);
         if (sessionFiles.length > 0) {
           if (progress?.enabled) {
             progress.start(`Parsing Qoder (new) ${renderBar(0)} | buckets 0`);
           }
           const parsed = await parseQoderNewIncremental({
             sessionFiles,
+            scanComplete,
             cursors,
             queuePath,
             projectQueuePath,
@@ -1656,13 +1657,14 @@ async function cmdSync(argv, context = {}) {
           return process.platform === "win32" ? normalized.toLowerCase() : normalized;
         };
         if (projectsDirKey(cnProjectsDir) !== projectsDirKey(intlProjectsDir)) {
-          const sessionFiles = await listQoderNewSessionFiles(cnProjectsDir);
+          const { files: sessionFiles, complete: scanComplete } = await listQoderNewSessionFilesWithStatus(cnProjectsDir);
           if (sessionFiles.length > 0) {
             if (progress?.enabled) {
               progress.start(`Parsing Qoder CN (new) ${renderBar(0)} | buckets 0`);
             }
             const parsed = await parseQoderNewIncremental({
               sessionFiles,
+              scanComplete,
               cursors,
               queuePath,
               projectQueuePath,

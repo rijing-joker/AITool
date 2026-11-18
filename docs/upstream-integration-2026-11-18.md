@@ -7,8 +7,8 @@
 | 工作包 | 状态 | 证据或剩余工作 |
 | --- | --- | --- |
 | K1 | 完成，`cdda7ea` | 共用写前校验、59 项相关测试、Linux Kimi 2.6.2 原生有效配置请求 |
-| M1 | 完成 | MCP command/args 百分号 home 解析与合成路径/凭据边界回归 |
-| Q1 | 待实施 | Qoder 时间线、历史重归属、读取完整性与两轮 sync |
+| M1 | 完成，`1ba6da6` | MCP command/args 百分号 home 解析与合成路径/凭据边界回归 |
+| Q1 | 完成 | 模型时间线、读取一致性、历史更正与两个来源的两轮真实 sync |
 | G1 | 待实施 | Gemini 原生发现、分页与编辑状态失效 |
 | H1 | 待实施 | Interactions SSE、预算状态与完整 UI |
 | A1、P1、P2、C1、R1 | 待实施 | 模型归属、价格、Claude 热切换、核心及插件联调 |
@@ -45,3 +45,21 @@ node scripts/acceptance/kimi-model-pool.cjs /absolute/path/to/kimi
 ## 首批共用验证
 
 Node 24.22.0 全量 `npm test`：4,963 通过、12 条件跳过、0 失败/取消；日志 `/tmp/aitool-20261118-stage-a1-node.log`。`validate:guardrails` 与 `git diff --check` 通过。首批未修改 Dashboard；本批没有将之前的 UI 构建或截图当成新增功能的验收。
+
+## Q1：Qoder runtime 模型与历史贡献
+
+国际版和 CN 共用 `qoder-runtime-models.js`。只替换 usage 的 Auto 占位，显式 assistant 模型优先；按 native session ID 和时间选择已生效的配置，切回 Auto 会撤销具体模型归属，缺时间戳不推断。只剥离已知 UUID 格式的 BYOK 前缀。等时事件按主日志优先、文件路径、原生行顺序稳定选择，同一文件中尚未发生的配置不能倒改此前同时间 usage；文件枚举顺序不影响结果。
+
+模型事件和 usage 使用两次异步、有界的物理 JSONL 扫描，核对同一文件身份和字节前缀 SHA-256。新追加的字节留到下次；改写/截断/读失败在队列提交前拒绝，cursor 仍由现有事务保护。读取上限为每文件 256 MiB、每记录 16 MiB、每轮 100,000 配置事件，超限保留旧统计并返回可重试错误。没有将上游的批量同步 readFileSync 移入热路径。
+
+保留旧 Qoder 完整 JSON EOF 记录的接纳合同；真正缺少 JSON 结束部分的尾行不提交。不完整发现、损坏行或未终止尾行不作为旧贡献消失的证据。发现 API 增加完整性结果，两个 sync 来源均传入该标记。历史修正继续撤回旧 model 桶并追加新桶快照，token/cache/会话/项目总量不变，不重写共享队列。
+
+定向回归与旧正确性测试 39 项通过，覆盖国际/CN、模型切换/Auto、未知日期、同时间顺序、历史更正、项目/其他来源、旧 EOF、半条记录、读取失败、两遍间改写及队列提交失败；日志 `/tmp/aitool-20261118-qoder-tests.log`。
+
+`scripts/acceptance/qoder-model-sync.cjs` 从两份旧 Auto 账本出发，分别执行国际/CN 两轮真实 CLI sync。两来源各保持 12 tokens，连同原有其他来源总量 33；第二轮追加字节为 0，其他来源前缀和 cursor 哨兵保留，自动上传关闭。日志 `/tmp/aitool-20261118-qoder-sync.log`。
+
+```sh
+node scripts/acceptance/qoder-model-sync.cjs
+```
+
+Q1 收尾：Node 24.22.0 全量测试 4,972 通过、12 条件跳过、0 失败/取消；日志 `/tmp/aitool-20261118-qoder-full-node.log`。旧完整 JSON EOF 回归保留原断言并通过。架构与 diff 校验通过。

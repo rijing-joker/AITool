@@ -14,6 +14,7 @@ const { isDeepStrictEqual } = require("node:util");
 const crypto = require("node:crypto");
 const { ensureDir, writeJson, chmod600IfPossible } = require("./fs");
 const { physicalJsonlRecords } = require("./jsonl-lines");
+const qoderRuntime = require("./qoder-runtime-models");
 const { readSqliteJsonRows, readSqliteJsonRowsAsync } = require("./sqlite-reader");
 const wsl = require("./wsl-probe");
 const { resolveInstallPaths } = require("./install-resolver");
@@ -6613,10 +6614,17 @@ function resolveQoderCnProjectsDir({ home = os.homedir(), env = process.env, pla
 }
 
 async function listQoderNewSessionFiles(projectsDir) {
+  return (await listQoderNewSessionFilesWithStatus(projectsDir)).files;
+}
+
+async function listQoderNewSessionFilesWithStatus(projectsDir) {
   const out = [];
-  if (!projectsDir || !fssync.existsSync(projectsDir)) return out;
+  let complete = true;
+  if (!projectsDir) return { files: out, complete: false };
   async function walk(dir) {
-    const entries = await safeReadDir(dir);
+    let entries;
+    try { entries = await fs.readdir(dir, { withFileTypes: true }); }
+    catch { complete = false; return; }
     for (const e of entries) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) {
@@ -6628,20 +6636,16 @@ async function listQoderNewSessionFiles(projectsDir) {
   }
   await walk(projectsDir);
   out.sort((a, b) => a.localeCompare(b));
-  return out;
+  return { files: out, complete };
 }
 
 function qoderNewModelFromRecord(record) {
   const msgModel = record?.message?.model;
-  const direct = typeof msgModel === "string" ? msgModel.trim() : "";
   // CN BYOK routes embed an install-local provider UUID in the model id
   // ("qoder-custom-<uuid>/glm-5.3-flash"). Keep the bare model id so bucket
   // keys stay stable across reinstalls and don't fragment per user; official
   // ids (e.g. "qmodel_38max") have no prefix and pass through unchanged.
-  const stripped = direct.replace(
-    /^qoder-custom-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\//i,
-    "",
-  );
+  const stripped = qoderRuntime.normalizeQoderModel(msgModel);
   return normalizeModelInput(stripped) || "qoder-agent";
 }
 
@@ -6754,6 +6758,7 @@ function qoderRowCountsAsUsage(totals) {
 
 async function parseQoderNewIncremental({
   sessionFiles,
+  scanComplete = true,
   cursors,
   queuePath,
   projectQueuePath,
@@ -6763,7 +6768,7 @@ async function parseQoderNewIncremental({
   publicRepoResolver,
 } = {}) {
   await ensureDir(path.dirname(queuePath));
-  const files = Array.isArray(sessionFiles) ? sessionFiles : [];
+  const files = Array.isArray(sessionFiles) ? [...new Set(sessionFiles)].sort() : [];
   // One-time migration: pre-#549 stored JSONL keys under the legacy "qoder"
   // cursor (same namespace as SQLite). Move them to the new isolated namespace
   // so history is not double-counted and legacy multi-install state is preserved.
@@ -6801,36 +6806,23 @@ async function parseQoderNewIncremental({
   const touchedBuckets = new Set();
   const cb = typeof onProgress === "function" ? onProgress : null;
 
+  const runtimeModels = await qoderRuntime.collectQoderRuntimeModels(files, qoderNewTimestampMs);
+  scanComplete &&= runtimeModels.complete;
+
   // Build current snapshot from all JSONL files
   const currentByKey = new Map();
   const fileCount = files.length;
   for (let fileIdx = 0; fileIdx < files.length; fileIdx++) {
     const filePath = files[fileIdx];
-    let raw;
-    try {
-      raw = await fs.readFile(filePath, "utf8");
-    } catch (_e) {
-      continue;
-    }
-    // Separator-agnostic: WSL installs are walked over \\wsl$ UNC paths where
-    // path.join emits backslashes (#307).
+    // The model pass and usage pass must agree on the same physical prefix.
     const isMainSession = !/[\\/]subagents[\\/]/.test(filePath);
-    const lines = raw.split("\n");
-    for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-      const line = lines[lineIdx];
-      if (!line.trim()) continue;
-      let record;
-      try {
-        record = JSON.parse(line);
-      } catch (_e) {
-        continue;
-      }
-      if (record?.type !== "assistant") continue;
+    const observed = await qoderRuntime.scanQoderRecords(filePath, async (record, lineIdx) => {
+      if (record?.type !== "assistant") return;
       const msg = record?.message;
-      if (!msg || msg.role !== "assistant") continue;
+      if (!msg || msg.role !== "assistant") return;
       // Skip synthetic sub-agent streaming chunks that carry no usage
       const usage = msg.usage;
-      if (!usage || typeof usage !== "object") continue;
+      if (!usage || typeof usage !== "object") return;
       const base = normalizeQoderNewTokens(usage);
       // Three independent admission signals, kept as a superset of the previous
       // behaviour — dropping any one regresses rows that used to count:
@@ -6844,14 +6836,14 @@ async function parseQoderNewIncremental({
       // the synthetic / cancelled / empty-call case we must not count.
       const isBillable = usage.billable !== false;
       const nominalCredits = readQoderNominalCredits(usage);
-      if (!base && !isBillable && nominalCredits <= 0) continue;
+      if (!base && !isBillable && nominalCredits <= 0) return;
       const timestampMs = qoderNewTimestampMs(record);
-      if (!timestampMs) continue;
+      if (!timestampMs) return;
       const bucketStart = toUtcHalfHourStart(new Date(timestampMs).toISOString());
-      if (!bucketStart) continue;
+      if (!bucketStart) return;
       const messageKey = qoderNewMessageKey(record, filePath, lineIdx);
-      if (!messageKey) continue;
-      const model = qoderNewModelFromRecord(record);
+      if (!messageKey) return;
+      const model = qoderRuntime.resolveQoderRuntimeModel(record, runtimeModels.bySession, qoderNewModelFromRecord(record), timestampMs, filePath, lineIdx);
       const totals = base ? {
         input_tokens: base.input_tokens,
         cached_input_tokens: base.cached_input_tokens,
@@ -6900,7 +6892,7 @@ async function parseQoderNewIncremental({
       // stands so a streamed rewrite (the later, final token counts) is what
       // gets booked — first-wins here would under-count subagent tokens.
       const existing = currentByKey.get(messageKey);
-      if (existing?.isMainSession && !isMainSession) continue;
+      if (existing?.isMainSession && !isMainSession) return;
       currentByKey.set(messageKey, {
         totals,
         bucketStart,
@@ -6910,7 +6902,8 @@ async function parseQoderNewIncremental({
         filePath,
         isMainSession,
       });
-    }
+    }, { snapshot: runtimeModels.snapshots.get(filePath) });
+    scanComplete &&= observed.complete;
     if (cb && (fileIdx % 50 === 0 || fileIdx === files.length - 1)) {
       cb({
         index: fileIdx + 1,
@@ -6929,6 +6922,7 @@ async function parseQoderNewIncremental({
   for (const [key, prev] of Object.entries(qoderState.messages)) {
     if (!key.startsWith("jsonl:")) continue;
     const cur = currentByKey.get(key);
+    if (!cur && !scanComplete) continue;
     const unchanged = cur
       && totalsKey(prev.totals) === totalsKey(cur.totals)
       && prev.bucketStart === cur.bucketStart
@@ -6966,6 +6960,7 @@ async function parseQoderNewIncremental({
         model: cur.model,
         projectKey: cur.projectKey,
         projectRef: cur.projectRef,
+        filePath: cur.filePath,
         updatedAt: new Date().toISOString(),
       };
       eventsAggregated += 1;
@@ -6997,6 +6992,7 @@ async function parseQoderNewIncremental({
       model: cur.model,
       projectKey: cur.projectKey,
       projectRef: cur.projectRef,
+      filePath: cur.filePath,
       updatedAt: new Date().toISOString(),
     };
     eventsAggregated += 1;
@@ -25669,6 +25665,7 @@ module.exports = {
   resolveQoderProjectsDir,
   resolveQoderCnProjectsDir,
   listQoderNewSessionFiles,
+  listQoderNewSessionFilesWithStatus,
   parseQoderNewIncremental: withCursorTransaction(parseQoderNewIncremental),
   resolveKiroBasePath,
   resolveKiroDbPath,

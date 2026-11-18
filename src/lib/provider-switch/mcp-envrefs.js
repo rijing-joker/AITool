@@ -61,7 +61,8 @@ function commandReferences(spec, resolveHome = false, env = process.env) {
   const out = structuredClone(spec);
   const convert = value => {
     if (typeof value !== "string") return value;
-    let text = value.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, '$${$1}');
+    let text = value.replace(/%USERPROFILE%/gi, '${USERPROFILE}')
+      .replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, '$${$1}');
     const home = env.HOME || env.USERPROFILE || require("node:os").homedir();
     if (text === "~") text = home;
     else if (/^~[/\\]/.test(text)) text = home + text.slice(1);

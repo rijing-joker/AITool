@@ -117,3 +117,16 @@ test("MCP command paths resolve per host without changing source references or w
   assert.equal(spec.command, "$HOME/bin/server");
   assert.throws(() => refs.projectReferences("codex", { command: "server", args: ["${TOKEN}"] }), /cannot interpolate/);
 });
+
+test("percent USERPROFILE expands only in MCP commands and arguments", () => {
+  const refs = require("../src/lib/provider-switch/mcp-envrefs");
+  const spec = { command: "%USERPROFILE%\\bin\\server", args: ["%UserProfile%/config", "%OTHER%", "$USERPROFILE/a", "~/b", "${USERPROFILE}/c"], env: { LITERAL: "%USERPROFILE%", TOKEN: "${TOKEN}" } };
+  const runtime = refs.resolveReferences(spec, { HOME: "/fixture home/$literal", USERPROFILE: "/other-home", TOKEN: "fixture-secret" });
+  assert.equal(runtime.command, "/fixture home/$literal\\bin\\server");
+  assert.deepEqual(runtime.args, ["/fixture home/$literal/config", "%OTHER%", "/fixture home/$literal/a", "/fixture home/$literal/b", "/fixture home/$literal/c"]);
+  assert.equal(runtime.env.LITERAL, "%USERPROFILE%");
+  assert.equal(spec.command, "%USERPROFILE%\\bin\\server");
+  const native = refs.projectReferences("codex", { command: "%USERPROFILE%/bin/server", args: ["~\\config"] });
+  assert.ok(!native.command.includes("%USERPROFILE%"));
+  assert.ok(!native.args[0].startsWith("~"));
+});

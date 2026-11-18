@@ -10,8 +10,9 @@
 | M1 | 完成，`1ba6da6` | MCP command/args 百分号 home 解析与合成路径/凭据边界回归 |
 | Q1 | 完成，`c880cb9` | 模型时间线、读取一致性、历史更正与两个来源的两轮真实 sync |
 | G1 | 完成，`ffe6bdb` | Gemini 原生协议分页、取消、凭据恢复与独立界面复核 |
-| H1 | 完成 | 真实 HTTP 流、预算耗尽、取消、界面和独立复核 |
-| A1、P1、P2、C1、R1 | 待实施 | 模型归属、价格、Claude 热切换、核心及插件联调 |
+| H1 | 完成，`eeeef59` | 真实 HTTP 流、预算耗尽、取消、界面和独立复核 |
+| A1 | 完成 | 逐次原生 generation/role/tier、账本与 transcript 一致、两轮实际 sync |
+| P1、P2、C1、R1 | 实施中 | 价格证据、成本、Claude 热切换、核心及插件联调 |
 | T1、S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
@@ -91,3 +92,17 @@ Gemini/OpenAI Chat/Responses 的可证明 reasoning-only token 上限结果单�
 ## A 阶段收尾
 
 最终样式与错误恢复调整前的阶段全量：Node 24.22.0 后端 5,004 通过、12 条件跳过、前端 1,277 通过；类型、copy/locale/UI-hardcode/guardrails 和生产构建通过。其后的 H1 调整以 25 后端/25 前端相关测试、类型、文案和重新构建/截图验收补齐，不把旧全量数当成重新运行。日志 `/tmp/aitool-20261118-stage-a-final-*.log` 和 `/tmp/aitool-20261118-health-*.log`。
+
+## A1：AGY 原生逐次模型归属
+
+新增共用 `antigravity-native.js`，保留已有有界 protobuf/usage 解码，读取 field-21 具体模型/tier，并用 field-19 的三个已核实 role alias 解析 Carbon/Argon/Hydrogen。generic Orchestrator / Gemini Flash 不覆盖具体 ID；未知 ID 和单独的 g1-pro 保留原值，不猜测它对应哪个 Gemini 版本；有具体 field-21 时，g1-pro 的该次生成由此 ID 归属。原始 base/tier 字段保留供本地读者核对。
+
+新 schema 通过 `steps.metadata` 的 field-20 / field-3 关联 generation index，包括省略的零；一次 SQLite 查询读取两表同一视图，显式关系覆盖旧 last_step_index，已关联的 generation 不再猜测另一步。旧无 steps 数据库仍可读。账本及 transcript 共用模型/usage 语义：fresh input、独立 cache、包含 reasoning 的 output 在各自既有列语义中转换，checksum 不另加。field-21 档位在模型归属中保留，价格归一化另由 lookup 处理。
+
+会话 reader 验证 native DB/WAL/SHM/journal 路径，加入缓存 revision；SHM 自身 read marks 的 mtime 不代表内容改变，只用其身份/extent，DB/WAL 保留完整 revision。未知 schema/锁/读取错误不伪造已解析模型；原有账本重试与 contributions rollback 保留。analytics 的 extractor revision 由 1 改为 2，历史模型移动追加 corrections，不替换共享队列。
+
+15 项新增回归和 56 项相关回归通过，涵盖具体 tier、planner/worker/generic/未知、零 generation index、legacy、cache-inclusive output/reasoning、账本/transcript 一致、WAL-only 变化、稳定 SHM revision、越界 DB 和读失败。Node 24.22.0 全量 5,019 通过、12 条件跳过、0 失败/取消；guardrails 和 diff 通过，日志 `/tmp/aitool-20261118-agy-{native,regressions,full-node,guardrails}.log`。
+
+`scripts/acceptance/agy-model-sync.cjs` 从 legacy model/extractor cursor 出发，在临时 home 和保留打开的 WAL writer 中执行两轮真实 CLI sync（自动上传关闭）。Carbon-high / Hydrogen 分别归属，AGY tokens 保持 30，加其他来源哨兵总量 39；第二轮追加 0 字节，原前缀与 cursor 哨兵保留。记录 `/tmp/aitool-20261118-agy-sync.log`。此脚本使用现有 analytics scanner 的 transcript.jsonl；原生 transcript_full.jsonl 的统一发现与 T3 roots 属于后续 T1，不把直接解析当成发现验收。
+
+固定模型 schema/role 来源：[cc-switch f37b4ba27513 native_models](https://github.com/farion1231/cc-switch/blob/f37b4ba27513/src-tauri/src/services/session_usage_agy/native_models.rs)；官方 [Orchestrator 模型说明](https://antigravity.google/docs/models) 于 2026-11-18 获取，证实同一任务在 Carbon/Argon planner 与 Hydrogen worker 间交接。未运行本机官方 AGY 二进制，也未验证 macOS/Windows 原生锁；这些不是本次读取合同已验证的能力。

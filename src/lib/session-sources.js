@@ -8,6 +8,7 @@ const path = require("node:path");
 const { readSqliteJsonRowsAsync } = require("./sqlite-reader");
 const { statusOf } = require("./session-tool-results");
 const addedSources = require("./session-new-sources");
+const agyNative = require("./antigravity-native");
 const APPS = [...addedSources.APPS, "agy", "hermes", "pi", "omp", "grokbuild", "opencode", "mcode", "kimi", "dsh"];
 const fileMetadata = new Map();
 const parse = value => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return null; } };
@@ -135,12 +136,12 @@ const literal = id => `'${id.replaceAll("'", "''")}'`;
 function isAgyTranscript(file) {
   return file.replaceAll("\\", "/").endsWith("/.system_generated/logs/transcript_full.jsonl");
 }
-async function query(file, sql, validate) {
+async function query(file, sql, validate, options = {}) {
   await validate(file);
   for (const suffix of ["-wal", "-shm"]) {
     try { await fs.lstat(file + suffix); await validate(file + suffix); } catch (error) { if (error.code !== "ENOENT") throw error; }
   }
-  return readSqliteJsonRowsAsync(file, sql, { readOnly: true, throwOnReadFailure: true, maxBuffer: 128 * 1024 * 1024 });
+  return readSqliteJsonRowsAsync(file, sql, { readOnly: true, throwOnReadFailure: true, maxBuffer: 128 * 1024 * 1024, ...options });
 }
 async function list(app, home, env, validate) {
   if (addedSources.APPS.includes(app)) return addedSources.list(app, home, env, validate);
@@ -288,13 +289,14 @@ function fold(app, values) {
       if (state.output != null || state.error) { message.toolResults ||= []; message.toolResults.push({ callId: part.callID || part.id || null, output: text(state.output) || String(state.error || ""), isError: state.status === "error", status: state.status === "error" ? "failed" : state.status === "completed" ? "success" : state.status }); }
     }
     const tokens = row.usage || row.tokens || (app === "agy" ? row : null);
-    if (app === "agy" && value.type === "USER_INPUT") {
+    if (app === "agy" && ["USER_INPUT", "USER_SETTINGS_CHANGE"].includes(value.type)) {
       const change = String(value.content || "").match(/Model Selection[^\n]*? to ([^\n`<]+)/);
       if (change) selectedModel = change[1].split(". ")[0].replace(/\.+$/, "").trim() || null;
     }
     let model = typeof row.model === "string" ? row.model : row.model?.id || row.modelID || (app === "agy" ? selectedModel : null);
     if (app === "agy" && model?.includes(" ")) model = model.toLowerCase().replace(/ \(/g,"-").replace(/[()]/g,"").trim().split(/\s+/).join("-");
     if (model) message.model = model;
+    if (app === "agy" && role === "assistant" && selectedModel && model !== selectedModel) message.requestModel = selectedModel;
     if (role === "assistant" && tokens && (app !== "agy" || value.status === "DONE")) {
       const n = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
       const entry = { inputTokens: n(tokens.input_tokens ?? tokens.input ?? tokens.inputTokens), outputTokens: n(tokens.output_tokens ?? tokens.output ?? tokens.outputTokens),
@@ -373,7 +375,22 @@ async function readFile(app, file, validate) {
   if (app === "grokbuild") { try { const metadata = path.join(path.dirname(file), "summary.json"); await validate(metadata); summary = parse(await fs.readFile(metadata,"utf8")); } catch {} }
   const header = rows.find(row => row.type === "session") || {};
   const titleSlot = app === "omp" ? rows.find(row => row.type === "title" && typeof row.title === "string")?.title : null;
-  if (app === "agy") { const latest = new Map(); for (const row of rows) if (Number.isInteger(row.step_index)) latest.set(row.step_index, row); rows = [...latest].sort((a, b) => a[0] - b[0]).map(([, row]) => row); }
+  if (app === "agy") {
+    const latest = new Map();
+    for (const row of rows) if (Number.isInteger(row.step_index)) latest.set(row.step_index, row);
+    const db = agyNative.resolveDatabasePath(file);
+    let generations = new Map();
+    if (db) {
+      try { await fs.lstat(db); await validate(db); generations = await agyNative.readGenerations(db, (target, sql, options) => query(target, sql, validate, options)); }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+    rows = [...latest].sort((a, b) => a[0] - b[0]).map(([, row]) => {
+      const generation = row.type === "PLANNER_RESPONSE" && row.status === "DONE" ? generations.get(row.step_index) : null;
+      if (!generation) return row;
+      const usage = agyNative.nativeUsage(generation);
+      return { ...row, ...(generation.model ? { model: /\s/.test(generation.model) ? agyNative.modelIdOf(generation.model) : generation.model } : {}), ...(usage ? { usage } : {}) };
+    });
+  }
   if (app === "pi" || app === "omp") {
     if (header.version === 0) throw new Error("Unsupported Pi session version");
     if ((header.version || 1) < 2) { let previous = null; rows = rows.map((row, index) => { if (row.type === "session") return row; const next = { ...row, id: `legacy-${index}`, parentId: previous }; previous = next.id; return next; }); }
@@ -425,6 +442,13 @@ async function dependencies(app, source, validate) {
   if (app === "dsh") return dshDependencies(file, validate);
   const files = [await validate(file)];
   if (app === "kimi") files.push(await kimiStatePath(file, validate));
+  if (app === "agy") {
+    const db = agyNative.resolveDatabasePath(file);
+    if (db) for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+      try { await fs.lstat(db + suffix); files.push(await validate(db + suffix)); }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+  }
   if (id !== null) for (const suffix of ["-wal", "-shm"]) { try { await fs.lstat(file + suffix); files.push(await validate(file + suffix)); } catch (error) { if (error.code !== "ENOENT") throw error; } }
   if (app === "opencode" && id === null) {
     const storage = file.slice(0, file.lastIndexOf(`${path.sep}session${path.sep}`));

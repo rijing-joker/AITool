@@ -10,7 +10,7 @@ const kimi = require("../src/lib/provider-switch/kimi");
 const refs = require("../src/lib/provider-switch/kimi-model-references");
 
 const provider = { type: "openai", api_key: "fixture-key", base_url: "https://fixture.test/v1" };
-const model = (owner, extra = {}) => ({ provider: owner, model: "fixture-model", max_context_size: 8192, capabilities: ["thinking"], support_efforts: ["medium", "high"], ...extra });
+const model = (owner, extra = {}) => ({ provider: owner, model: "fixture-model", max_context_size: 8192, capabilities: ["thinking"], support_efforts: ["medium", "high"], off_effort: "none", ...extra });
 function document() {
   return {
     providers: { keep: provider, relay: provider },

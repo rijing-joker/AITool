@@ -58,6 +58,7 @@ import { ProviderEnvBanner } from "./provider-env-banner";
 import { ProviderSkillsPanel } from "./provider-skills-panel";
 import { ProviderAgyAccounts } from "./provider-agy-accounts";
 import { ProviderKimiAccounts } from "./provider-kimi-accounts";
+import { ProviderKimiOptions } from "./provider-kimi-options";
 import { ClientOptionsPanel } from "./client-options-panel";
 import { ProviderCodexGlobals } from "./provider-codex-globals";
 import { ProviderCodexClient } from "./provider-codex-client";
@@ -524,10 +525,11 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
   const [utilityEditor, setUtilityEditor] = useState({ open: false, dirty: false, busy: false });
   const [auxEditor, setAuxEditor] = useState({ dirty: false, busy: false });
   const [clientOptionsEditor, setClientOptionsEditor] = useState({ dirty: false, busy: false });
+  const [kimiOptionsEditor, setKimiOptionsEditor] = useState({ dirty: false, busy: false });
   const [pendingApp, setPendingApp] = useState(null);
   const selectApp = (next) => {
-    if (next === activeApp || clientOptionsEditor.busy) return;
-    if (clientOptionsEditor.dirty) setPendingApp(next);
+    if (next === activeApp || clientOptionsEditor.busy || kimiOptionsEditor.busy) return;
+    if (clientOptionsEditor.dirty || kimiOptionsEditor.dirty) setPendingApp(next);
     else setActiveApp(next);
   };
   const onUtilityEditorState = useCallback((next) => setUtilityEditor(next), []);
@@ -600,10 +602,10 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
     // "mcp" and "prompts" are tool tabs — not apps, so the visible-apps
     // filter doesn't apply to them.
     if (activeApp === "mcp" || activeApp === "prompts" || activeApp === "skills") return;
-    if (!clientOptionsEditor.dirty && !clientOptionsEditor.busy && !visibleApps.some(({ id }) => id === activeApp) && visibleApps.length > 0) {
+    if (!clientOptionsEditor.dirty && !clientOptionsEditor.busy && !kimiOptionsEditor.dirty && !kimiOptionsEditor.busy && !visibleApps.some(({ id }) => id === activeApp) && visibleApps.length > 0) {
       setActiveApp(visibleApps[0].id);
     }
-  }, [visibleApps, activeApp, clientOptionsEditor.dirty, clientOptionsEditor.busy]);
+  }, [visibleApps, activeApp, clientOptionsEditor.dirty, clientOptionsEditor.busy, kimiOptionsEditor.dirty, kimiOptionsEditor.busy]);
 
   // Card presentation: provider record + preset-derived avatar styling.
   const providerRows = useMemo(() => {
@@ -899,8 +901,8 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
     }
   }, [activeApp, refreshBackups, restoreTarget]);
 
-  const editorDirty = (dialogOpen && dialogDirty) || utilityEditor.dirty || auxEditor.dirty || clientOptionsEditor.dirty;
-  const editorBusy = (dialogOpen && dialogSaving) || utilityEditor.busy || auxEditor.busy || clientOptionsEditor.busy;
+  const editorDirty = (dialogOpen && dialogDirty) || utilityEditor.dirty || auxEditor.dirty || clientOptionsEditor.dirty || kimiOptionsEditor.dirty;
+  const editorBusy = (dialogOpen && dialogSaving) || utilityEditor.busy || auxEditor.busy || clientOptionsEditor.busy || kimiOptionsEditor.busy;
   const directoryDisabled = Boolean(busy || editorDirty || editorBusy || dialogOpen || failoverDialogOpen || failoverSaving || backupDialog || switchTarget || deleteTarget || restoreTarget);
 
   return (
@@ -912,10 +914,10 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
         description={copy("shared.unsaved.description")}
         confirmLabel={copy("shared.unsaved.discard")}
         cancelLabel={copy("shared.unsaved.keep_editing")}
-        busy={clientOptionsEditor.busy}
+        busy={clientOptionsEditor.busy || kimiOptionsEditor.busy}
         onCancel={() => setPendingApp(null)}
         onConfirm={() => {
-          if (clientOptionsEditor.busy || pendingApp === null) return;
+          if (clientOptionsEditor.busy || kimiOptionsEditor.busy || pendingApp === null) return;
           setActiveApp(pendingApp);
           setPendingApp(null);
         }}
@@ -1024,6 +1026,7 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
       {activeApp === "agy" ? <ProviderAgyAccounts /> : null}
       {activeApp === "claude" ? <ProviderClaudeAccounts /> : null}
       {activeApp === "kimi" ? <ProviderKimiAccounts /> : null}
+      {activeApp === "kimi" ? <ProviderKimiOptions onEditorStateChange={setKimiOptionsEditor} revision={status} /> : null}
       {activeApp === "codex" ? <ManagedCatalogRefresh onRefreshed={refreshStatus} /> : null}
       {activeApp === "dsh" ? <ProviderDshAccount /> : null}
       {activeApp === "codex" ? <ProviderCodexClient revision={status} /> : null}

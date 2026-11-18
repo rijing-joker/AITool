@@ -876,6 +876,16 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       if (!requireMutation()) return true;
       json(res, { ok: true, ...await withProjectionLock("codex", () => require("./catalog-refresh").refresh()) }); return true;
     }
+    if (p === `${prefix}/kimi/runtime-options`) {
+      if (!requireMutation()) return true;
+      const options = require("./kimi-options");
+      if (method === "GET") json(res, { ok: true, ...await options.read() });
+      else if (method === "PUT") {
+        const body = await readJsonBody(req);
+        json(res, { ok: true, ...await withProjectionLock("kimi", () => options.save(body.config, body.revision)) });
+      } else json(res, { ok: false, error: "Method not allowed" }, 405);
+      return true;
+    }
     if (p.startsWith(`${prefix}/kimi/accounts`)) {
       if (!requireMutation()) return true;
       const accounts = require("./kimi-accounts").manager();

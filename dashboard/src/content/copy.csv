@@ -4096,3 +4096,30 @@ skills.repo.error.invalid,ui,SkillsPage,RepoManager,invalid,"Check the public HT
 skills.repo.error.unavailable,ui,SkillsPage,RepoManager,unavailable,"The repository could not be read. Check the connection and public source, then retry.",,active
 skills.repo.discovery_unavailable,ui,SkillsPage,RepoManager,discovery_unavailable,Some sources could not be checked. Discovery results may be incomplete.,,active
 skills.repo.retry,ui,SkillsPage,RepoManager,retry,Retry discovery,,active
+pswitch.kimi.options.title,ui,ProviderSwitchPage,ProviderKimiOptions,title,Runtime thinking and subagents,,active
+pswitch.kimi.options.hint,ui,ProviderSwitchPage,ProviderKimiOptions,hint,Edit native Kimi settings for this configuration directory. Save all changes together; provider presets and login credentials stay separate.,,active
+pswitch.kimi.options.main,ui,ProviderSwitchPage,ProviderKimiOptions,main,Current main model: {{model}},,active
+pswitch.kimi.options.inherit,ui,ProviderSwitchPage,ProviderKimiOptions,inherit,Inherit native default,,active
+pswitch.kimi.options.thinking,ui,ProviderSwitchPage,ProviderKimiOptions,thinking,Main model thinking,,active
+pswitch.kimi.options.main_effort,ui,ProviderSwitchPage,ProviderKimiOptions,main_effort,Main model effort,,active
+pswitch.kimi.options.on,ui,ProviderSwitchPage,ProviderKimiOptions,on,Enabled,,active
+pswitch.kimi.options.off,ui,ProviderSwitchPage,ProviderKimiOptions,off,Disabled,,active
+pswitch.kimi.options.secondary,ui,ProviderSwitchPage,ProviderKimiOptions,secondary,Subagent models,,active
+pswitch.kimi.options.default,ui,ProviderSwitchPage,ProviderKimiOptions,default,Default subagent model,,active
+pswitch.kimi.options.pool_effort,ui,ProviderSwitchPage,ProviderKimiOptions,pool_effort,Shared pool effort,,active
+pswitch.kimi.options.pool,ui,ProviderSwitchPage,ProviderKimiOptions,pool,Use an explicit subagent pool,,active
+pswitch.kimi.options.description,ui,ProviderSwitchPage,ProviderKimiOptions,description,Purpose for {{model}},,active
+pswitch.kimi.options.empty,ui,ProviderSwitchPage,ProviderKimiOptions,empty,No native model aliases are configured. Add a provider or sign in first.,,active
+pswitch.kimi.options.no_common_effort,ui,ProviderSwitchPage,ProviderKimiOptions,no_common_effort,These models have no shared explicit effort. Keep the inherited default or revise the pool.,,active
+pswitch.kimi.options.save,ui,ProviderSwitchPage,ProviderKimiOptions,save,Save runtime options,,active
+pswitch.kimi.options.reset,ui,ProviderSwitchPage,ProviderKimiOptions,reset,Restore inheritance in draft,,active
+pswitch.kimi.options.saved,ui,ProviderSwitchPage,ProviderKimiOptions,saved,Runtime options saved to the native configuration.,,active
+pswitch.kimi.options.environment,ui,ProviderSwitchPage,ProviderKimiOptions,environment,KIMI_MODEL_THINKING_EFFORT controls main thinking. Change that environment setting before editing it here.,,active
+pswitch.kimi.options.reload_hint,ui,ProviderSwitchPage,ProviderKimiOptions,reload_hint,Your draft is retained. Cancel the draft before loading the latest native settings.,,active
+pswitch.kimi.options.error.conflict,ui,ProviderSwitchPage,ProviderKimiOptions,conflict,The native configuration changed. Your draft is retained; cancel it and reload before retrying.,,active
+pswitch.kimi.options.error.environment,ui,ProviderSwitchPage,ProviderKimiOptions,environment,An environment setting controls thinking. Change it before saving this option.,,active
+pswitch.kimi.options.error.always,ui,ProviderSwitchPage,ProviderKimiOptions,always,This model cannot disable thinking. Keep it enabled or choose a main model with a supported disabled mode.,,active
+pswitch.kimi.options.error.effort,ui,ProviderSwitchPage,ProviderKimiOptions,effort,The selected effort is unsupported. Choose an effort shared by the selected models or inherit the default.,,active
+pswitch.kimi.options.error.pool,ui,ProviderSwitchPage,ProviderKimiOptions,pool,An explicit pool needs at least one model and a default that belongs to the pool. Remove missing aliases or revise the default.,,active
+pswitch.kimi.options.error.generic,ui,ProviderSwitchPage,ProviderKimiOptions,generic,"Runtime options could not be saved or loaded. Keep your draft, check the native configuration and retry.",,active
+pswitch.kimi.options.purpose,ui,ProviderSwitchPage,ProviderKimiOptions,purpose,Purpose,,active

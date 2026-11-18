@@ -17,8 +17,9 @@
 | C1 | 完成，`d93ac85` | 两阶段撤销、102项组合回归、原生会话、48张界面证据与独立复核/文档比对 |
 | R1 | 完成，`4bbd086` | 新安装 pin/插件 SDK 8.0.76，隔离四协议/WS/owner/插件重载与阶段全量 |
 | T1 | 完成，`d94d8ff` | 共用 native/T3/managed 根、复制去重、旧 cursor、两轮 sync、reader/FTS/status |
-| S1 | 完成 | 多 forge 来源、不可变 commit、96 项合同回归与 80 张真实 API 界面证据；独立修复评分 ship |
-| K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
+| S1 | 完成，`2eaae74` | 多 forge 来源、不可变 commit、96 项合同回归与 80 张真实 API 界面证据；独立修复评分 ship |
+| K2 | 已完成 | 原生运行选项、草稿/环境保护、官方CLI与真实API界面验收；平台/账号限制见下文 |
+| A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
@@ -240,3 +241,15 @@ S1 快照的 Node24.22.0 全量：5,095通过、12条件跳过、0失败，日�
 `scripts/acceptance/skill-forges-ui.mjs` 使用真实鉴权本地API、独立HOME、原生Skill目录和production Dashboard。80张最终截图覆盖简/繁、明/暗、1440/390 × 来源/托管错误/保存中/已保存/安装错误/已安装/Tab焦点/发现错误/折叠错误/重试成功，共305次fixture仓库请求，0浏览器错误。安装失败不创建registry行，安装→更新→卸载→恢复保留最新commit和targets；折叠来源管理后仍显示未知/部分发现及重试，失败不冒充正常空列表。
 
 独立完整复核要求所有仓库错误本地化，以及发现失败在折叠后仍可见；两轮修复评分最后将两项均判resolved / `disposition: ship`，此评分只覆盖该修复清单。机械detector在本次续接运行一次，无发现，没有随评分重跑。Fresh documenter检查源与最终截图，commit的mono规则已补齐，PRODUCT.md、DESIGN.md和sidecar原字节保留；既有neutral/radius等漂移仅报告。截图、复核、评分与文档证据位于本地 `.impeccable/review/20261118/skill-forges/`。物理手机、屏幕阅读器、登录/私有forge、其他平台的原生投影未验收；首版只支持公开HTTPS。详见 [仓库来源与恢复](skills-repositories.md)。
+
+## K2：Kimi 原生运行选项
+
+鉴权 GET/PUT `/api/provider-switch/kimi/runtime-options` 与 inline editor 直接管理当前原生 `[thinking]` / `[secondary_model]`，独立于供应商预设和 OAuth。revision 含 scope、路径、文件身份、纳秒时间与完整文本；原生/投影锁、当前目录重验和恢复事务保护保存。共用 K1 引用检查已包含主模型思考及子代理继承 effort；未知字段、providers/models 和凭据保留。关闭思考保留 effort，恢复继承只清除 owned 字段。`KIMI_MODEL_THINKING_EFFORT` 仅暴露是否覆盖，不返回原文。官方 schema 证实 OpenAI 思考模型关闭须声明 `off_effort`，模型事实、写入校验和界面均据此限制。
+
+页面已有未保存保护覆盖应用、路由及目录切换；外部冲突保留 draft，撤销后显式 reload。读/写分别显示 loading/saving，用途输入具有可见本地化 label，空池及无关闭能力说明就近显示。详见 [操作与恢复](kimi-runtime-options.md)。
+
+Node 24.22.0 相关后端45项通过；初次全量5,100通过、1项既有Command Code失败、12跳过，该文件隔离69项通过，随后全量重跑5,101通过、12跳过、0失败（`/tmp/aitool-resume-k2-full-node-final.log`）。没有修改该Command Code代码或测试，不宣称修复。前端最终复核小修前全量1,294通过/172文件；小修后相关20项通过。类型、copy/locale/UI-hardcode/guardrails、production build与diff通过（`/tmp/aitool-resume-k2-review-fix-checks.log`）。
+
+官方Linux Kimi 2.6.2 release/checksum 已核验，归档 SHA256 `4674a0f54c055336b497bab1502684c718819e7896cb895a2999f5dcc3960387`。隔离HOME中经 AiTool 保存的pool、disabled thinking和reset均被实际CLI成功加载，各只执行一次loopback fixture inference，凭据保留；不包含真实账号/模型调用。复现脚本 `scripts/acceptance/kimi-runtime-options.cjs`。
+
+真实鉴权运行API与production Dashboard取得128张最终截图、56次GET/PUT、0浏览器错误（`scripts/acceptance/kimi-options-ui.mjs`）：简/繁、明/暗、1440/390覆盖loading/pool/disabled/invalid-pool/empty-purpose/unsaved/saving/saved/conflict/focused-conflict/reload/inheritance/actions/keyboard/off-unavailable/empty-pool。focused captures展示滚动区下部恢复和操作；普通手机顶部截图不声称展示所有footer。独立完整复核提出可见用途label与GET误报saving，两项已修复并评分resolved/ship，该verdict仅覆盖修复清单。detector一次无发现未重跑；fresh documenter核对全部128文件及代表渲染，无新增系统冲突，既有radius/neutral/Card文档漂移仅报告。证据保留本地 `.impeccable/review/20261118/kimi-options/`，PRODUCT/DESIGN/sidecar保持原样。Windows/macOS原生CLI、真实账号、物理手机、屏幕阅读器待验证。

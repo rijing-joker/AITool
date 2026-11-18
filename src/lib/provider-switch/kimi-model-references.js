@@ -33,6 +33,7 @@ function modelRuntimeFacts(model) {
     capabilities, efforts, alwaysThinking,
     thinking: alwaysThinking || merged.adaptive_thinking === true || capabilities.includes("thinking"),
     defaultEffort: normalized(merged.default_effort),
+    offEffort: normalized(merged.off_effort),
   };
 }
 
@@ -40,6 +41,13 @@ function supportsEffort(model, effort) {
   const facts = modelRuntimeFacts(model);
   if (effort === "off") return !facts.alwaysThinking;
   return facts.thinking && (facts.efforts.length === 0 || effort === "on" || facts.efforts.includes(effort));
+}
+
+function canDisableThinking(doc, model) {
+  const facts = modelRuntimeFacts(model), protocol = normalized(model?.overrides?.protocol || model?.protocol || doc.providers?.[model?.provider]?.type);
+  // Kimi's OpenAI adapters need a declared wire value (e.g. none) to retract
+  // default reasoning. Other native protocols have their own disabled shape.
+  return !facts.alwaysThinking && (!facts.thinking || !["openai", "openai_responses"].includes(protocol) || Boolean(facts.offEffort));
 }
 
 function validateModelReferences(doc) {
@@ -71,14 +79,21 @@ function validateModelReferences(doc) {
     }
     if (merged.adaptive_thinking !== undefined && typeof merged.adaptive_thinking !== "boolean") throw new Error(`Kimi Code models.${alias}.adaptive_thinking must be a boolean`);
     if (merged.default_effort !== undefined && typeof merged.default_effort !== "string") throw new Error(`Kimi Code models.${alias}.default_effort must be a string`);
+    if (merged.off_effort !== undefined && typeof merged.off_effort !== "string") throw new Error(`Kimi Code models.${alias}.off_effort must be a string`);
   }
   const effort = normalized(section?.default_effort);
-  if (pool && effort) for (const alias of Object.keys(pool.models)) {
-    if (!supportsEffort(models[alias], effort)) {
+  const secondaryAliases = pool ? Object.keys(pool.models) : doc.default_model ? [doc.default_model] : [];
+  if (effort) for (const alias of secondaryAliases) {
+    if (!supportsEffort(models[alias], effort) || effort === "off" && !canDisableThinking(doc, models[alias])) {
       throw new Error(`Kimi Code secondary_model.default_effort '${effort}' is not supported by model '${alias}'`);
     }
   }
+  if (doc.thinking !== undefined && !object(doc.thinking)) throw Object.assign(new Error("KIMI_OPTIONS_SHAPE"), { code: "KIMI_OPTIONS_SHAPE" });
+  const thinking = doc.thinking || {}, main = models[doc.default_model];
+  if (thinking.enabled !== undefined && typeof thinking.enabled !== "boolean" || thinking.effort !== undefined && typeof thinking.effort !== "string") throw Object.assign(new Error("KIMI_OPTIONS_SHAPE"), { code: "KIMI_OPTIONS_SHAPE" });
+  if (main && thinking.enabled === false && !canDisableThinking(doc, main)) throw Object.assign(new Error("KIMI_OPTIONS_CANNOT_DISABLE"), { code: "KIMI_OPTIONS_CANNOT_DISABLE" });
+  if (thinking.enabled !== false && normalized(thinking.effort) && (!main || !supportsEffort(main, normalized(thinking.effort)))) throw Object.assign(new Error("KIMI_OPTIONS_MAIN_EFFORT"), { code: "KIMI_OPTIONS_MAIN_EFFORT" });
   return doc;
 }
 
-module.exports = { subagentModelPool, collectModelReferences, modelRuntimeFacts, supportsEffort, validateModelReferences };
+module.exports = { subagentModelPool, collectModelReferences, modelRuntimeFacts, supportsEffort, canDisableThinking, validateModelReferences };

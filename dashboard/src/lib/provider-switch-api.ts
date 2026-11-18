@@ -362,6 +362,8 @@ export const providerSwitchApi = {
   launchAgy(id: string) { return mutate("/api/provider-switch/agy/launch", "POST", { id }); },
   launchNative(app: "dsh" | "omp", id: string) { return mutate("/api/provider-switch/launch", "POST", { app, id }); },
   getCodexSubagents(): Promise<CodexSubagentsResult> { return get("/api/provider-switch/codex/subagents"); },
+  getKimiRuntimeOptions(signal?: AbortSignal): Promise<any> { return mutate("/api/provider-switch/kimi/runtime-options", "GET", undefined, signal); },
+  saveKimiRuntimeOptions(config: any, revision: string, signal?: AbortSignal): Promise<any> { return mutate("/api/provider-switch/kimi/runtime-options", "PUT", { config, revision }, signal); },
   saveCodexSubagents(config: CodexGlobalSubagents, revision: string): Promise<CodexSubagentsResult> { return mutate("/api/provider-switch/codex/subagents", "PUT", { config, revision }); },
   migrateHermesId(id: string): Promise<{ ok: true; slotKey: string }> {
     return mutate("/api/provider-switch/hermes/migrate-id", "POST", { id });

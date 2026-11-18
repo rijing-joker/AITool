@@ -19,6 +19,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [magpie-integration.md](magpie-integration.md) | MCP 检查/envref/过滤、诊断、组合方案、分发、WorkBuddy/Zed、订阅适配、工具/路由 |
+| [kimi-runtime-options.md](kimi-runtime-options.md) | Kimi 主模型思考、子代理池、原生 revision 保存与草稿保护 |
 | [copilot-proxy.md](copilot-proxy.md) | Copilot CLI / VS Code 连接、模型选择和恢复 |
 | [opencode-free-integration.md](opencode-free-integration.md) | 可选免费模型目录、独立 adapter、生命周期及限制 |
 | [openclaw-integration.md](openclaw-integration.md) | OpenClaw 统计接入与兼容处理 |

@@ -681,6 +681,7 @@ export function ProviderEditDialog({
   const [speedTestOpen, setSpeedTestOpen] = useState(false);
   const [fetchedModels, setFetchedModels] = useState(null);
   const [fetchState, setFetchState] = useState("idle");
+  const [fetchError, setFetchError] = useState(null);
   // models.dev per-model metadata (normalized id → context window / reasoning
   // efforts) for the codex catalog fill; {} means tried-and-unavailable.
   const [modelMetadata, setModelMetadata] = useState(null);
@@ -1036,20 +1037,33 @@ export function ProviderEditDialog({
   // the sequence, clears the stale list, and voids an in-flight response for
   // the old identity.
   const fetchModelsSeqRef = useRef(0);
+  const fetchModelsAbortRef = useRef(null);
   useEffect(() => {
-    if (!open) return;
     fetchModelsSeqRef.current += 1;
+    fetchModelsAbortRef.current?.abort();
+    fetchModelsAbortRef.current = null;
+    if (!open) return;
     setFetchedModels(null);
     setFetchState("idle");
-  }, [open, currentEndpoint, currentApiKey, meta.isFullUrl, meta.localProxyRequestOverrides?.headers]);
+    setFetchError(null);
+    return () => {
+      fetchModelsSeqRef.current += 1;
+      fetchModelsAbortRef.current?.abort();
+      fetchModelsAbortRef.current = null;
+    };
+  }, [open, app, currentEndpoint, currentApiKey, selectedPreset?.modelsUrl, meta.apiFormat, meta.isFullUrl, meta.localProxyRequestOverrides?.headers]);
 
   const fetchModels = useCallback(async () => {
-    if (fetchState === "loading") return;
-    const seq = fetchModelsSeqRef.current;
+    if (fetchModelsAbortRef.current) return;
+    const seq = ++fetchModelsSeqRef.current;
+    const controller = new AbortController();
+    fetchModelsAbortRef.current = controller;
     setFetchState("loading");
+    setFetchError(null);
     try {
       const res = await providerSwitchApi.fetchModels({
         app,
+        apiFormat: meta.apiFormat,
         baseUrl: currentEndpoint,
         apiKey: currentApiKey,
         modelsUrl: selectedPreset?.modelsUrl,
@@ -1057,7 +1071,7 @@ export function ProviderEditDialog({
         // cc-switch 315aeda: gateways behind header overrides need them on the
         // /v1/models probe too; invalid JSON falls back server-side.
         requestHeaders: meta.localProxyRequestOverrides?.headers,
-      });
+      }, controller.signal);
       if (seq !== fetchModelsSeqRef.current) return; // identity changed mid-flight
       setFetchedModels(res.models);
       setFetchState("done");
@@ -1070,13 +1084,15 @@ export function ProviderEditDialog({
     } catch (err) {
       if (seq !== fetchModelsSeqRef.current) return;
       setFetchState("idle");
-      showToast({
-        title: copy("pswitch.models.fetch_failed", {
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      });
+      const message = err?.payload?.code === "MODEL_DISCOVERY_CREDENTIALS"
+        ? copy("pswitch.models.credentials_invalid")
+        : copy("pswitch.models.fetch_failed", { error: err instanceof Error ? err.message : String(err) });
+      setFetchError(message);
+      showToast({ title: message });
+    } finally {
+      if (fetchModelsAbortRef.current === controller) fetchModelsAbortRef.current = null;
     }
-  }, [app, currentApiKey, currentEndpoint, ensureModelMetadata, fetchState, meta.isFullUrl, meta.localProxyRequestOverrides, selectedPreset]);
+  }, [app, currentApiKey, currentEndpoint, ensureModelMetadata, meta.apiFormat, meta.isFullUrl, meta.localProxyRequestOverrides, selectedPreset]);
 
   // --- claude model roles helpers ---
   const oneMOn = (role) => String(getPath(draft, role.modelPath) ?? "").endsWith("[1m]");
@@ -1750,7 +1766,7 @@ export function ProviderEditDialog({
                         ) : null}
                       </FieldLabel>
                       <SecretInput
-                        value={app === "codex" ? codexApiKeyOf(draft) : app === "opencode" ? currentApiKey : String(getPath(draft, resolveAdditivePath(field.path)) ?? "")}
+                        value={app === "codex" ? codexApiKeyOf(draft) : ["claude", "opencode"].includes(app) ? currentApiKey : String(getPath(draft, resolveAdditivePath(field.path)) ?? "")}
                         onChange={(value) => setFieldValue(field, value)}
                         placeholder={field.placeholderKey ? copy(field.placeholderKey) : field.placeholder}
                         ariaLabel={copy(field.labelKey)}
@@ -1927,6 +1943,12 @@ export function ProviderEditDialog({
             />
           ) : null}
 
+          {fetchError && app !== "claude" ? (
+            <p role="alert" className="break-words text-xs text-red-600 dark:text-red-400">
+              {fetchError}
+            </p>
+          ) : null}
+
           {showAdvancedToggle ? (
             <div className="rounded-xl border border-oai-gray-200 dark:border-oai-gray-800">
               <button
@@ -1968,6 +1990,11 @@ export function ProviderEditDialog({
                         </button>
                       </span>
                     </FieldLabel>
+                    {fetchError ? (
+                      <p role="alert" className="mb-2 break-words text-xs text-red-600 dark:text-red-400">
+                        {fetchError}
+                      </p>
+                    ) : null}
                     <div className="space-y-2">
                       {CLAUDE_MODEL_ROLES.map((role) => (
                         <div

@@ -1585,6 +1585,7 @@
   "pswitch.models.fetch_success": "取得 {{count}} 個模型。",
   "pswitch.models.fetch_empty": "端點沒有回傳模型。",
   "pswitch.models.fetch_failed": "取得模型清單失敗：{{error}}",
+  "pswitch.models.credentials_invalid": "API Key 無效。請檢查金鑰和端點後重試。",
   "dashboard.banner.leaderboard_title": "查看排行榜",
   "dashboard.banner.leaderboard_subtitle": "比較全球使用者用量",
   "dashboard.banner.join_title": "加入排行榜",

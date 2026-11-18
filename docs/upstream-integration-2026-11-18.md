@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | K1 | 完成，`cdda7ea` | 共用写前校验、59 项相关测试、Linux Kimi 2.6.2 原生有效配置请求 |
 | M1 | 完成，`1ba6da6` | MCP command/args 百分号 home 解析与合成路径/凭据边界回归 |
-| Q1 | 完成 | 模型时间线、读取一致性、历史更正与两个来源的两轮真实 sync |
-| G1 | 待实施 | Gemini 原生发现、分页与编辑状态失效 |
+| Q1 | 完成，`c880cb9` | 模型时间线、读取一致性、历史更正与两个来源的两轮真实 sync |
+| G1 | 完成 | Gemini 原生协议分页、取消、凭据恢复与独立界面复核 |
 | H1 | 待实施 | Interactions SSE、预算状态与完整 UI |
 | A1、P1、P2、C1、R1 | 待实施 | 模型归属、价格、Claude 热切换、核心及插件联调 |
 | T1、S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
@@ -63,3 +63,13 @@ node scripts/acceptance/qoder-model-sync.cjs
 ```
 
 Q1 收尾：Node 24.22.0 全量测试 4,972 通过、12 条件跳过、0 失败/取消；日志 `/tmp/aitool-20261118-qoder-full-node.log`。旧完整 JSON EOF 回归保留原断言并通过。架构与 diff 校验通过。
+
+## G1：Gemini 原生模型发现
+
+Gemini 默认协议、Claude gemini_native 与 Pi google-generative-ai 通过 `/v1beta/models` 和 `x-goog-api-key` 发现；版本后缀归一化，显式完整模型地址保留。原生响应仅跟随同 origin 的 pageToken，最多 10 页、500 模型和 8 MiB；超时与取消贯穿全部页，redirect 不转发 key。Pi 环境凭据仍受模型地址 origin 限制。
+
+编辑器身份、协议变更与关闭会中止浏览器和上游请求，并丢弃迟到结果。错误使用本地化凭据恢复说明，保留草稿与输入。修正 Claude key 输入读取旧 preset 的问题，使显示、编辑和请求使用相同当前 key。模型菜单显示完整长 ID，支持有界滚动、40px 控件与 Escape 返回焦点。
+
+验收：54 项后端相关测试与 47 项前端相关测试通过；最终 nullable pageToken 回归在 10 项定向测试中再次通过。Typecheck、生产构建、copy/locale/UI-hardcode/guardrails 与 diff 校验通过。真实本地 API 和合成 native 上游完成 24 个截图：简/繁、明/暗、1440/390 的凭据错误、loading 与 500 模型列表。浏览器确认 native header、draft key、无页面横向溢出和 Escape，16 次上游请求；脚本 `scripts/acceptance/gemini-models-ui.mjs`。
+
+Impeccable 独立复核要求长 ID 可辨与 placeholder 对比达标；修复后同一 reviewer 将两项均判 resolved / ship，测得明暗对比 7.81:1 / 7.85:1。此 verdict 只覆盖两项修复；初次完整审查和截图、文档比对保留在本地 `.impeccable/review/20261118/gemini/`，机械 detector 无发现且只运行一次。未执行真实 Google key、原生 Gemini CLI、物理手机或屏幕阅读器验收。

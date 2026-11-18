@@ -26,6 +26,16 @@ function deferred() {
   return { promise, resolve };
 }
 
+async function modelFetchFixture() {
+  const callbacks = props();
+  callbacks.editing.settingsConfig = structuredClone(base);
+  callbacks.editing.meta = { localProxyRequestOverrides: { headers: '{"X-Tenant":"fixture"}' } };
+  const view = render(<ProviderEditDialog {...callbacks} />);
+  const buttons = await screen.findAllByRole("button", { name: "pswitch.models.fetch" });
+  const button = buttons.find(item => item.textContent.includes("pswitch.models.fetch"));
+  return { callbacks, view, button };
+}
+
 const base = {
   env: { ANTHROPIC_API_KEY: "fixture-key", ANTHROPIC_BASE_URL: "https://example.test" },
   permissions: { allow: ["Read"] },
@@ -52,6 +62,68 @@ beforeEach(() => {
   providerSwitchApi.getEditorView.mockResolvedValue({ settings: base, inactive: [] });
 });
 afterEach(cleanup);
+
+it("changing discovery protocol aborts the old request and clears its late models", async () => {
+  const pending = deferred();
+  providerSwitchApi.fetchModels.mockReturnValueOnce(pending.promise);
+  const { button } = await modelFetchFixture();
+  fireEvent.click(button);
+  const signal = providerSwitchApi.fetchModels.mock.calls[0][1];
+  fireEvent.change(screen.getByRole("combobox", { name: "pswitch.advanced.api_format" }), { target: { value: "gemini_native" } });
+  expect(signal.aborted).toBe(true);
+  await act(async () => pending.resolve({ models: ["stale-openai-model"] }));
+  expect(screen.queryAllByRole("button", { name: "pswitch.models.dropdown_aria" })).toHaveLength(0);
+  providerSwitchApi.fetchModels.mockResolvedValueOnce({ models: ["gemini-native-model"] });
+  fireEvent.click(button);
+  await screen.findAllByRole("button", { name: "pswitch.models.dropdown_aria" });
+  expect(providerSwitchApi.fetchModels.mock.calls.at(-1)[0].apiFormat).toBe("gemini_native");
+});
+
+it("closing the editor aborts pending model discovery", async () => {
+  const pending = deferred();
+  providerSwitchApi.fetchModels.mockReturnValueOnce(pending.promise);
+  const { callbacks, view, button } = await modelFetchFixture();
+  fireEvent.click(button);
+  const signal = providerSwitchApi.fetchModels.mock.calls[0][1];
+  view.rerender(<ProviderEditDialog {...callbacks} open={false} />);
+  expect(signal.aborted).toBe(true);
+  await act(async () => pending.resolve({ models: ["late-model"] }));
+  expect(screen.queryAllByRole("button", { name: "pswitch.models.dropdown_aria" })).toHaveLength(0);
+});
+
+it("discovery errors stay beside the model fields and preserve editable credentials", async () => {
+  providerSwitchApi.fetchModels.mockRejectedValueOnce(new Error("Gemini API key is invalid (API_KEY_INVALID)"));
+  const { button, callbacks } = await modelFetchFixture();
+  const key = screen.getByLabelText("pswitch.field.api_key");
+  fireEvent.change(key, { target: { value: "retained-key" } });
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("pswitch.models.fetch_failed"));
+  expect(key).toHaveValue("retained-key");
+  expect(providerSwitchApi.fetchModels.mock.calls.at(-1)[0].apiKey).toBe("retained-key");
+  expect(button).toBeEnabled();
+  expect(callbacks.onClose).not.toHaveBeenCalled();
+});
+
+it("native credential failures use localized recovery copy", async () => {
+  const error = Object.assign(new Error("Gemini API key is invalid"), { payload: { code: "MODEL_DISCOVERY_CREDENTIALS" } });
+  providerSwitchApi.fetchModels.mockRejectedValueOnce(error);
+  const { button } = await modelFetchFixture();
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("pswitch.models.credentials_invalid"));
+  expect(button).toBeEnabled();
+});
+
+it("Escape closes the model picker and returns focus without closing the editor", async () => {
+  providerSwitchApi.fetchModels.mockResolvedValueOnce({ models: ["model-one", "model-two"] });
+  const { button, callbacks } = await modelFetchFixture();
+  fireEvent.click(button);
+  const trigger = (await screen.findAllByRole("button", { name: "pswitch.models.dropdown_aria" }))[0];
+  fireEvent.click(trigger);
+  fireEvent.keyDown(screen.getByLabelText("pswitch.models.search"), { key: "Escape" });
+  expect(screen.queryByLabelText("pswitch.models.search")).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+  expect(callbacks.onClose).not.toHaveBeenCalled();
+});
 
 it.each([false, true])("saves MoArk catalog defaults while preserving an existing custom catalog (%s)", async (custom) => {
   const preset = listPresets("codex").find((row) => row.id === "codex_moark");
@@ -458,7 +530,7 @@ it.each(["v2", "v1"])("edits mixed OpenCode declarations using explicit %s metad
   fireEvent.change(endpoint, { target: { value: "https://after.example.test/v1" } });
   fireEvent.change(key, { target: { value: "after-fixture-key" } });
   fireEvent.click(screen.getByRole("button", { name: "pswitch.models.fetch" }));
-  await waitFor(() => expect(providerSwitchApi.fetchModels).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: "https://after.example.test/v1", apiKey: "after-fixture-key" })));
+  await waitFor(() => expect(providerSwitchApi.fetchModels).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: "https://after.example.test/v1", apiKey: "after-fixture-key" }), expect.any(AbortSignal)));
   fireEvent.click(save);
   await waitFor(() => expect(providerSwitchApi.updateProvider).toHaveBeenCalledTimes(1));
   const payload = providerSwitchApi.updateProvider.mock.calls[0][2], provider = payload.settingsConfig.provider["saved-relay"];

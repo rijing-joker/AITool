@@ -12,6 +12,7 @@ export function ModelDropdown({ models, onSelect }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const rootRef = useRef(null);
+  const triggerRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
@@ -37,16 +38,22 @@ export function ModelDropdown({ models, onSelect }) {
   return (
     <div className="relative shrink-0" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(!open)}
         aria-label={copy("pswitch.models.dropdown_aria")}
         aria-expanded={open}
-        className="inline-flex h-[38px] w-9 shrink-0 items-center justify-center rounded-lg border border-oai-gray-200 text-oai-gray-500 transition-colors hover:border-oai-gray-300 hover:text-oai-black dark:border-oai-gray-800 dark:text-oai-gray-400 dark:hover:text-white"
+        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-oai-gray-200 text-oai-gray-500 transition-colors hover:border-oai-gray-300 hover:text-oai-black dark:border-oai-gray-800 dark:text-oai-gray-400 dark:hover:text-white"
       >
         <ChevronDown className="h-4 w-4" />
       </button>
       {open ? (
-        <div className="absolute right-0 z-30 mt-1 w-72 overflow-hidden rounded-xl border border-oai-gray-200 bg-white shadow-xl dark:border-oai-gray-800 dark:bg-oai-gray-900">
+        <div className="absolute right-0 z-30 mt-1 w-72 overflow-hidden rounded-xl border border-oai-gray-200 bg-white shadow-xl dark:border-oai-gray-800 dark:bg-oai-gray-900" onKeyDownCapture={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault(); event.stopPropagation();
+            setOpen(false); triggerRef.current?.focus();
+          }
+        }}>
           <div className="border-b border-oai-gray-100 p-2 dark:border-oai-gray-800">
             <input
               type="text"
@@ -55,7 +62,7 @@ export function ModelDropdown({ models, onSelect }) {
               placeholder={copy("pswitch.models.search")}
               aria-label={copy("pswitch.models.search")}
               autoFocus
-              className="w-full rounded-lg border border-oai-gray-200 bg-white px-2.5 py-1.5 text-xs text-oai-black focus:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 dark:border-oai-gray-800 dark:bg-oai-gray-950 dark:text-white"
+              className="h-10 w-full rounded-lg border border-oai-gray-200 bg-white px-2.5 py-1.5 text-base text-oai-black placeholder:text-oai-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-oai-brand-500 sm:text-xs dark:border-oai-gray-800 dark:bg-oai-gray-950 dark:text-white dark:placeholder:text-oai-gray-400"
             />
           </div>
           <div className="max-h-64 overflow-y-auto py-1">
@@ -68,7 +75,7 @@ export function ModelDropdown({ models, onSelect }) {
                     onSelect(model);
                     setOpen(false);
                   }}
-                  className="block w-full truncate px-3 py-1.5 text-left font-mono text-xs text-oai-gray-700 transition-colors hover:bg-oai-gray-100 hover:text-oai-black dark:text-oai-gray-300 dark:hover:bg-oai-gray-800 dark:hover:text-white"
+                  className="block min-h-10 w-full whitespace-normal break-all px-3 py-2 text-left font-mono text-xs text-oai-gray-700 transition-colors hover:bg-oai-gray-100 hover:text-oai-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-oai-brand-500 dark:text-oai-gray-300 dark:hover:bg-oai-gray-800 dark:hover:text-white"
                 >
                   {model}
                 </button>
@@ -95,7 +102,7 @@ export function ModelInputAction({ models, fetchState, onFetch, onSelect }) {
   }
   if (loading) {
     return (
-      <span className="inline-flex h-[38px] w-9 shrink-0 items-center justify-center rounded-lg border border-oai-gray-200 text-oai-gray-400 dark:border-oai-gray-800" aria-label={copy("pswitch.models.fetching")}>
+      <span role="status" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-oai-gray-200 text-oai-gray-400 dark:border-oai-gray-800" aria-label={copy("pswitch.models.fetching")}>
         <Loader2 className="h-4 w-4 animate-spin" />
       </span>
     );
@@ -107,7 +114,7 @@ export function ModelInputAction({ models, fetchState, onFetch, onSelect }) {
         onClick={onFetch}
         aria-label={copy("pswitch.models.fetch")}
         title={copy("pswitch.models.fetch")}
-        className="inline-flex h-[38px] w-9 shrink-0 items-center justify-center rounded-lg border border-oai-gray-200 text-oai-gray-500 transition-colors hover:border-oai-gray-300 hover:text-oai-black dark:border-oai-gray-800 dark:text-oai-gray-400 dark:hover:text-white"
+        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-oai-gray-200 text-oai-gray-500 transition-colors hover:border-oai-gray-300 hover:text-oai-black dark:border-oai-gray-800 dark:text-oai-gray-400 dark:hover:text-white"
       >
         <Download className="h-4 w-4" />
       </button>

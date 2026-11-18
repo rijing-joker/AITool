@@ -503,8 +503,9 @@ export const providerSwitchApi = {
     modelsUrl?: string;
     isFullUrl?: boolean;
     requestHeaders?: string;
-  }): Promise<{ ok: true; url: string; models: string[] }> {
-    return mutate("/api/provider-switch/fetch-models", "POST", payload);
+    apiFormat?: string;
+  }, signal?: AbortSignal): Promise<{ ok: true; url: string; models: string[] }> {
+    return mutate("/api/provider-switch/fetch-models", "POST", payload, signal);
   },
 
   deleteProvider(app: ProviderSwitchApp, id: string): Promise<{ ok: true }> {

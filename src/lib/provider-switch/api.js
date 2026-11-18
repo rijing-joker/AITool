@@ -1520,8 +1520,18 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
     if (p === `${prefix}/fetch-models` && method === "POST") {
       if (!requireMutation()) return true;
       const body = await readJsonBody(req);
-      const result = body.app === "agy" ? await require("./agy").models() : await fetchModelList(body);
-      json(res, { ok: true, ...result });
+      const controller = new AbortController(), abort = () => controller.abort();
+      req.once?.("aborted", abort);
+      res.once?.("close", abort);
+      try {
+        const result = body.app === "agy" ? await require("./agy").models() : await fetchModelList({ ...body, signal: controller.signal });
+        if (!controller.signal.aborted) json(res, { ok: true, ...result });
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        req.removeListener?.("aborted", abort);
+        res.removeListener?.("close", abort);
+      }
       return true;
     }
 
@@ -1551,7 +1561,8 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       : method === "POST" ? "NATIVE_RECOVERY_INVALID" : "NATIVE_CONFIG_INVALID";
     const status = error?.statusCode ?? error?.status;
     const roleCode = p === `${prefix}/distribution` && /^ROLE_IMPORT_/.test(error?.code || "") ? error.code : null;
-    json(res, { ok: false, error: error?.message || String(error), ...(nativeRoute ? { code } : roleCode ? { code: roleCode } : {}) }, status >= 400 && status < 600 ? status : 400);
+    const modelCode = p === `${prefix}/fetch-models` && /^MODEL_DISCOVERY_/.test(error?.code || "") ? error.code : null;
+    json(res, { ok: false, error: error?.message || String(error), ...(nativeRoute ? { code } : roleCode || modelCode ? { code: roleCode || modelCode } : {}) }, status >= 400 && status < 600 ? status : 400);
     return true;
   }
 }
@@ -1816,7 +1827,7 @@ function urlOrigin(value) {
   try { return new URL(String(value || "")).origin; } catch { return ""; }
 }
 
-async function fetchModelList({ app, baseUrl, apiKey, modelsUrl, isFullUrl, requestHeaders }) {
+async function fetchModelList({ app, baseUrl, apiKey, modelsUrl, isFullUrl, requestHeaders, apiFormat, signal }) {
   const base = String(baseUrl || "").trim().replace(/\/+$/, "");
   const explicit = String(modelsUrl || "").trim();
   if (!base && !explicit) throw new Error("Base URL is required");
@@ -1833,8 +1844,12 @@ async function fetchModelList({ app, baseUrl, apiKey, modelsUrl, isFullUrl, requ
     return targetOrigin && providerOrigin && targetOrigin === providerOrigin ? resolvedKey : rawKey;
   };
   const overrideHeaders = parseModelFetchHeaders(requestHeaders);
+  const discovery = require("./model-discovery");
+  const native = discovery.isGeminiNative(app, apiFormat);
   const candidates = [];
-  if (explicit && /^https?:\/\//.test(explicit)) {
+  if (native) {
+    candidates.push(discovery.geminiModelsUrl(base, explicit, isFullUrl).toString());
+  } else if (explicit && /^https?:\/\//.test(explicit)) {
     candidates.push(explicit);
   } else if (base) {
     // cc-switch probes /v1/models then /models; a full-URL endpoint is used
@@ -1853,7 +1868,11 @@ async function fetchModelList({ app, baseUrl, apiKey, modelsUrl, isFullUrl, requ
   for (const url of candidates) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) controller.abort();
     try {
+      if (native) return await discovery.fetchGeminiModels({ url, keyFor, headers: overrideHeaders, extractModelIds, signal: controller.signal });
       const headers = { Accept: "application/json" };
       const key = keyFor(url);
       if (key) headers.Authorization = `Bearer ${key}`;
@@ -1868,9 +1887,11 @@ async function fetchModelList({ app, baseUrl, apiKey, modelsUrl, isFullUrl, requ
       if (models && models.length) return { url, models: models.slice(0, 500) };
       errors.push(`no model list at ${url}`);
     } catch (error) {
+      if (native) throw error;
       errors.push(`${error?.name === "AbortError" ? "timeout" : error?.message || error} for ${url}`);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
     }
   }
   throw new Error(errors.join("; ") || "No model list found");

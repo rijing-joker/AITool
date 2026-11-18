@@ -1,3 +1,4 @@
+import { repositoryHref, repositoryLabel } from "../lib/skill-repository";
 import { SkillLocalNote } from "./skill-local-details";
 import React, { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -135,9 +136,7 @@ function SkillDetailPanelInner({
 
   const title = skill.name || skill.directory;
   const hasRepo = Boolean(skill.repoOwner && skill.repoName);
-  const repoUrl = hasRepo
-    ? `https://github.com/${skill.repoOwner}/${skill.repoName}`
-    : null;
+  const repoUrl = hasRepo ? repositoryHref(skill) : null;
   const activeTargetIds = new Set(skill.targets || []);
   const readOnly = Boolean(skill.readOnly || skill.remote);
   const remote = Boolean(skill.remote);
@@ -200,7 +199,7 @@ function SkillDetailPanelInner({
                 title={repoUrl}
               >
                 <span className="truncate">
-                  {skill.repoOwner}/{skill.repoName}
+                  {repositoryLabel(skill)}
                 </span>
                 <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
               </a>
@@ -212,6 +211,7 @@ function SkillDetailPanelInner({
                 {skill.directory}
               </div>
             ) : null}
+            {skill.repositorySource?.commit ? <p className="mt-1 break-all font-mono text-xs text-oai-gray-600 dark:text-oai-gray-400">{copy("skills.repo.commit", { commit: skill.repositorySource.commit })}</p> : null}
           </div>
           <button
             type="button"

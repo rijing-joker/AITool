@@ -16,8 +16,9 @@
 | P2 | 完成，`374e0e2` | 一个实际档位成本入口、未知金额、执行身份、48 张真实 API 截图与独立复核 |
 | C1 | 完成，`d93ac85` | 两阶段撤销、102项组合回归、原生会话、48张界面证据与独立复核/文档比对 |
 | R1 | 完成，`4bbd086` | 新安装 pin/插件 SDK 8.0.76，隔离四协议/WS/owner/插件重载与阶段全量 |
-| T1 | 完成 | 共用 native/T3/managed 根、复制去重、旧 cursor、两轮 sync、reader/FTS/status |
-| S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
+| T1 | 完成，`d94d8ff` | 共用 native/T3/managed 根、复制去重、旧 cursor、两轮 sync、reader/FTS/status |
+| S1 | 完成 | 多 forge 来源、不可变 commit、96 项合同回归与 80 张真实 API 界面证据；独立修复评分 ship |
+| K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
@@ -227,3 +228,15 @@ Windows使用已有WSL模式的passive union发现。status所有WSL安装探测
 ```sh
 node scripts/acceptance/agy-discovery-sync.cjs
 ```
+
+## S1：公开多 forge Skill 仓库
+
+`skill-repository.js` 将 GitHub、GitLab、Gitea、Forgejo 来源统一为 forge/host/namespace/repository/ref/directory/commit。旧 GitHub ID、安装目录、备注和分发意图保留；其他 forge 与主机端口有独立来源身份及安装目录。完整 URL、多级 GitLab namespace、含斜杠的 ref 与子目录、根 Skill 和 GitLab 分页均经相同适配器处理。发现、README、下载和更新先固定 commit；公开请求不附带任何登录 token。下载仍有时间、响应/累计字节、树与文件上限，暂存成功后重新检查 registry、来源、目标意图和外部修改；更新、共享交接及恢复保留旧合同。
+
+本次续接核对 Codeberg 的正式 Swagger，修正 Gitea/Forgejo 的单 commit 路径为 `git/commits/{ref}`；旧路径在 Codeberg 的实际公开请求返回404。Gitea tea commit `397e6300ec93937b7745ebcc19b95ca9cb30568b` 的388个条目/8,992字节 README，以及 Codeberg Documentation commit `b8e1887df82dd0adcc5f9cd7ac504e3fc8be3e63` 的249个条目/4,739字节 README 均通过同一适配器读取。GitLab CLI commit `2b5d4bcb95432a7502d413b96ad78efa47e037f9` 的2,486条目/14,112字节 README 通过有界分页。此主机对部分站点的 Node fetch 连接失败，后三项公开 HTTPS 验收使用注入的 Python urllib transport；未将 transport 替换写入产品。上个会话已经验证 GitHub 公开 commit/tree/README；本次另有一次 GitHub README 网络失败，不能当作新增成功。fixture 覆盖四 forge、端口、分支、二进制、分页/大小/超时/重定向、不可变 commit、来源变更、卸载/分发并发、恢复和外部 receipt 边界。
+
+S1 快照的 Node24.22.0 全量：5,095通过、12条件跳过、0失败，日志 `/tmp/aitool-resume-s1-node.log`。前端稳定源码的全量1,291通过、171测试文件通过，日志 `/tmp/aitool-resume-s1-ui-full-final.log`。首轮同时执行测试和修改源文件的前端运行有超时/旧模块失败，不计通过。最终安装错误翻译/ARIA和commit字体修正后的96项后端合同与20项前端相关测试通过；类型、copy/locale/UI-hardcode/guardrails、production build和diff通过。最终相关日志 `/tmp/aitool-resume-s1-{contracts-final,ui-targets-final,score2-checks,score2-build}.log`；没有将先前全量宣称为最终小修后的重跑。
+
+`scripts/acceptance/skill-forges-ui.mjs` 使用真实鉴权本地API、独立HOME、原生Skill目录和production Dashboard。80张最终截图覆盖简/繁、明/暗、1440/390 × 来源/托管错误/保存中/已保存/安装错误/已安装/Tab焦点/发现错误/折叠错误/重试成功，共305次fixture仓库请求，0浏览器错误。安装失败不创建registry行，安装→更新→卸载→恢复保留最新commit和targets；折叠来源管理后仍显示未知/部分发现及重试，失败不冒充正常空列表。
+
+独立完整复核要求所有仓库错误本地化，以及发现失败在折叠后仍可见；两轮修复评分最后将两项均判resolved / `disposition: ship`，此评分只覆盖该修复清单。机械detector在本次续接运行一次，无发现，没有随评分重跑。Fresh documenter检查源与最终截图，commit的mono规则已补齐，PRODUCT.md、DESIGN.md和sidecar原字节保留；既有neutral/radius等漂移仅报告。截图、复核、评分与文档证据位于本地 `.impeccable/review/20261118/skill-forges/`。物理手机、屏幕阅读器、登录/私有forge、其他平台的原生投影未验收；首版只支持公开HTTPS。详见 [仓库来源与恢复](skills-repositories.md)。

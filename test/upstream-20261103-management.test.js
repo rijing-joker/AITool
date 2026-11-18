@@ -128,7 +128,7 @@ test("external root skill locks support update while keeping the handover identi
   const moved = manager.handOverSharedSkills(['fixture']); assert.equal(moved.results[0].ok, true, JSON.stringify(moved));
   const row = JSON.parse(await fs.readFile(registry)).skills[0]; const dest = path.join(home, '.tokentracker/skills/managed/fixture');
   t.mock.method(global, 'fetch', async () => new Response('---\nname: fixture\n---\nUpdated'));
-  const updated = await manager.installSkill({ repoOwner: 'fixture', repoName: 'repo', directory: '.', repoBranch: 'master' }, row.targets, { branch: 'master', tree: [{ type: 'blob', path: 'SKILL.md', sha: 'new' }] }, { expectExistingId: row.id });
+  const updated = await manager.installSkill({ repoOwner: 'fixture', repoName: 'repo', directory: '.', repoBranch: 'master' }, row.targets, { branch: 'master', commit: 'a'.repeat(40), tree: [{ type: 'blob', path: 'SKILL.md', sha: 'new' }] }, { expectExistingId: row.id });
   assert.equal(updated.id, row.id); assert.equal(updated.directory, 'fixture'); assert.equal(updated.sharedHandover, row.sharedHandover); assert.equal(updated.externalOrigin, undefined);
   assert.match(await fs.readFile(path.join(dest, 'SKILL.md'), 'utf8'), /Updated/);
   assert.equal(manager.handBackSharedSkill(row.id).ok, true);

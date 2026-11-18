@@ -41,6 +41,7 @@ const SOURCE_IDENTICAL_KEY_ALLOWLIST = [
   /^pswitch[.]pi_files[.](?:append|override)_title$/,
   /^pswitch[.]catalog[.]instructions_placeholder$/,
   /^skills[.]repo[.]placeholder$/,
+  /^skills[.]repo[.]forge[.](?:github|gitlab|gitea|forgejo)$/, // Hosting product names.
   /^ipcheck[.]props[.]asn$/,
   /^ipcheck[.]security[.](?:vpn|tor)$/,
   /^shared[.]app_name$/,

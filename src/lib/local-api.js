@@ -3534,7 +3534,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
             return true;
           }
           if (action === "remove_repo") {
-            json(res, { ok: true, ...(skills.removeRepo(body.owner, body.name) || {}) });
+            json(res, { ok: true, ...(skills.removeRepo(body.repo || body.owner, body.name) || {}) });
             return true;
           }
           json(res, { ok: false, error: "Unknown skills action" }, 400);

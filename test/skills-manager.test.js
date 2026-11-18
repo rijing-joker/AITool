@@ -83,7 +83,7 @@ describe("skills-manager addRepo validation", () => {
     assert.throws(() => skills.addRepo({ owner: "..", name: "repo" }), /owner and name/);
     assert.throws(() => skills.addRepo({ owner: "foo/../bar", name: "repo" }), /owner and name/);
     assert.throws(() => skills.addRepo({ owner: "foo", name: "bar/baz" }), /owner and name/);
-    assert.throws(() => skills.addRepo({ owner: "foo", name: "repo", branch: "../main" }), /branch/);
+    assert.throws(() => skills.addRepo({ owner: "foo", name: "repo", branch: "../main" }), /ref/);
   });
 
   it("accepts well-formed owner/name", () => {

@@ -1,3 +1,5 @@
+import { RepoManager, RepositoryFailures } from "./skill-repo-manager";
+import { repositoryIdentity, repositoryConfigKey, repositoryLabel, repositoryHref, skillRepositoryKey, repositoryErrorCopy } from "../lib/skill-repository";
 import { NewSourceSkills, skillLocalAction } from "./skill-local-details";
 import { SkillCreateLocal } from "./skill-create-local";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -73,7 +75,7 @@ const SOURCE_ALL = "all";
 const SOURCE_SKILLSSH = "skillssh";
 
 function getSkillKey(skill) {
-  return `${skill.repoOwner || "local"}/${skill.repoName || "local"}:${skill.directory}`;
+  return skillRepositoryKey(skill);
 }
 
 function normalizedDirectory(value) {
@@ -100,7 +102,7 @@ function browseDirectoryFallbackKey(skill) {
 function installedSkillKeys(skill) {
   const keys = new Set([getSkillKey(skill).toLowerCase()]);
   if (skill.repoOwner && skill.repoName) {
-    keys.add(`${skill.repoOwner}/${skill.repoName}:${skill.sourceDirectory || skill.directory}`.toLowerCase());
+    keys.add(skillRepositoryKey(skill).toLowerCase());
   }
   const fallback = installedDirectoryFallbackKey(skill);
   if (fallback) keys.add(fallback);
@@ -224,7 +226,7 @@ function AgentDots({ skill, targets, onToggleTarget, busyKey }) {
 
 function SkillRow({ skill, targets, selected, onSelect, selectable, checked, onToggleSelect, onToggleTarget, hasUpdate, busyKey }) {
   const sourceLabel =
-    skill.repoOwner && skill.repoName ? `${skill.repoOwner}/${skill.repoName}` : null;
+    repositoryLabel(skill);
   const titleAttr = [skill.directory, sourceLabel, skill.sourceName].filter(Boolean).join(" · ");
   const deviceSources = Array.isArray(skill.deviceSources) ? skill.deviceSources : [];
   const inventoryBadges = [
@@ -666,8 +668,8 @@ const BrowseCard = React.memo(function BrowseCard({ skill, installed, installing
     );
   };
 
-  const sourceLabel = skill.repoOwner && skill.repoName ? `${skill.repoOwner}/${skill.repoName}` : null;
-  const sourceHref = sourceLabel ? `https://github.com/${skill.repoOwner}/${skill.repoName}` : null;
+  const sourceLabel = repositoryLabel(skill);
+  const sourceHref = repositoryHref(skill);
   const installsLabel = skill.installs != null
     ? copy("skills.card.installs", { count: Number(skill.installs || 0).toLocaleString() })
     : null;
@@ -807,68 +809,6 @@ const BrowseCard = React.memo(function BrowseCard({ skill, installed, installing
   );
 });
 
-function RepoManager({ repos, repoInput, onRepoInput, busyKey, onAdd, onRemove }) {
-  return (
-    <div className="rounded-lg border border-oai-gray-200 bg-white p-4 dark:border-oai-gray-800 dark:bg-oai-gray-950">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Input
-          value={repoInput}
-          onChange={(event) => onRepoInput(event.target.value)}
-          placeholder={copy("skills.repo.placeholder")}
-          className="min-w-0 flex-1"
-        />
-        <Button
-          type="button"
-          variant="secondary"
-          size="md"
-          onClick={onAdd}
-          disabled={busyKey === "repo:add"}
-          className="shrink-0 whitespace-nowrap"
-        >
-          {busyKey === "repo:add" ? (
-            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden />
-          ) : (
-            <Plus className="mr-1.5 h-4 w-4" aria-hidden />
-          )}
-          {copy("skills.repo.add")}
-        </Button>
-      </div>
-      {repos.length ? (
-        <div className="mt-3 divide-y divide-oai-gray-200/70 dark:divide-oai-gray-800/70">
-          {repos.map((repo) => {
-            const removing = busyKey === `repo:${repo.owner}/${repo.name}`;
-            return (
-              <div key={`${repo.owner}/${repo.name}`} className="flex items-center justify-between gap-3 py-2">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-oai-black dark:text-white">
-                    {repo.owner}/{repo.name}
-                  </div>
-                  <div className="text-xs text-oai-gray-500 dark:text-oai-gray-400">{repo.branch}</div>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={removing}
-                  onClick={() => onRemove(repo)}
-                  className="shrink-0"
-                >
-                  {removing ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                  ) : (
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                  )}
-                  <span className="sr-only">{copy("skills.repo.remove")}</span>
-                </Button>
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function readTabFromUrl() {
   if (typeof window === "undefined") return "my";
   const params = new URLSearchParams(window.location.search);
@@ -882,6 +822,7 @@ export function SkillsPage() {
   const [tab, setTab] = useState(readTabFromUrl);
   const [installedData, setInstalledData] = useState({ skills: [], targets: [] });
   const [discoverData, setDiscoverData] = useState([]);
+  const [discoverErrors, setDiscoverErrors] = useState([]);
   const [searchData, setSearchData] = useState([]);
   const [repos, setRepos] = useState([]);
   const [source, setSource] = useState(SOURCE_ALL);
@@ -889,7 +830,8 @@ export function SkillsPage() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [myQuery, setMyQuery] = useState("");
   const [myDebouncedQuery, setMyDebouncedQuery] = useState("");
-  const [repoInput, setRepoInput] = useState("");
+  const [repoDraft, setRepoDraft] = useState({ url: "", forge: "auto", ref: "", directory: "" });
+  const [repoError, setRepoError] = useState("");
   const [manageOpen, setManageOpen] = useState(false);
   const [agentFilter, setAgentFilter] = useState("all");
   const [selectedSkillId, setSelectedSkillId] = useState(null);
@@ -958,6 +900,9 @@ export function SkillsPage() {
     try {
       const data = await discoverSkills({ force });
       setDiscoverData(data.skills || []);
+      setDiscoverErrors(data.errors || []);
+    } catch (reason) {
+      setDiscoverErrors([{ source: copy("skills.browse.manage_sources"), error: String(reason?.message || reason) }]);
     } finally {
       setBrowseLoading(false);
     }
@@ -1145,7 +1090,7 @@ export function SkillsPage() {
     );
   }
 
-  const runMutation = async (key, task) => {
+  const runMutation = async (key, task, onError = setError) => {
     // A ref also blocks clicks delivered before React commits the busy state.
     if (operationInFlight.current) return;
     operationInFlight.current = true;
@@ -1155,7 +1100,8 @@ export function SkillsPage() {
       await task();
       await loadInstalled();
     } catch (err) {
-      setError(err?.message || copy("skills.error.generic"));
+      const message = err?.message || copy("skills.error.generic");
+      onError(key.startsWith("install:") || key === "update-all" ? repositoryErrorCopy(message) : message);
     } finally {
       operationInFlight.current = false;
       setBusyKey("");
@@ -1424,26 +1370,23 @@ export function SkillsPage() {
   };
 
   const handleAddRepo = async () => {
-    const raw = repoInput.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
-    const [owner, name] = raw.split("/");
-    if (!owner || !name) {
-      setError(copy("skills.repo.invalid"));
-      return;
-    }
+    if (!repoDraft.url.trim()) { setRepoError(copy("skills.repo.invalid")); return; }
+    setRepoError("");
     await runMutation("repo:add", async () => {
-      await addSkillRepo({ owner, name, branch: "main", enabled: true });
-      setRepoInput("");
+      await addSkillRepo({ url: repoDraft.url.trim(), forge: repoDraft.forge === "auto" ? undefined : repoDraft.forge, ref: repoDraft.ref.trim() || undefined, directory: repoDraft.directory.trim() || undefined, enabled: true });
+      setRepoDraft({ url: "", forge: "auto", ref: "", directory: "" });
       await loadRepos();
       await loadDiscover();
-    });
+    }, message => setRepoError(repositoryErrorCopy(message)));
   };
 
   const handleRemoveRepo = async (repo) => {
-    await runMutation(`repo:${repo.owner}/${repo.name}`, async () => {
-      await removeSkillRepo(repo.owner, repo.name);
+    setRepoError("");
+    await runMutation(`repo:${repositoryConfigKey(repo)}`, async () => {
+      await removeSkillRepo(repo);
       await loadRepos();
       await loadDiscover();
-    });
+    }, message => setRepoError(repositoryErrorCopy(message)));
   };
 
   const targets = installedData.targets || [];
@@ -1523,7 +1466,7 @@ export function SkillsPage() {
     const serverRanked = source === SOURCE_SKILLSSH || source === SOURCE_POPULAR;
     const filtered = serverRanked || source === SOURCE_ALL
       ? pool
-      : pool.filter((skill) => `${skill.repoOwner}/${skill.repoName}` === source);
+      : pool.filter((skill) => repositoryIdentity(skill) === source);
     const q = debouncedQuery.trim().toLowerCase();
     const matched = source === SOURCE_SKILLSSH || !q
       ? filtered
@@ -1719,6 +1662,8 @@ export function SkillsPage() {
           ))}
         </div>
       );
+    } else if (!isSkillsSh && !isPopular && discoverErrors.length) {
+      resultNode = null;
     } else if (browseAnyFilter) {
       resultNode = emptyNode(
         "skills.empty.no_match",
@@ -1738,8 +1683,9 @@ export function SkillsPage() {
       <div className="mb-5">
         <RepoManager
           repos={repos}
-          repoInput={repoInput}
-          onRepoInput={setRepoInput}
+          draft={repoDraft}
+          onDraft={value => { setRepoDraft(value); setRepoError(""); }}
+          error={repoError}
           busyKey={busyKey}
           onAdd={handleAddRepo}
           onRemove={handleRemoveRepo}
@@ -1766,6 +1712,7 @@ export function SkillsPage() {
     contentNode = (
       <>
         {manageNode}
+        {!isSkillsSh && !isPopular ? <RepositoryFailures errors={discoverErrors} busy={browseBusy || Boolean(busyKey)} onRetry={() => void runMutation("discover:retry", () => loadDiscover({ force: true }))} /> : null}
         {countNode}
         {resultNode}
         {hintNode}
@@ -1820,7 +1767,7 @@ export function SkillsPage() {
           </div>
 
           {error ? (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+            <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
               {error}
             </div>
           ) : null}
@@ -1864,7 +1811,7 @@ export function SkillsPage() {
                     className="inline-flex h-8 w-44 shrink-0 items-center justify-between gap-2 rounded-md border border-oai-gray-200 bg-oai-white px-2.5 text-xs text-oai-black focus:outline-none data-[popup-open]:border-oai-gray-300 dark:border-oai-gray-800 dark:bg-oai-gray-900 dark:text-white dark:data-[popup-open]:border-oai-gray-700"
                   >
                     <Select.Value>
-                      {(value) => (value === SOURCE_ALL ? copy("skills.source.all") : value)}
+                      {(value) => (value === SOURCE_ALL ? copy("skills.source.all") : repositoryLabel(repos.find(repo => repositoryIdentity(repo) === value) || {}))}
                     </Select.Value>
                     <Select.Icon className="text-oai-gray-400">
                       <ChevronDown className="h-3.5 w-3.5" aria-hidden />
@@ -1882,15 +1829,15 @@ export function SkillsPage() {
                             <Check className="h-3.5 w-3.5" aria-hidden />
                           </Select.ItemIndicator>
                         </Select.Item>
-                        {repos.map((repo) => {
-                          const value = `${repo.owner}/${repo.name}`;
+                        {[...new Map(repos.map(repo => [repositoryIdentity(repo), repo])).values()].map((repo) => {
+                          const value = repositoryIdentity(repo);
                           return (
                             <Select.Item
                               key={value}
                               value={value}
                               className="flex cursor-default select-none items-center justify-between gap-2 rounded px-3 py-1.5 text-sm text-oai-black outline-none data-[highlighted]:bg-oai-gray-100 dark:text-white dark:data-[highlighted]:bg-oai-gray-800"
                             >
-                              <Select.ItemText>{value}</Select.ItemText>
+                              <Select.ItemText>{repositoryLabel(repo)}</Select.ItemText>
                               <Select.ItemIndicator>
                                 <Check className="h-3.5 w-3.5" aria-hidden />
                               </Select.ItemIndicator>

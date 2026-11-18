@@ -68,3 +68,5 @@
 | [设备用量拆分设计](superpowers/specs/2026-06-24-per-device-usage-breakdown-design.md) | 历史设计规格 |
 
 - [Easy 2026-11-05 integration](easy-upstream-integration-2026-11-05.md): core 8.0.54, settings, MCP/Skill, client options and optional native plugins/TLS.
+
+- [Skill 仓库来源与恢复](skills-repositories.md)：GitHub/GitLab/Gitea/Forgejo、不可变 commit、来源身份、下载边界与兼容迁移。

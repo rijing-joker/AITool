@@ -1,3 +1,4 @@
+import { repositoryLabel } from "../lib/skill-repository";
 import React, { useState } from "react";
 import { Button } from "../ui/components";
 import { copy } from "../lib/copy";
@@ -29,7 +30,7 @@ export function NewSourceSkills({ skills, onInstall, onIgnore, busy }) {
     <summary className="min-h-10 cursor-pointer py-2 text-sm font-medium">{copy("skills.local.discovered", { count: skills.length })}</summary>
     <ul className="divide-y divide-oai-gray-200 dark:divide-oai-gray-800">
       {skills.map(skill => <li key={skill.id} className="flex flex-wrap items-center gap-3 py-3">
-        <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{skill.name}</p><p className="break-all text-xs text-oai-gray-600 dark:text-oai-gray-400">{skill.repoOwner}/{skill.repoName} · {skill.directory}</p></div>
+        <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{skill.name}</p><p className="break-all text-xs text-oai-gray-600 dark:text-oai-gray-400">{repositoryLabel(skill)} · {skill.directory}</p></div>
         <Button variant="secondary" disabled={busy} onClick={() => onInstall(skill)}>{copy("skills.local.install")}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => onIgnore(skill)}>{copy("skills.local.ignore")}</Button>
       </li>)}

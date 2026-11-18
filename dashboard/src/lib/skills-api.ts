@@ -95,8 +95,8 @@ export function addSkillRepo(repo: AnyRecord) {
   return mutateSkillsJson({ action: "add_repo", repo });
 }
 
-export function removeSkillRepo(owner: string, name: string) {
-  return mutateSkillsJson({ action: "remove_repo", owner, name });
+export function removeSkillRepo(repo: AnyRecord) {
+  return mutateSkillsJson({ action: "remove_repo", repo });
 }
 
 export function getPopularSkills(options: { force?: boolean } = {}) {

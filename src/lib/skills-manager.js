@@ -4,6 +4,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { resolveGrokHome } = require("./grok-hook");
 const { resolveAntigravitySkillDirs } = require("./antigravity-paths");
+const repositories = require("./skill-repository");
+const { RateLimitError } = repositories;
 
 const DEFAULT_REPOS = [
   { owner: "anthropics", name: "skills", branch: "main", enabled: true },
@@ -82,19 +84,8 @@ function targetPrimaryDir(target) {
   return targetDirs(target)[0] || null;
 }
 
-const FETCH_TIMEOUT_MS = 20_000;
 const DISCOVER_CONCURRENCY = 4;
 const DISCOVER_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
-const OWNER_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-
-class RateLimitError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "RateLimitError";
-    this.code = "RATE_LIMITED";
-    this.status = 429;
-  }
-}
 
 async function mapWithConcurrency(items, limit, worker) {
   const results = new Array(items.length);
@@ -534,80 +525,12 @@ function assertNotNested(source, dest) {
 }
 
 async function fetchJson(url) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "User-Agent": "tokentracker-skills",
-      },
-      signal: controller.signal,
-    });
-    if (response.status === 429 || response.status === 403) {
-      throw new RateLimitError(`GitHub rate-limited this request (HTTP ${response.status}). Try again later.`);
-    }
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-async function fetchText(url) {
-  return (await fetchBytes(url)).toString("utf8");
-}
-
-async function fetchBytes(url) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, {
-      headers: { Accept: "text/plain", "User-Agent": "tokentracker-skills" },
-      signal: controller.signal,
-    });
-    if (response.status === 429 || response.status === 403) {
-      throw new RateLimitError(`GitHub rate-limited this request (HTTP ${response.status}). Try again later.`);
-    }
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return Buffer.from(await response.arrayBuffer());
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-function githubRawUrl(owner, name, branch, filePath) {
-  return `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${filePath
-    .split("/")
-    .map(encodeURIComponent)
-    .join("/")}`;
-}
-
-function githubDocUrl(owner, name, branch, filePath) {
-  return `https://github.com/${owner}/${name}/blob/${branch}/${filePath
-    .split("/")
-    .map(encodeURIComponent)
-    .join("/")}`;
+  return (await repositories.createOperation().request(url)).data;
 }
 
 async function getRepoTree(repo) {
-  const branches = [];
-  if (repo.branch && !String(repo.branch).match(/^head$/i)) branches.push(repo.branch);
-  if (!branches.includes("main")) branches.push("main");
-  if (!branches.includes("master")) branches.push("master");
-
-  let lastError = null;
-  for (const branch of branches) {
-    try {
-      const data = await fetchJson(
-        `https://api.github.com/repos/${repo.owner}/${repo.name}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
-      );
-      if (Array.isArray(data?.tree)) return { branch, tree: data.tree };
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw lastError || new Error(`Unable to read ${repo.owner}/${repo.name}`);
+  const operation = repositories.createOperation();
+  return { ...(await operation.tree(repo, { useCommit: Boolean(repo.commit) })), operation };
 }
 
 // Upstream signature for one skill subtree: hash the sorted "path:blobSha" pairs
@@ -632,22 +555,18 @@ function sourceSignatureFromTree(tree, sourceDir, { legacy = false } = {}) {
 }
 
 function buildSkillKey(skill) {
-  return `${skill.repoOwner}/${skill.repoName}:${skill.directory}`;
+  return repositories.skillKey(repositories.fromSkill(skill), skill.sourceDirectory || skill.directory);
 }
 
 function normalizeRepo(repo) {
-  return {
-    owner: String(repo?.owner || "").trim(),
-    name: String(repo?.name || "").trim(),
-    branch: String(repo?.branch || "main").trim() || "main",
-    enabled: repo?.enabled !== false,
-  };
+  const source = repositories.normalizeRepository(repo);
+  return { ...source, owner: source.namespace, name: source.repository, branch: source.ref };
 }
 
 async function discoverRepoSkills(repoInput) {
   const repo = normalizeRepo(repoInput);
   if (!repo.owner || !repo.name || !repo.enabled) return [];
-  const { branch, tree } = await getRepoTree(repo);
+  const { source, tree, operation } = await getRepoTree(repo);
   const skillFiles = tree
     .filter((entry) => entry?.type === "blob" && /(^|\/)SKILL\.md$/i.test(entry.path || ""))
     .slice(0, 200);
@@ -657,26 +576,24 @@ async function discoverRepoSkills(repoInput) {
     // Strip the marker case-insensitively (SKILL.md or legacy skill.md) so a
     // lowercase-marker repo derives the right directory instead of falling
     // through to repo.name — mirrors findSkillMarker() on the local side.
-    const directory = docPath.replace(/(^|\/)(?:SKILL|skill)\.md$/i, "") || repo.name;
-    const installName = installNameFromDirectory(directory || repo.name);
+    const directory = docPath.replace(/(^|\/)(?:SKILL|skill)\.md$/i, "") || ".";
+    const installName = installNameFromDirectory(directory === "." ? repo.name : directory);
     if (!installName) return null;
     let metadata = { name: installName, description: "" };
     try {
-      metadata = readSkillMetadata(await fetchText(githubRawUrl(repo.owner, repo.name, branch, docPath)), installName);
+      metadata = readSkillMetadata((await operation.bytes(source, docPath)).toString("utf8"), installName);
     } catch (error) {
       if (error instanceof RateLimitError) throw error;
       // Keep the skill discoverable even if metadata fetch fails.
     }
     return {
-      key: `${repo.owner}/${repo.name}:${directory || repo.name}`,
+      key: repositories.skillKey(source, directory),
       name: metadata.name,
       description: metadata.description,
       manual: metadata.manual === true,
-      directory: directory || repo.name,
-      readmeUrl: githubDocUrl(repo.owner, repo.name, branch, docPath),
-      repoOwner: repo.owner,
-      repoName: repo.name,
-      repoBranch: branch,
+      directory,
+      readmeUrl: repositories.docUrl(source, docPath),
+      ...repositories.skillFields(source),
     };
   });
   return skills.filter(Boolean);
@@ -697,8 +614,8 @@ function readDiscoverCache(fingerprint) {
   return data;
 }
 
-function writeDiscoverCache(fingerprint, skills) {
-  writeJson(discoverCachePath(), { fingerprint, generatedAt: Date.now(), skills });
+function writeDiscoverCache(fingerprint, skills, errors = []) {
+  writeJson(discoverCachePath(), { fingerprint, generatedAt: Date.now(), skills, errors });
 }
 
 function invalidateDiscoverCache() {
@@ -715,25 +632,23 @@ async function discoverSkills({ force = false } = {}) {
   if (!enabled.length) return { skills: [], cached: false, generatedAt: Date.now() };
 
   const fingerprint = enabled
-    .map((repo) => `${repo.owner}/${repo.name}@${repo.branch}`)
+    .map(repositories.configKey)
     .sort()
     .join("|");
 
   if (!force) {
     const cached = readDiscoverCache(fingerprint);
-    if (cached) return { skills: cached.skills, cached: true, generatedAt: cached.generatedAt };
+    if (cached && !(cached.errors?.length)) return { skills: cached.skills, errors: [], cached: true, generatedAt: cached.generatedAt };
   }
 
-  const settled = await Promise.allSettled(enabled.map(discoverRepoSkills));
+  const settled = await mapWithConcurrency(enabled, DISCOVER_CONCURRENCY, async repo => {
+    try { return { status: "fulfilled", value: await discoverRepoSkills(repo) }; }
+    catch (reason) { return { status: "rejected", reason }; }
+  });
   const merged = dedupeSkills(settled.flatMap((result) => (result.status === "fulfilled" ? result.value : [])));
-  if (!merged.length) {
-    const rateLimited = settled.find(
-      (result) => result.status === "rejected" && result.reason instanceof RateLimitError,
-    );
-    if (rateLimited) throw rateLimited.reason;
-  }
-  writeDiscoverCache(fingerprint, merged);
-  return { skills: merged, cached: false, generatedAt: Date.now() };
+  const errors = settled.flatMap((result, index) => result.status === "rejected" ? [{ source: repositories.repositoryUrl(enabled[index]), error: result.reason?.message || "Unable to read repository", code: result.reason?.code || null }] : []);
+  writeDiscoverCache(fingerprint, merged, errors);
+  return { skills: merged, errors, cached: false, generatedAt: Date.now() };
 }
 
 function removePath(targetPath) {
@@ -961,6 +876,7 @@ async function installSkill(
   { expectExistingId = null } = {},
 ) {
   const skill = {
+    ...repositories.skillFields(repositories.fromSkill(skillInput)),
     key: String(skillInput?.key || ""),
     name: String(skillInput?.name || ""),
     description: String(skillInput?.description || ""),
@@ -970,41 +886,45 @@ async function installSkill(
     repoName: String(skillInput?.repoName || ""),
     repoBranch: String(skillInput?.repoBranch || "main") || "main",
   };
-  if (!skill.repoOwner || !skill.repoName) throw new Error("Missing GitHub repository information");
-  const sourceDir = skill.directory === "." && expectExistingId ? "." : sanitizeRelativePath(skill.directory);
-  // GitHub-sourced skills keep the historical flat install name even when
-  // sourceDirectory is nested; local nested-skill support uses importLocalSkill().
+  const source = repositories.fromSkill(skill);
+  const sourceDir = skill.directory === "." ? "." : sanitizeRelativePath(skill.directory);
+  // Preserve historical GitHub directories. Other hosts get a stable suffix so
+  // same-named skills can coexist without overwriting a different source.
   const previous = expectExistingId ? readRegistry().skills.find(row => row.id === expectExistingId) : null;
-  const installName = previous?.externalOrigin || previous?.sharedHandover ? sanitizeLocalSkillPath(previous.directory) : installNameFromDirectory(sourceDir);
+  const baseName = installNameFromDirectory(sourceDir === "." ? source.repository : sourceDir);
+  const installName = previous ? sanitizeLocalSkillPath(previous.directory) : source.forge === "github" && source.host === "github.com" ? baseName : `${baseName}--${crypto.createHash("sha256").update(repositories.skillKey(source, sourceDir)).digest("hex").slice(0, 8)}`;
   if (!sourceDir || !installName) throw new Error("Invalid skill directory");
+  const sourceKey = repositories.skillKey(source, sourceDir);
+  const assertSource = current => {
+    if (current && (repositories.configKey(repositories.fromSkill(current)) !== repositories.configKey(source) || (current.sourceDirectory || current.directory) !== sourceDir)) throw new Error("Skill source changed; reload before updating");
+  };
+  if (previous) assertSource(previous);
+  const assertDestination = registry => {
+    const conflict = registry.skills.find(entry => entry.directory.toLowerCase() === installName.toLowerCase() && entry.id !== expectExistingId && (!entry.repoOwner || !entry.repoName || buildSkillKey(entry) !== sourceKey));
+    if (conflict) throw new Error(`Skill directory "${installName}" is already managed by ${conflict.repoHost || "github.com"}/${conflict.repoOwner || "local"}/${conflict.repoName || conflict.directory}`);
+  };
 
   purgeExpiredTrash();
   const existingDirectory = managedSkillPath(installName);
   if (expectExistingId) { const current = readRegistry().skills.find(row => row.id === expectExistingId); if (current) require("./external-skill-origin").verifyOrigin(current, existingDirectory); }
   const sourceBefore = expectExistingId && fs.existsSync(existingDirectory) ? require("./skill-dependencies").inspect(existingDirectory) : null;
   const registry = readRegistry();
-  const existingConflict = registry.skills.find(
-    (entry) =>
-      entry.directory.toLowerCase() === installName.toLowerCase() &&
-      `${entry.repoOwner}/${entry.repoName}`.toLowerCase() !== `${skill.repoOwner}/${skill.repoName}`.toLowerCase(),
-  );
-  if (existingConflict) {
-    throw new Error(
-      `Skill directory "${installName}" is already managed by ${existingConflict.repoOwner}/${existingConflict.repoName}`,
-    );
-  }
+  assertDestination(registry);
 
   // Bulk update hands in the repo tree it already fetched, so N skills from one
   // repo cost one GitHub call instead of N.
-  const { branch, tree } = prefetchedTree || await getRepoTree({
-    owner: skill.repoOwner,
-    name: skill.repoName,
-    branch: skill.repoBranch,
-  });
+  const snapshot = prefetchedTree || await getRepoTree(source);
+  const { branch, tree } = snapshot;
+  const fixedSource = snapshot.source || repositories.normalizeRepository({ ...source, ref: branch, commit: snapshot.commit });
+  if (!fixedSource.commit) throw new Error("Repository snapshot has no immutable commit");
+  if (repositories.identity(fixedSource) !== repositories.identity(source)) throw new Error("Repository snapshot source mismatch");
+  const operation = snapshot.operation || repositories.createOperation();
   const files = tree.filter(
     (entry) => entry?.type === "blob" && (sourceDir === "." || entry.path === sourceDir || String(entry.path || "").startsWith(`${sourceDir}/`)),
   );
-  if (!files.some((entry) => /(^|\/)SKILL\.md$/i.test(entry.path))) throw new Error("SKILL.md not found in selected directory");
+  if (files.length > 2000) throw new Error("Skill exceeds the file limit");
+  if (!files.some(entry => entry.path.toLowerCase() === (sourceDir === "." ? "SKILL.md" : `${sourceDir}/SKILL.md`).toLowerCase())) throw new Error("SKILL.md not found in selected directory");
+  if (files.some(entry => entry.mode === "120000")) throw new Error("Repository skill contains a symbolic link; import a reviewed local copy");
 
   const dest = managedSkillPath(installName);
   let selectedTargets = targetIds.filter((id) => TARGETS[id]);
@@ -1018,7 +938,7 @@ async function installSkill(
       if (!safeRelative) continue;
       const out = path.join(temp, safeRelative);
       ensureDir(path.dirname(out));
-      fs.writeFileSync(out, await fetchBytes(githubRawUrl(skill.repoOwner, skill.repoName, branch, entry.path)));
+      fs.writeFileSync(out, await operation.bytes(fixedSource, entry.path));
     }
     // An update must not recreate a skill that was uninstalled while we were
     // downloading, nor overwrite whatever took its install directory in the
@@ -1028,10 +948,12 @@ async function installSkill(
     if (expectExistingId) {
       const current = readRegistry().skills.find((entry) => !entry.trashedAt && entry.id === expectExistingId);
       if (!current) throw new Error("Skill is no longer installed");
+      assertSource(current);
       require("./external-skill-origin").verifyOrigin(current, dest);
       // Another page or API caller may have changed target intent during a download.
       selectedTargets = (current.targets || []).filter((id) => TARGETS[id]);
     }
+    assertDestination(readRegistry());
     const dependencies = require("./skill-dependencies");
     let moved = [], previousCopy = null;
     if (expectExistingId && sourceBefore) moved = dependencies.preserve(dest, temp, sourceBefore);
@@ -1060,17 +982,15 @@ async function installSkill(
   const installed = {
     ...(priorManaged?.note ? { note: priorManaged.note } : {}),
     ...(priorManaged?.sharedHandover ? { sharedHandover: priorManaged.sharedHandover } : {}),
-    id: priorManaged?.id || `${skill.repoOwner}/${skill.repoName}:${sourceDir}`,
-    key: priorManaged?.key || `${skill.repoOwner}/${skill.repoName}:${sourceDir}`,
+    id: priorManaged?.id || sourceKey,
+    key: priorManaged?.key || sourceKey,
     name: metadata.name,
     description: metadata.description || skill.description,
     manual: metadata.manual === true,
     directory: installName,
     sourceDirectory: sourceDir,
-    readmeUrl: githubDocUrl(skill.repoOwner, skill.repoName, branch, sourceDir === "." ? "SKILL.md" : `${sourceDir}/SKILL.md`),
-    repoOwner: skill.repoOwner,
-    repoName: skill.repoName,
-    repoBranch: branch,
+    readmeUrl: repositories.docUrl(fixedSource, path.posix.join(sourceDir, path.basename(skillMarker || "SKILL.md"))),
+    ...repositories.skillFields(fixedSource),
     installedAt: Date.now(),
     // Fingerprints power idempotent reinstall + the "update available" badge.
     contentHash: hashDirectory(dest),
@@ -1088,7 +1008,7 @@ async function installSkill(
   saveRegistry(latest);
 
   for (const id of selectedTargets) syncSkillToTarget(installName, id);
-  appendActivity({ action: "install", name: installed.name, directory: installName, targets: selectedTargets, source: `${skill.repoOwner}/${skill.repoName}` });
+  appendActivity({ action: "install", name: installed.name, directory: installName, targets: selectedTargets, source: repositories.repositoryUrl(source) });
   return { ...installed, managed: true, targets: selectedTargets };
 }
 
@@ -1328,27 +1248,23 @@ function listRepos() {
 
 function addRepo(repoInput) {
   const repo = normalizeRepo(repoInput);
-  if (!repo.owner || !repo.name) throw new Error("Repository owner and name are required");
-  if (!OWNER_NAME_PATTERN.test(repo.owner) || !OWNER_NAME_PATTERN.test(repo.name)) {
-    throw new Error("Repository owner and name may only contain letters, digits, '.', '_', or '-'");
-  }
-  if (!OWNER_NAME_PATTERN.test(repo.branch)) {
-    throw new Error("Repository branch contains unsupported characters");
-  }
   const registry = readRegistry();
   registry.repos = registry.repos.filter(
-    (entry) => `${entry.owner}/${entry.name}`.toLowerCase() !== `${repo.owner}/${repo.name}`.toLowerCase(),
+    (entry) => repositories.configKey(entry) !== repositories.configKey(repo),
   );
   registry.repos.push(repo);
+  if (registry.repos.length > 100) throw new Error("Repository list exceeds the limit of 100 sources");
   saveRegistry(registry);
   invalidateDiscoverCache();
   return repo;
 }
 
 function removeRepo(owner, name) {
+  const source = typeof owner === "object" ? normalizeRepo(owner) : normalizeRepo({ owner, name, branch: "main" });
+  const exact = typeof owner === "object";
   const registry = readRegistry();
   registry.repos = registry.repos.filter(
-    (entry) => `${entry.owner}/${entry.name}`.toLowerCase() !== `${owner}/${name}`.toLowerCase(),
+    (entry) => exact ? repositories.configKey(entry) !== repositories.configKey(source) : repositories.identity(entry) !== repositories.identity(source),
   );
   saveRegistry(registry);
   invalidateDiscoverCache();
@@ -1408,7 +1324,7 @@ function managedUpdateCandidates(registry) {
 
 function updateFingerprint(managed) {
   return managed
-    .map((skill) => `${skill.id}@${skill.sourceSignature}`)
+    .map((skill) => `${skill.id}@${skill.sourceSignature}@${repositories.configKey(repositories.fromSkill(skill))}:${skill.sourceDirectory || skill.directory}`)
     .sort()
     .join("|");
 }
@@ -1461,10 +1377,11 @@ function writeUpdateCache(verdicts, { full = false } = {}) {
 function groupSkillsByRepo(skills) {
   const byRepo = new Map();
   for (const skill of skills) {
-    const branch = skill.repoBranch || "main";
-    const key = `${skill.repoOwner}/${skill.repoName}@${branch}`.toLowerCase();
+    const source = repositories.fromSkill(skill);
+    delete source.commit;
+    const key = repositories.configKey(source);
     if (!byRepo.has(key)) {
-      byRepo.set(key, { owner: skill.repoOwner, name: skill.repoName, branch, skills: [] });
+      byRepo.set(key, { ...normalizeRepo(source), skills: [] });
     }
     byRepo.get(key).skills.push(skill);
   }
@@ -1495,22 +1412,22 @@ async function checkUpdates({ force = false } = {}) {
   }
 
   const updates = {}, discoveries = [];
-  const registry = readRegistry(), known = new Set(registry.skills.map(skill => `${skill.repoOwner}/${skill.repoName}:${skill.sourceDirectory || skill.directory}`.toLowerCase()));
+  const registry = readRegistry(), known = new Set(registry.skills.filter(skill => skill.repoOwner && skill.repoName).map(buildSkillKey));
   const ignored = new Set(registry.ignoredDiscoveries || []);
   await mapWithConcurrency(groupSkillsByRepo(managed), UPDATE_CHECK_CONCURRENCY, async (repo) => {
-    let tree;
+    let tree, source;
     try {
-      ({ tree } = await getRepoTree(repo));
+      ({ tree, source } = await getRepoTree(repo));
     } catch (error) {
       if (error instanceof RateLimitError) throw error;
       return; // leave this repo's skills as unknown (omitted)
     }
     for (const entry of tree) {
       if (entry.type !== "blob" || !/(^|\/)SKILL\.md$/i.test(entry.path)) continue;
-      const directory = path.posix.dirname(entry.path), id = `${repo.owner}/${repo.name}:${directory}`;
-      if (known.has(id.toLowerCase()) || ignored.has(id)) continue;
+      const directory = path.posix.dirname(entry.path), id = repositories.skillKey(source, directory);
+      if (known.has(id) || ignored.has(id)) continue;
       discoveries.push({ id, key: id, name: path.posix.basename(directory === "." ? repo.name : directory), directory,
-        repoOwner: repo.owner, repoName: repo.name, repoBranch: repo.branch });
+        readmeUrl: repositories.docUrl(source, entry.path), ...repositories.skillFields(source) });
       if (discoveries.length >= 100) break;
     }
     for (const skill of repo.skills) {
@@ -1562,10 +1479,10 @@ async function updateSkills(ids = []) {
   }
 
   for (const repo of groupSkillsByRepo(managed)) {
-    let branch;
-    let tree;
+    let branch, tree, snapshot;
     try {
-      ({ branch, tree } = await getRepoTree(repo));
+      snapshot = await getRepoTree(repo);
+      ({ branch, tree } = snapshot);
     } catch (error) {
       if (error instanceof RateLimitError) {
         rateLimited = error;
@@ -1604,9 +1521,10 @@ async function updateSkills(ids = []) {
             repoOwner: skill.repoOwner,
             repoName: skill.repoName,
             repoBranch: branch,
+            ...repositories.skillFields(snapshot.source),
           },
           skill.targets || [],
-          { branch, tree },
+          snapshot,
           { expectExistingId: skill.id },
         );
         results.push({ id: skill.id, name: skill.name, ok: true, skipped: false });

@@ -921,7 +921,7 @@ skills.empty.browse,ui,SkillsPage,SkillsPage,empty_browse,"No skills found for t
 skills.empty.search,ui,SkillsPage,SkillsPage,empty_search,"No results. Try a different query.",,active
 skills.repo.placeholder,ui,SkillsPage,SkillsPage,repo_placeholder,"owner/repository",,active
 skills.repo.add,ui,SkillsPage,SkillsPage,repo_add,"Add repository",,active
-skills.repo.invalid,ui,SkillsPage,SkillsPage,repo_invalid,"Use owner/repository or a GitHub repository URL.",,active
+skills.repo.invalid,ui,SkillsPage,SkillsPage,repo_invalid,"Use owner/repository or a public HTTPS repository URL.",,active
 skills.repo.remove,ui,SkillsPage,RepoRow,repo_remove,"Remove repository",,active
 settings.appearance.language.label,ui,SettingsPage,SettingsPage,language_label,Language,,active
 settings.appearance.language.hint,ui,SettingsPage,SettingsPage,language_hint,Use System to follow your computer language by default.,,active
@@ -4068,3 +4068,31 @@ proxy.requests.detail.priceRevision,proxy,ProxyPage,RequestsTab,price_revision,P
 proxy.manual_balance.price_incomplete,proxy,ProxyPage,ManualBalancesPanel,price_incomplete,The balance is unavailable until these requests have complete model and tier prices.,,active
 pswitch.claude.model_restart,provider-switch,ProviderSwitchPage,ClaudeEnvRetraction,model_restart,ANTHROPIC_MODEL takes effect in a new Claude Code session. Restart an existing session to apply the change.,,active
 pswitch.claude.cleanup_review,provider-switch,ProviderSwitchPage,ClaudeEnvRetraction,cleanup_review,An earlier Claude configuration change needs review. Check the current settings before switching again.,,active
+skills.repo.manage,ui,SkillsPage,RepoManager,manage,Manage repositories,,active
+skills.repo.url,ui,SkillsPage,RepoManager,url,Repository URL,,active
+skills.repo.hosting,ui,SkillsPage,RepoManager,hosting,Hosting type,,active
+skills.repo.forge.auto,ui,SkillsPage,RepoManager,auto,Detect from URL,,active
+skills.repo.forge.github,ui,SkillsPage,RepoManager,github,GitHub,,active
+skills.repo.forge.gitlab,ui,SkillsPage,RepoManager,gitlab,GitLab,,active
+skills.repo.forge.gitea,ui,SkillsPage,RepoManager,gitea,Gitea,,active
+skills.repo.forge.forgejo,ui,SkillsPage,RepoManager,forgejo,Forgejo / Codeberg,,active
+skills.repo.ref,ui,SkillsPage,RepoManager,ref,"Branch, tag or commit",,active
+skills.repo.ref_placeholder,ui,SkillsPage,RepoManager,ref_placeholder,Default branch,,active
+skills.repo.directory,ui,SkillsPage,RepoManager,directory,Subdirectory,,active
+skills.repo.directory_placeholder,ui,SkillsPage,RepoManager,directory_placeholder,Whole repository,,active
+skills.repo.detected,ui,SkillsPage,RepoManager,detected,Detected hosting type: {{forge}}.,,active
+skills.repo.hosting_hint,ui,SkillsPage,RepoManager,hosting_hint,Public HTTPS repositories only. Select the hosting type for a self-hosted site.,,active
+skills.repo.scope_hint,ui,SkillsPage,RepoManager,scope_hint,"Optional ref and directory narrow discovery. For a ref containing /, enter the complete ref here to resolve an ambiguous URL.",,active
+skills.repo.remove_named,ui,SkillsPage,RepoManager,remove_named,Remove repository {{name}},,active
+skills.repo.commit,ui,SkillsPage,RepoManager,commit,Installed commit: {{commit}},,active
+skills.repo.discovery_error,ui,SkillsPage,RepoManager,discovery_error,Could not discover {{name}}: {{error}},,active
+skills.repo.error.hosting,ui,SkillsPage,RepoManager,hosting,"Choose the hosting type for this custom host, then add the repository again.",,active
+skills.repo.error.rate_limit,ui,SkillsPage,RepoManager,rate_limit,"The repository is rate limited. Wait a little, then retry.",,active
+skills.repo.error.http,ui,SkillsPage,RepoManager,http,"The repository returned HTTP {{status}}. Check its public URL and ref, then retry.",,active
+skills.repo.error.timeout,ui,SkillsPage,RepoManager,timeout,"The repository request timed out. Check the connection, then retry.",,active
+skills.repo.error.conflict,ui,SkillsPage,RepoManager,conflict,The source changed. Reload it before retrying; your draft is retained.,,active
+skills.repo.error.limit,ui,SkillsPage,RepoManager,limit,The repository exceeds the supported limits. Choose a smaller source or import a reviewed local copy.,,active
+skills.repo.error.invalid,ui,SkillsPage,RepoManager,invalid,"Check the public HTTPS URL, hosting type, ref and directory, then try again.",,active
+skills.repo.error.unavailable,ui,SkillsPage,RepoManager,unavailable,"The repository could not be read. Check the connection and public source, then retry.",,active
+skills.repo.discovery_unavailable,ui,SkillsPage,RepoManager,discovery_unavailable,Some sources could not be checked. Discovery results may be incomplete.,,active
+skills.repo.retry,ui,SkillsPage,RepoManager,retry,Retry discovery,,active

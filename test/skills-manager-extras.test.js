@@ -19,6 +19,19 @@ delete process.env.TOKENTRACKER_OPENCLAW_WORKSPACE;
 
 const skills = require("../src/lib/skills-manager");
 
+// Existing tree/download races keep a separate deterministic ref lookup. New
+// adapter tests exercise commit lookup, mutable refs and request budgets.
+const COMMIT_FIXTURE = "a".repeat(40);
+function withCommitFixture(transport) {
+  return (url, init) => new URL(String(url)).pathname.includes("/commits/")
+    ? Promise.resolve(new Response(JSON.stringify({ sha: COMMIT_FIXTURE })))
+    : transport(url, init);
+}
+function fixtureFingerprint(entries) {
+  const repositories = require("../src/lib/skill-repository");
+  return entries.map(e => `${e.id}@${e.sourceSignature}@${repositories.configKey(repositories.fromSkill(e))}:${e.sourceDirectory || e.directory}`).sort().join("|");
+}
+
 const CLAUDE_SKILLS = path.join(sandboxHome, ".claude", "skills");
 
 function writeSkillDir(dir, marker = "SKILL.md", body = "---\nname: Demo\ndescription: A demo skill\n---\n") {
@@ -249,7 +262,7 @@ describe("checkUpdates", () => {
     resetRegistry();
     const realFetch = global.fetch;
     const tree = [{ type: "blob", path: "foo/SKILL.md", sha: "v1" }];
-    global.fetch = async () => ({ ok: true, status: 200, json: async () => ({ tree }) });
+    global.fetch = withCommitFixture(async () => ({ ok: true, status: 200, json: async () => ({ tree }) }));
     try {
       const currentSig = skills.sourceSignatureFromTree(tree, "foo");
       const registryDir = path.join(sandboxHome, ".tokentracker", "skills");
@@ -293,7 +306,7 @@ describe("checkUpdates", () => {
 describe("fetchPopularSkillsSh", () => {
   it("dedupes by key and sorts by installs desc", async () => {
     const realFetch = global.fetch;
-    global.fetch = async () => ({
+    global.fetch = withCommitFixture(async () => ({
       ok: true,
       status: 200,
       json: async () => ({
@@ -304,7 +317,7 @@ describe("fetchPopularSkillsSh", () => {
           { id: "o/r:high", name: "High", skillId: "high", source: "o/r", installs: 999 },
         ],
       }),
-    });
+    }));
     try {
       const res = await skills.fetchPopularSkillsSh({ force: true, limit: 10 });
       assert.equal(res.skills.length, 2, "deduped across seed queries");
@@ -355,7 +368,7 @@ describe("updateSkills", () => {
 
   function stubGitHub({ onTree } = {}) {
     const calls = { tree: 0, raw: 0 };
-    global.fetch = async (url) => {
+    global.fetch = withCommitFixture(async (url) => {
       if (isGitHubApi(url)) {
         calls.tree += 1;
         const override = onTree ? onTree(calls.tree) : null;
@@ -364,7 +377,7 @@ describe("updateSkills", () => {
       }
       calls.raw += 1;
       return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("---\nname: Foo\ndescription: d\n---\n").buffer };
-    };
+    });
     return calls;
   }
 
@@ -486,11 +499,7 @@ describe("updateSkills cache priming", () => {
     fs.mkdirSync(skillsDir(), { recursive: true });
     fs.writeFileSync(path.join(skillsDir(), "registry.json"), JSON.stringify({ repos: [], skills: entries }));
     if (cachedUpdates) {
-      const fingerprint = entries
-        .filter((e) => e.sourceSignature)
-        .map((e) => `${e.id}@${e.sourceSignature}`)
-        .sort()
-        .join("|");
+      const fingerprint = fixtureFingerprint(entries.filter((e) => e.sourceSignature));
       fs.writeFileSync(
         cachePath(),
         JSON.stringify({ fingerprint, checkedAt: Date.now(), updates: cachedUpdates }),
@@ -508,7 +517,7 @@ describe("updateSkills cache priming", () => {
 
   function stub({ onTree } = {}) {
     const calls = { tree: 0 };
-    global.fetch = async (url) => {
+    global.fetch = withCommitFixture(async (url) => {
       if (isGitHubApi(url)) {
         calls.tree += 1;
         const override = onTree ? onTree(calls.tree) : null;
@@ -516,7 +525,7 @@ describe("updateSkills cache priming", () => {
         return { ok: true, status: 200, json: async () => ({ tree: TREE }) };
       }
       return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("---\nname: Foo\ndescription: d\n---\n").buffer };
-    };
+    });
     return calls;
   }
 
@@ -615,7 +624,7 @@ describe("updateSkills cache priming", () => {
     clean();
     const realFetch = global.fetch;
     let dropped = false;
-    global.fetch = async (url) => {
+    global.fetch = withCommitFixture(async (url) => {
       if (isGitHubApi(url)) {
         return { ok: true, status: 200, json: async () => ({ tree: TREE }) };
       }
@@ -629,7 +638,7 @@ describe("updateSkills cache priming", () => {
         fs.writeFileSync(file, JSON.stringify(reg));
       }
       return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("---\nname: Foo\ndescription: d\n---\n").buffer };
-    };
+    });
     try {
       seed([entry("o/r:a", "STALE_SIGNATURE"), entry("o/r:c", "STALE_SIGNATURE")]);
 
@@ -652,10 +661,10 @@ describe("updateSkills id scope", () => {
     resetRegistry();
     const realFetch = global.fetch;
     let reached = 0;
-    global.fetch = async () => {
+    global.fetch = withCommitFixture(async () => {
       reached += 1;
       throw new Error("updateSkills must not touch the network for an empty request");
-    };
+    });
     try {
       const registryDir = path.join(sandboxHome, ".tokentracker", "skills");
       fs.mkdirSync(registryDir, { recursive: true });
@@ -704,10 +713,10 @@ describe("checkUpdates when a repo cannot be reached", () => {
     const skillsDir = path.join(sandboxHome, ".tokentracker", "skills");
     const cachePath = path.join(skillsDir, "updates-cache.json");
     // Every tree call fails the way an offline box or a 404'd repo does.
-    global.fetch = async (url) => {
+    global.fetch = withCommitFixture(async (url) => {
       if (isGitHubApi(url)) return { ok: false, status: 404, json: async () => ({}) };
       return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("").buffer };
-    };
+    });
     try {
       fs.mkdirSync(skillsDir, { recursive: true });
       const skill = {
@@ -792,14 +801,14 @@ describe("updateSkills race under the skill's own download", () => {
   // after updateSkills has already re-checked membership.
   function stubDroppingMidDownload(onFirstDownload) {
     let fired = false;
-    global.fetch = async (url) => {
+    global.fetch = withCommitFixture(async (url) => {
       if (isGitHubApi(url)) return { ok: true, status: 200, json: async () => ({ tree: TREE }) };
       if (!fired) {
         fired = true;
         onFirstDownload();
       }
       return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("---\nname: Foo\ndescription: d\n---\n").buffer };
-    };
+    });
   }
 
   it("leaves a skill uninstalled when the uninstall lands under its own download", async () => {
@@ -945,7 +954,7 @@ describe("updateSkills rate-limit result rows", () => {
       const realFetch = global.fetch;
       try {
         seed([managed("o/r:a", "a"), managed("o/r2:c", "c")]);
-        global.fetch = scenario.fetch();
+        global.fetch = withCommitFixture(scenario.fetch());
 
         const ids = ["o/r:a", "o/r2:c"];
         const res = await skills.updateSkills(ids);
@@ -1009,7 +1018,7 @@ describe("updateSkills partial cache prime", () => {
     fs.writeFileSync(
       cachePath(),
       JSON.stringify({
-        fingerprint: ENTRIES.map((e) => `${e.id}@${e.sourceSignature}`).sort().join("|"),
+        fingerprint: fixtureFingerprint(ENTRIES),
         checkedAt: Date.now() - cacheAgeMs,
         updates: { "o/r:a": true, "o/r2:c": true },
       }),
@@ -1024,7 +1033,7 @@ describe("updateSkills partial cache prime", () => {
 
   // Repo o/r always answers; o/r2 answers or fails per scenario.
   function stub({ secondRepo = "ok" } = {}) {
-    global.fetch = async (url) => {
+    global.fetch = withCommitFixture(async (url) => {
       const text = { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("---\nname: Foo\ndescription: d\n---\n").buffer };
       if (!isGitHubApi(url)) return text;
       const isSecond = String(url).includes("/o/r2/");
@@ -1032,7 +1041,7 @@ describe("updateSkills partial cache prime", () => {
         return { ok: false, status: secondRepo === "limited" ? 403 : 500, json: async () => ({}) };
       }
       return { ok: true, status: 200, json: async () => ({ tree: isSecond ? TREE_C : TREE_A }) };
-    };
+    });
   }
 
   // Rows lifted from the review's probe table.
@@ -1111,17 +1120,17 @@ describe("updateSkills partial cache prime", () => {
       fs.writeFileSync(
         cachePath(),
         JSON.stringify({
-          fingerprint: ENTRIES.map((e) => `${e.id}@${e.sourceSignature}`).sort().join("|"),
+          fingerprint: fixtureFingerprint(ENTRIES),
           checkedAt: Date.now(),
           // A real check just ran: one stale, one current.
           updates: { "o/r:a": true, "o/r2:c": false },
         }),
       );
-      global.fetch = async (url) => {
+      global.fetch = withCommitFixture(async (url) => {
         if (!isGitHubApi(url)) return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("---\nname: Foo\ndescription: d\n---\n").buffer };
         trees += 1;
         return { ok: true, status: 200, json: async () => ({ tree: String(url).includes("/o/r2/") ? TREE_C : TREE_A }) };
-      };
+      });
 
       await skills.updateSkills(["o/r:a"]);
       const spent = trees;
@@ -1146,7 +1155,7 @@ describe("updateSkills partial cache prime", () => {
       fs.writeFileSync(
         cachePath(),
         JSON.stringify({
-          fingerprint: ENTRIES.map((e) => `${e.id}@${e.sourceSignature}`).sort().join("|"),
+          fingerprint: fixtureFingerprint(ENTRIES),
           checkedAt: seededAt,
           updates: { "o/r:a": true, "o/r2:c": true },
         }),
@@ -1171,9 +1180,9 @@ it("installs binary skill assets without UTF-8 conversion", async () => {
   const originalFetch = global.fetch;
   const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0xfe, 0x80]);
   const tree = [{ type: "blob", path: "binary/SKILL.md", sha: "md" }, { type: "blob", path: "binary/icon.png", sha: "png" }];
-  global.fetch = async (url) => new Response(String(url).endsWith("icon.png") ? bytes : "---\nname: Binary\n---\n");
+  global.fetch = withCommitFixture(async (url) => new Response(String(url).endsWith("icon.png") ? bytes : "---\nname: Binary\n---\n"));
   try {
-    const skill = await skills.installSkill({ repoOwner: "fixture", repoName: "skills", directory: "binary" }, [], { branch: "main", tree });
+    const skill = await skills.installSkill({ repoOwner: "fixture", repoName: "skills", directory: "binary" }, [], { branch: "main", commit: COMMIT_FIXTURE, tree });
     const installed = path.join(sandboxHome, ".tokentracker/skills/managed", skill.directory, "icon.png");
     assert.deepEqual(fs.readFileSync(installed), bytes);
   } finally {

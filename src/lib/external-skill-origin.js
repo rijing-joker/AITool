@@ -41,5 +41,7 @@ function verifyOrigin(row, directory) {
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 256 * 1024) throw new Error("External skills lock changed");
   const entry = JSON.parse(fs.readFileSync(expected, "utf8"))?.skills?.[row.directory];
   if (hash(JSON.stringify(entry || null)) !== receipt.entryHash) throw new Error("External skills lock changed; reload its source before updating");
+  const source = require("./skill-repository").fromSkill(row);
+  if (source.forge !== "github" || source.host !== "github.com" || entry?.sourceType !== "github" || entry.source?.replace(/\.git$/, "") !== `${source.namespace}/${source.repository}`) throw new Error("External receipt does not verify this repository source");
 }
 module.exports = { externalOrigin, verifyOrigin };

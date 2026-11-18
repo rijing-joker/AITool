@@ -23,6 +23,7 @@ const { parse: tomlParse, stringify: tomlStringify } = require("smol-toml");
 const { writeFileAtomic, chmod600IfPossible } = require("../fs");
 const { createBackup } = require("./backup");
 const { privateDirectory, privateFile } = require("./agy-fs");
+const { collectModelReferences, validateModelReferences } = require("./kimi-model-references");
 
 const OFFICIAL_PROVIDER_ID = "managed:kimi-code";
 const OFFICIAL_PROVIDER_NAME = "Kimi Official";
@@ -114,6 +115,8 @@ async function readDocument(options = {}) {
 }
 
 async function writeDocument(before, after, options = {}) {
+  // Exact transaction rollback may restore an already-invalid user document.
+  if (options.restore !== true) validateModelReferences(after);
   const file = configPathOf(options);
   let content;
   try {
@@ -212,15 +215,15 @@ function modelsOfProvider(doc, id) {
 
 function assertAliasesUnselected(doc, aliases) {
   const removed = new Set(aliases);
-  for (const key of [doc.default_model, doc.secondary_model?.default_model]) {
-    if (typeof key === "string" && removed.has(key)) {
-      throw new Error(`Kimi Code model '${key}' is still selected; change it in Kimi Code first`);
+  for (const { alias, field } of collectModelReferences(doc)) {
+    if (removed.has(alias)) {
+      throw new Error(`Kimi Code model '${alias}' is still selected${field.startsWith("secondary_model") ? " by the secondary model pool" : ""} (${field}); change it in Kimi Code first`);
     }
   }
 }
 
 // Refuse to remove a provider whose models are still referenced by the
-// conversation default, the secondary agent pool, or tool services
+// conversation default or the secondary agent default/pool
 // (cc-switch apply_provider's in-use checks).
 function assertRemovable(doc, id) {
   if (currentProviderKey(doc) === id) {
@@ -243,7 +246,7 @@ function applyProvider(doc, id, config) {
     assertRemovable(next, id);
     delete providers[id];
     for (const key of Object.keys(modelsOfProvider(next, id))) delete models[key];
-    return next;
+    return validateModelReferences(next);
   }
   // An official-shaped node handed to provider CRUD would make the account
   // manager treat the caller's endpoint as an official host. Only the account
@@ -268,7 +271,7 @@ function applyProvider(doc, id, config) {
     models[key] = structuredClone(model);
   }
   providers[id] = structuredClone(config.provider);
-  return next;
+  return validateModelReferences(next);
 }
 
 // "Set default": keep the current model when it belongs to the target
@@ -281,7 +284,7 @@ function selectProviderModel(doc, id) {
   if (!owned.length) throw new Error("This provider has no models");
   const current = typeof doc.default_model === "string" && isPlainObject(doc.models) ? doc.models[doc.default_model] : null;
   if (!current || current.provider !== id) doc.default_model = owned[0];
-  return doc;
+  return validateModelReferences(doc);
 }
 
 // Write a provider row (add or edit) without moving default_model — the
@@ -297,7 +300,7 @@ function stageProvider(before, id, config) {
     const first = Object.keys(config.models || {})[0];
     if (first) after.default_model = first;
   }
-  return after;
+  return validateModelReferences(after);
 }
 
 async function setProvider(id, config, options = {}) {
@@ -395,6 +398,7 @@ async function saveOauthLogin({ accountId, credentialPath, credential, baseUrl, 
       after.services[name] = { base_url: `${baseUrl.replace(/\/$/, "")}/${suffix}`, api_key: "", oauth: structuredClone(oauth) };
     }
   }
+  validateModelReferences(after);
   const restore = async () => {
     if (original === null) await fsp.unlink(file).catch(() => {});
     else await fsp.writeFile(file, original);
@@ -432,12 +436,7 @@ async function removeOauthAccount(accountId, options = {}) {
   const defaultProvider = after.providers?.[OFFICIAL_PROVIDER_ID];
   const fallback = isPlainProviderOauth(defaultProvider?.oauth) ? defaultProvider.oauth : null;
   const owned = new Set(Object.keys(modelsOfProvider(after, accountId)));
-  const secondary = after.secondary_model;
-  for (const field of isPlainObject(secondary) ? [secondary.default_model] : []) {
-    if (typeof field === "string" && owned.has(field)) {
-      throw new Error("A model of this account is still selected as Kimi Code's secondary model; change it there first");
-    }
-  }
+  assertAliasesUnselected(after, owned);
   for (const key of owned) delete after.models[key];
   delete after.providers[accountId];
   if (removedKey && accountId !== OFFICIAL_PROVIDER_ID && isPlainObject(after.services)) {
@@ -477,17 +476,7 @@ async function updateOauthModels(accountId, models, options = {}) {
   if (owned.has(selected) && models[selected] === undefined) {
     throw new Error("Select another default model in Kimi Code before removing this model or provider");
   }
-  const secondary = next.secondary_model;
-  const referenced = new Set();
-  if (isPlainObject(secondary)) {
-    if (typeof secondary.default_model === "string") referenced.add(secondary.default_model);
-    if (isPlainObject(secondary.models)) for (const key of Object.keys(secondary.models)) referenced.add(key);
-  }
-  for (const key of owned) {
-    if (models[key] === undefined && referenced.has(key)) {
-      throw new Error("Update the secondary model selection in Kimi Code before removing this model");
-    }
-  }
+  assertAliasesUnselected(next, [...owned].filter(key => !Object.hasOwn(models, key)));
   next.models = isPlainObject(next.models) ? next.models : {};
   for (const [key, model] of Object.entries(models)) {
     const existing = next.models[key];
@@ -572,10 +561,13 @@ function disconnectDocument(doc, id, wrapper) {
   if (node === undefined || isOfficialProvider(node)) return next;
   if (wrapper && JSON.stringify(node) !== JSON.stringify(wrapper.provider)) return next;
   const owned = new Set(Object.keys(modelsOfProvider(next, id)));
+  // The primary can disconnect; secondary defaults and pool entries must
+  // first be changed explicitly rather than silently pruned.
   if (typeof next.default_model === "string" && owned.has(next.default_model)) delete next.default_model;
+  assertAliasesUnselected(next, owned);
   delete providers[id];
   if (isPlainObject(next.models)) for (const key of owned) delete next.models[key];
-  return next;
+  return validateModelReferences(next);
 }
 
 module.exports = {
@@ -594,6 +586,8 @@ module.exports = {
   currentProviderKey,
   validateProviderRow,
   modelsOfProvider,
+  assertAliasesUnselected,
+  validateModelReferences,
   applyProvider,
   stageProvider,
   selectProviderModel,

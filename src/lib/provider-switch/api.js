@@ -547,7 +547,7 @@ async function saveProviderUnlocked({ app, id, body }) {
     try {
       provider = id ? await store.updateProvider(app, id, body) : await store.createProvider(app, body);
     } catch (error) {
-      await kimi.writeDocument(after, before).catch(() => {});
+      await kimi.writeDocument(after, before, { restore: true }).catch(() => {});
       throw error;
     }
     return { ok: true, provider, applied };

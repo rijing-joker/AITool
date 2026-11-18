@@ -531,6 +531,7 @@ function createManager({
     if (kimi.currentProviderKey(doc) === accountId) {
       throw new Error("This account is in use; switch to another account before removing it");
     }
+    kimi.assertAliasesUnselected(doc, Object.keys(kimi.modelsOfProvider(doc, accountId)));
     const snapshot = {
       provider: structuredClone(provider),
       models: structuredClone(kimi.modelsOfProvider(doc, accountId)),

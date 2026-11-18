@@ -3647,7 +3647,10 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
       responseWrites.delete(res);
     }
   };
-  handler.close = () => syncTasks.close();
+  handler.close = () => Promise.allSettled([
+    syncTasks.close(),
+    require("./proxy/fixed-tasks").currentService()?.close(),
+  ]);
   return handler;
 }
 

@@ -21,6 +21,7 @@ function estimateRecordCost(models, row, { revision = null, fetchedAt = null, at
   const tier = tierOf(row);
   const evidence = { model, tier, revision, priceFetchedAt: fetchedAt, estimatedAt: at, legacy: tier === null };
   const unknown = reason => ({ ...evidence, status: "unpriced", reason, costUsd: null });
+  if (row?.usage_known === false) return unknown("missing-usage");
   if (!models || !model) return unknown("missing-pricing");
   let selected = pricing.findPricing(models, model);
   if (!validPrice(selected)) return unknown("model-unpriced");

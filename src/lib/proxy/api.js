@@ -445,6 +445,9 @@ async function handleProxyApiRequest(req, res, url, ctx) {
   };
 
   try {
+    if (p === "/api/proxy/fixed-tasks" || p.startsWith("/api/proxy/fixed-tasks/")) {
+      return require("./fixed-task-api").handle(req, res, url, ctx);
+    }
     if (p.startsWith("/api/proxy/fingerprint")) {
       if (!requireMutation()) return true;
       const fingerprint = require("./fingerprint").controller();

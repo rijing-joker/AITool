@@ -20,8 +20,8 @@
 | S1 | 完成，`2eaae74` | 多 forge 来源、不可变 commit、96 项合同回归与 80 张真实 API 界面证据；独立修复评分 ship |
 | K2 | 完成，`1b5f0e7` | 原生运行选项、草稿/环境保护、官方CLI与真实API界面验收；平台/账号限制见下文 |
 | A2 | 完成，`41cc9c0` | 原生 timing、AGY scanner/sidecar v35、日期/per-model consumer；实机/平台限制见下文 |
-| U1 | 完成 | 原生来源/旧记录分组、同快照详情、112 张实际 API 界面证据；来源修复评分 resolved/ship，文档比对完成 |
-| U2 | 后端实施中 | 固定任务协议、独立核心/私有后台任务、真实 8.0.76 选路/工具/计量合同；API 接线与 UI 待完成 |
+| U1 | 完成，`b8442f2` | 原生来源/旧记录分组、同快照详情、112 张实际 API 界面证据；来源修复评分 resolved/ship，文档比对完成 |
+| U2 | 完成，本批提交 | 独立核心/后台任务、真实 8.0.76 选路/工具/未知计量/退出清理；两项预览修复 resolved/ship，文档比对完成 |
 | L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
@@ -284,3 +284,17 @@ U1 初始稳定快照全量后端 5,130 通过、12 跳过，前端 1,305 通过
 最终 112 张截图保持相同文件矩阵：zh/zh-TW × light/dark × 1440/390 × 14 状态，height 1200。实际生产 Dashboard + 本地性能 API 104 次读取，management HTTP client 131 次读取隔离的原生备注 fixture，浏览器错误为零；日志 `/tmp/aitool-resume-u1-browser-final.log`。包括折叠、加载、排行、实际 Tab/Shift+Tab 的可见焦点、详情/分页、旧记录不排名、未知/短输出、受限范围、错误/重试、空和隐私状态。供应商第二页的内部滚动明确聚焦独立 legacy 行，原生详情仍是 25 次尝试、23 个速度样本、1 失败及 1 取消。
 
 detector 一次检查面板目标，结果 `[]`，未重跑。首个独立审阅因工具 50 张图片上限失败并被替代；替代审阅要求补齐真实键盘焦点，重拍后进行了新完整审阅。完整审阅通过 32 图板查看全部 112 状态，另查看 16 张原尺寸图片，指出一项来源合并问题。修复后的独立 verdict 只评分该项：resolved / ship；直接查看 24 张新排行/供应商第二页/详情，并独立核验全部 112 文件的 SHA、PNG CRC、完整解压和尺寸。它不冒充新的全界面审阅或 U2 完成证据。独立文档比对确认 guide/PRODUCT/CLAUDE 与实现一致，保留 DESIGN/sidecar 和既有漂移，没有新增系统规范。证据只留本地 `.impeccable/review/20261118/provider-performance/`。没有真实供应商/核心推理、账号、账单、物理设备或屏幕阅读器验收；U2 的真实隔离核心工作另行记录。
+
+## U2：确切原生来源的固定任务检查
+
+实现说明见 [固定任务指南](fixed-task-checks.md)。新增四项有界行为检查、五分钟一次性预览、strong 原生 revision 和 group/key/model 身份重验。公开核心不提供固定 auth 的 HTTP inference，因此每次 invocation 单独启动私有外部核心，只带确切选定凭据/映射/相同 native auth index，禁重试、bootstrap retry 和插件。结果只存事实，RESP execution receipts 向已有 usage bridge 去重一次；不保存 prompt、回复或工具参数。后台队列跨进程串行、最多四项活动任务；取消、服务退出与 IPC 断线清理所启动进程。native config/default credentials/已安装 binary 均不替换。
+
+核心验收使用官方 Linux CLIProxyAPI 8.0.76 临时 release binary，archive SHA256 `3cdd1218e8e7566613d98f393e4d9f5fd96043dc0f1cc568358646d3dd9eefd0`、binary SHA256 `120fe02acee5e338b634057ea420088d17748b2461a23dd2ab77c7bc84ae17ea`，命令见 guide。最新 `/tmp/aitool-resume-u2-native-selection.log` 验证四任务/六次调用、两个工具往返、每次独立核心与后台 worker 的六次计量、不同 response model、准确保留 native index、备用 key 调用 0；实测 `X-Client-Request-Id` 不保留，所以不用于关联。还验证缺失 usage 全零 receipt 保持 tokens/费用未知、HTTP 失败、超时、实际后台取消、服务关闭、拒绝关闭后新预览、IPC 断线结束 worker 且其临时核心目录清理。
+
+U2 稳定快照 Node 24.22.0 全量后端 5,148 通过、12 条件跳过、0 失败（`/tmp/aitool-resume-u2-final-full-node.log`）；相关 27 项固定任务/费用合同通过。前端全量 1,314 通过/175 文件（`/tmp/aitool-resume-u2-full-ui.log`），日期显示和默认费用修复后相关 49 项通过；类型、copy/locale/UI-hardcode/guardrails、production build、diff 通过。实际 API 浏览器首轮暴露默认 pricing reader 漏传路径，而注入 pricing 的单测没覆盖；已修复、补上默认快照回归，并保留内部故障状态，不让后续 worker done 覆盖成成功。最终后端全量包含这两项回归。
+
+生产 Dashboard、实际本地鉴权 API 与真实核心的最终 168 张截图覆盖简/繁、明/暗、1440/390 的 closed/loading/empty/ready/keyboard/selection/preview/queued/running/passed/model difference/call details/conflict/conflict retry/mismatch/missing usage/HTTP failure/canceled/read error/retry/privacy。请求统计为 1,780 次实际 API 调用、64 次 loopback 模型/工具 fixture 调用、0 browser errors（`/tmp/aitool-resume-u2-browser-final.log`）。原生 config 冲突与恢复通过实际核心 YAML API；仅在隔离结果目录暂时隐藏/恢复已生成事实文件以验收八种 empty 状态。详情截图滚动到所选结果和调用列表，而不是用手机顶部截图声称展示下方计时。首轮 144 张截图验证行为后补齐这些 focused/empty/conflict 证据；不把失败的价格/fixture YAML 调试运行当作通过。
+
+主代理通过 24 张图板查看所有 168 状态，PNG CRC/完整解码/尺寸与 SHA 校验后生成本地 build/source snapshot。Detector 对该面板仅运行一次，结果 `[]`；独立完整界面复核随后提出 F1 到期时间为“—”、F2 预览未展示四项具体检查两项 P2；主代理按两项范围修复并重建、重拍同一 168 路径。最终相关前端 50 项通过，review-types/copy/locale/UI-hardcode/guardrails/build 全部通过。最新实际浏览器验收为 168 图/1,752 次鉴权 API/64 次 loopback fixture 调用/0 错误（`/tmp/aitool-resume-u2-review-browser.log`），旧 1,780 次统计是修复前有效矩阵。最新 preview 展示真实数字 epoch 的本地化截止时间、版本 1、四项判定标准与每轮 1/1/2/2 调用上限；未知检查集拒绝运行。复核者在先前 40 张视图之后直接查看 8 张新预览（总数 48），独立核验源/构建 hashes 及所有 168 文件，评分 F1/F2 都 resolved / ship（`fix-verdict.md`）；这是两项修复的 verdict，不冒充新全界面审阅。原图板/构建快照保留在本地 before-fixes/。独立文档比对核对实现的启动时历史保留策略（20 个既有终态加最多 4 个活动任务，完结后可达 24）与本地 token 的 header/cookie 两种传递方式，guide 已据此改正文案。上述全量统计不包含随后开发中的 L1 改动。所有影像证据仅留本地 `.impeccable/review/20261118/fixed-task/`。没有真实供应商模型推理/账单/账号、macOS/Windows、物理手机或屏幕阅读器验收，不以本地 fixtures 替代。
+
+U2 独立文档比对最终核验 24 图板、8 张原尺寸图片及全部 168 PNG/源与构建 hashes，两项 guide 表述修正已核对，无剩余实质 U2 文档遗漏。DESIGN/sidecar 与既有 inventory 漂移保留，报告 `.impeccable/review/20261118/fixed-task/documentation-check.md`（21:00:30 UTC）。普通本地 `dev` 提交不含正在实施的 L1 或本地影像证据，不推送或发布。

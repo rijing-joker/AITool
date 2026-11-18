@@ -1,5 +1,6 @@
 import { RequestUsageDetails } from "./request-usage-details";
 import { ManualBalancesPanel } from "./manual-balances-panel";
+import { FixedTaskPanel } from "./fixed-task-panel";
 import { ProviderPerformancePanel } from "./provider-performance-panel";
 import { getSpeedMode, setSpeedMode, formatGenerationSpeed } from "../lib/request-speed";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -1297,6 +1298,8 @@ export function RequestsTab() {
       </div>
 
       <ProviderPerformancePanel filters={{ result, ...(query.model ? { model: query.model } : {}), ...(query.provider ? { provider: query.provider } : {}), ...(keyHash ? { api_key_hash: keyHash } : {}), ...(upstream ? { upstream } : {}) }} rangeKey={JSON.stringify([range, customStart, customEnd])} getRangeParams={performanceRange} blocked={invalidRange || searchPending} />
+
+      <FixedTaskPanel />
 
       <Card className="usage-log overflow-hidden" bodyClassName="!p-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-oai-gray-200 px-4 py-3 dark:border-oai-gray-800 sm:px-5">

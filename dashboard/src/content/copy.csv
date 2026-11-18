@@ -4167,3 +4167,82 @@ proxy.performance.detail_unavailable,ui,ProxyPage,ProviderPerformancePanel,detai
 proxy.performance.speed_value,ui,ProxyPage,ProviderPerformancePanel,speed_value,{{value}} tok/s,,active
 proxy.performance.wait_value,ui,ProxyPage,ProviderPerformancePanel,wait_value,{{value}} ms,,active
 proxy.performance.http_status,ui,ProxyPage,ProviderPerformancePanel,http_status,HTTP {{status}},,active
+proxy.fixed.title,proxy,ProxyPage,FixedTaskPanel,title,Fixed task checks,,active
+proxy.fixed.description,proxy,ProxyPage,FixedTaskPanel,description,"Run four fixed sequence, arithmetic and local tool checks through a selected supplier key and model. Results show observed behavior, not proof of model identity.",,active
+proxy.fixed.cost_notice,proxy,ProxyPage,FixedTaskPanel,cost_notice,Run may make up to {{count}} model calls and incur fees. Preview makes no model calls; missing usage or prices stay unknown.,,active
+proxy.fixed.target,proxy,ProxyPage,FixedTaskPanel,target,Choose a native target,,active
+proxy.fixed.refresh_targets,proxy,ProxyPage,FixedTaskPanel,refresh_targets,Refresh native targets,,active
+proxy.fixed.group,proxy,ProxyPage,FixedTaskPanel,group,Supplier group,,active
+proxy.fixed.key,proxy,ProxyPage,FixedTaskPanel,key,Supplier key,,active
+proxy.fixed.model,proxy,ProxyPage,FixedTaskPanel,model,Public model,,active
+proxy.fixed.choose_group,proxy,ProxyPage,FixedTaskPanel,choose_group,Choose a supplier group,,active
+proxy.fixed.choose_key,proxy,ProxyPage,FixedTaskPanel,choose_key,Choose a key,,active
+proxy.fixed.choose_model,proxy,ProxyPage,FixedTaskPanel,choose_model,Choose a model,,active
+proxy.fixed.key_reference,proxy,ProxyPage,FixedTaskPanel,key_reference,Key {{index}} · {{reference}},,active
+proxy.fixed.no_targets,proxy,ProxyPage,FixedTaskPanel,no_targets,No available native model targets. Configure a supplier group with an enabled key and model first.,,active
+proxy.fixed.native_model,proxy,ProxyPage,FixedTaskPanel,native_model,Native model:,,active
+proxy.fixed.repeats,proxy,ProxyPage,FixedTaskPanel,repeats,Repetitions,,active
+proxy.fixed.repeat_value,proxy,ProxyPage,FixedTaskPanel,repeat_value,Repeat {{value}},,active
+proxy.fixed.timeout,proxy,ProxyPage,FixedTaskPanel,timeout,Timeout per call,,active
+proxy.fixed.timeout_value,proxy,ProxyPage,FixedTaskPanel,timeout_value,{{value}} seconds,,active
+proxy.fixed.prepare,proxy,ProxyPage,FixedTaskPanel,prepare,Preview checks,,active
+proxy.fixed.preparing,proxy,ProxyPage,FixedTaskPanel,preparing,Preparing preview…,,active
+proxy.fixed.run,proxy,ProxyPage,FixedTaskPanel,run,Run checks,,active
+proxy.fixed.starting,proxy,ProxyPage,FixedTaskPanel,starting,Starting checks…,,active
+proxy.fixed.preview_source,proxy,ProxyPage,FixedTaskPanel,preview_source,Target: {{source}} · key {{key}} · {{model}},,active
+proxy.fixed.preview_core,proxy,ProxyPage,FixedTaskPanel,preview_core,Isolated core {{version}}; the selected native key and model only.,,active
+proxy.fixed.preview_expiry,proxy,ProxyPage,FixedTaskPanel,preview_expiry,Preview expires at {{time}}.,,active
+proxy.fixed.preview_expired,proxy,ProxyPage,FixedTaskPanel,preview_expired,Preview expired. Preview checks again before running.,,active
+proxy.fixed.history,proxy,ProxyPage,FixedTaskPanel,history,Recent checks,,active
+proxy.fixed.refresh_jobs,proxy,ProxyPage,FixedTaskPanel,refresh_jobs,Refresh check history,,active
+proxy.fixed.history_stale,proxy,ProxyPage,FixedTaskPanel,history_stale,History could not refresh. These are the last saved facts; refresh to retry.,,active
+proxy.fixed.history_error,proxy,ProxyPage,FixedTaskPanel,history_error,Check history is unavailable. Refresh to retry.,,active
+proxy.fixed.empty,proxy,ProxyPage,FixedTaskPanel,empty,No saved checks yet. Choose a target and preview the fixed checks.,,active
+proxy.fixed.progress,proxy,ProxyPage,FixedTaskPanel,progress,{{done}}/{{total}} possible calls completed,,active
+proxy.fixed.inspect,proxy,ProxyPage,FixedTaskPanel,inspect,View results,,active
+proxy.fixed.inspect_job,proxy,ProxyPage,FixedTaskPanel,inspect_job,View checks for {{source}} · {{model}},,active
+proxy.fixed.detail,proxy,ProxyPage,FixedTaskPanel,detail,Check results,,active
+proxy.fixed.close_detail,proxy,ProxyPage,FixedTaskPanel,close_detail,Close check results,,active
+proxy.fixed.background,proxy,ProxyPage,FixedTaskPanel,background,Checks continue in the local server after leaving this page. Cancel stops queued work and the current call.,,active
+proxy.fixed.cancel,proxy,ProxyPage,FixedTaskPanel,cancel,Cancel checks,,active
+proxy.fixed.turn,proxy,ProxyPage,FixedTaskPanel,turn,Repeat {{repeat}} · call {{turn}},,active
+proxy.fixed.cost,proxy,ProxyPage,FixedTaskPanel,cost,Estimated cost:,,active
+proxy.fixed.cost_unknown,proxy,ProxyPage,FixedTaskPanel,cost_unknown,Unknown,,active
+proxy.fixed.source_verified,proxy,ProxyPage,FixedTaskPanel,source_verified,Selected native source verified · {{reference}},,active
+proxy.fixed.source_unknown,proxy,ProxyPage,FixedTaskPanel,source_unknown,Native source could not be verified. Inspect the execution facts.,,active
+proxy.fixed.usage_unknown,proxy,ProxyPage,FixedTaskPanel,usage_unknown,Usage was not reported; tokens and cost are unknown.,,active
+proxy.fixed.native_execution,proxy,ProxyPage,FixedTaskPanel,native_execution,Native execution:,,active
+proxy.fixed.latency,proxy,ProxyPage,FixedTaskPanel,latency,Total time: {{value}},,active
+proxy.fixed.call_canceled,proxy,ProxyPage,FixedTaskPanel,call_canceled,Call canceled,,active
+proxy.fixed.call_timeout,proxy,ProxyPage,FixedTaskPanel,call_timeout,Call timed out,,active
+proxy.fixed.call_failed,proxy,ProxyPage,FixedTaskPanel,call_failed,Call failed,,active
+proxy.fixed.error_changed,proxy,ProxyPage,FixedTaskPanel,error_changed,The target changed or the preview expired. Refresh targets and preview checks again.,,active
+proxy.fixed.error_update,proxy,ProxyPage,FixedTaskPanel,error_update,"Core 8.0.76 or newer is required. Install a supported core, then refresh targets.",,active
+proxy.fixed.error_limit,proxy,ProxyPage,FixedTaskPanel,error_limit,"The local check limit was reached. Wait for active checks or cancel one, then retry.",,active
+proxy.fixed.error_other_server,proxy,ProxyPage,FixedTaskPanel,error_other_server,Another local server owns this active check. Cancel it from that server.,,active
+proxy.fixed.error,proxy,ProxyPage,FixedTaskPanel,error,Checks are unavailable. Refresh targets or history and retry.,,active
+proxy.fixed.start_unknown,proxy,ProxyPage,FixedTaskPanel,start_unknown,The start response was lost. Refresh history to see whether checks started before running another set.,,active
+proxy.fixed.timing.core,proxy,ProxyPage,FixedTaskPanel,timing.core,Timing reported by the core,,active
+proxy.fixed.timing.client,proxy,ProxyPage,FixedTaskPanel,timing.client,Timing observed by the local client,,active
+proxy.fixed.timing.unknown,proxy,ProxyPage,FixedTaskPanel,timing.unknown,Timing unknown,,active
+proxy.fixed.phase.queued,proxy,ProxyPage,FixedTaskPanel,phase.queued,Queued,,active
+proxy.fixed.phase.running,proxy,ProxyPage,FixedTaskPanel,phase.running,Running,,active
+proxy.fixed.phase.completed,proxy,ProxyPage,FixedTaskPanel,phase.completed,Completed,,active
+proxy.fixed.phase.canceled,proxy,ProxyPage,FixedTaskPanel,phase.canceled,Canceled,,active
+proxy.fixed.phase.failed,proxy,ProxyPage,FixedTaskPanel,phase.failed,Failed,,active
+proxy.fixed.phase.interrupted,proxy,ProxyPage,FixedTaskPanel,phase.interrupted,Interrupted,,active
+proxy.fixed.task.squares-64,proxy,ProxyPage,FixedTaskPanel,task.squares-64,Squares 1–64,,active
+proxy.fixed.task.arithmetic,proxy,ProxyPage,FixedTaskPanel,task.arithmetic,Fixed arithmetic,,active
+proxy.fixed.task.tool-sum,proxy,ProxyPage,FixedTaskPanel,task.tool-sum,Local sum tool,,active
+proxy.fixed.task.tool-label,proxy,ProxyPage,FixedTaskPanel,task.tool-label,Local label tool,,active
+proxy.fixed.result.passed,proxy,ProxyPage,FixedTaskPanel,result.passed,Passed,,active
+proxy.fixed.result.mismatch,proxy,ProxyPage,FixedTaskPanel,result.mismatch,Did not match,,active
+proxy.fixed.result.failed,proxy,ProxyPage,FixedTaskPanel,result.failed,Failed,,active
+proxy.fixed.result.canceled,proxy,ProxyPage,FixedTaskPanel,result.canceled,Canceled,,active
+proxy.fixed.preview_details,proxy,ProxyPage,FixedTaskPanel,preview_details,Fixed check preview,,active
+proxy.fixed.preview_version,proxy,ProxyPage,FixedTaskPanel,preview_version,Fixed check set · version {{version}},,active
+proxy.fixed.preview_calls,proxy,ProxyPage,FixedTaskPanel,preview_calls,Up to {{count}} model calls per repeat,,active
+proxy.fixed.check.squares-64,proxy,ProxyPage,FixedTaskPanel,check.squares-64,Return the squares of integers 1 through 64 as a comma-separated list.,,active
+proxy.fixed.check.arithmetic,proxy,ProxyPage,FixedTaskPanel,check.arithmetic,Compute (137 × 29) − 418 and return only 3555.,,active
+proxy.fixed.check.tool-sum,proxy,ProxyPage,FixedTaskPanel,check.tool-sum,"Select sum_numbers to add 17 and 25, then return only 42 after its tool result.",,active
+proxy.fixed.check.tool-label,proxy,ProxyPage,FixedTaskPanel,check.tool-label,"Select get_fixed_label with id fixture, then return only AITOOL_FIXED_TOOL_OK after its tool result.",,active

@@ -305,6 +305,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
   const [batchResults, setBatchResults] = useState({});
   const [batchProgress, setBatchProgress] = useState(null);
   const batchControllerRef = useRef(null);
+  const batchHealthLock = useRef(false);
   const [dragOverId, setDragOverId] = useState(null);
   const [pendingDelete, setPendingDelete] = useState(null);
   const activeDefinition = definitionFor(activeCategory);
@@ -356,7 +357,8 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
   );
 
   const runBatchHealth = useCallback(async () => {
-    if (batchProgress?.running || allRows.length === 0) return;
+    if (batchHealthLock.current || allRows.length === 0) return;
+    batchHealthLock.current = true;
     const controller = new AbortController();
     batchControllerRef.current = controller;
     setBatchResults({});
@@ -387,6 +389,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
             customHeaders: providerHeadersFromRecord(record),
             timeoutMs: PROVIDER_HEALTH_TIMEOUT_MS,
             proxyUrl: readString(record, "proxy-url"),
+            signal: controller.signal,
           }, model);
           if (controller.signal.aborted) return;
           let balance = null;
@@ -397,11 +400,11 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
           setBatchResults((current) => ({
             ...current,
             [identity]: {
-              status: result.success ? "healthy" : "failed",
+              status: result.budgetExhausted ? "budget-exhausted" : result.success ? "healthy" : "failed",
               ...(result.firstTokenLatencyMs || result.responseLatencyMs
                 ? { latencyMs: result.firstTokenLatencyMs ?? result.responseLatencyMs }
                 : {}),
-              error: result.error || "",
+              error: result.errorCode === "no-text-output" ? copy("proxy.upstream.health.noTextOutput") : result.errorCode === "upstream-error" ? copy("proxy.upstream.health.upstreamError") : result.error || "",
               ...(balance?.ok
                 ? { balance: { remainingUsd: balance.remainingUsd ?? null, totalUsd: balance.totalUsd ?? null } }
                 : {}),
@@ -417,6 +420,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
     try {
       await Promise.all(Array.from({ length: Math.min(4, allRows.length) }, () => worker()));
     } finally {
+      batchHealthLock.current = false;
       if (!controller.signal.aborted) {
         setBatchProgress((current) => (current ? { ...current, running: false } : current));
       }
@@ -945,16 +949,17 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
                               );
                             }
                             const healthy = result.status === "healthy";
+                            const exhausted = result.status === "budget-exhausted";
                             return (
                               <span
                                 className={`shrink-0 rounded-full px-2 py-0.5 text-xs tabular-nums ${
                                   healthy
                                     ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                    : "bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400"
+                                    : exhausted ? "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300" : "bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400"
                                 }`}
-                                title={display(result.error) || undefined}
+                                title={exhausted ? copy("proxy.upstream.health.budgetDetail") : display(result.error) || undefined}
                               >
-                                {healthy && result.latencyMs
+                                {exhausted ? copy("proxy.upstream.health.budgetExhausted") : healthy && result.latencyMs
                                   ? copy("proxy.upstream.batch.healthy", { latency: result.latencyMs })
                                   : healthy
                                     ? copy("proxy.upstream.batch.healthy_short")
@@ -2112,12 +2117,8 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
   const [modelSaveError, setModelSaveError] = useState("");
   const modelSaveLock = useRef(false);
   const healthControllerRef = useRef(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    healthControllerRef.current = controller;
-    return () => controller.abort();
-  }, []);
+  const healthInFlight = useRef(new Set());
+  const allHealthLock = useRef(false);
 
   const healthOptions = useMemo(() => ({
     provider: providerModelType(row.section, row.record),
@@ -2128,6 +2129,16 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
     timeoutMs: PROVIDER_HEALTH_TIMEOUT_MS,
     proxyUrl: readString(row.record, "proxy-url"),
   }), [row]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    healthControllerRef.current = controller;
+    healthInFlight.current.clear();
+    allHealthLock.current = false;
+    setResults({});
+    setCheckingAll(false);
+    return () => controller.abort();
+  }, [healthOptions]);
 
   useEffect(() => {
     let disposed = false;
@@ -2163,6 +2174,7 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
   const checkedCount = resultValues.filter((result) => result.status !== "checking").length;
   const healthyCount = resultValues.filter((result) => result.status === "healthy").length;
   const failedCount = resultValues.filter((result) => result.status === "failed").length;
+  const budgetCount = resultValues.filter((result) => result.status === "budget-exhausted").length;
   const hasCheckingModel = resultValues.some((result) => result.status === "checking");
 
   const saveResult = (result) => {
@@ -2176,14 +2188,18 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
     const signal = healthControllerRef.current?.signal;
     if (!signal || signal.aborted) return;
     const key = model.name.toLowerCase();
+    if (healthInFlight.current.has(key) || allHealthLock.current) return;
+    healthInFlight.current.add(key);
     setResults((current) => ({ ...current, [key]: { status: "checking" } }));
-    const result = await checkProviderModelHealth(healthOptions, model.name);
+    const result = await checkProviderModelHealth({ ...healthOptions, signal }, model.name);
+    if (healthControllerRef.current?.signal === signal) healthInFlight.current.delete(key);
     if (!signal.aborted) saveResult(result);
   };
 
   const checkAllModels = async () => {
     const signal = healthControllerRef.current?.signal;
-    if (models.length === 0 || checkingAll || !signal || signal.aborted) return;
+    if (models.length === 0 || allHealthLock.current || healthInFlight.current.size || !signal || signal.aborted) return;
+    allHealthLock.current = true;
     setCheckingAll(true);
     setResults(Object.fromEntries(models.map((model) => [
       model.name.toLowerCase(),
@@ -2192,6 +2208,7 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
     try {
       await checkProviderModelsHealth(healthOptions, models, saveResult, undefined, signal);
     } finally {
+      if (healthControllerRef.current?.signal === signal) allHealthLock.current = false;
       if (!signal.aborted) setCheckingAll(false);
     }
   };
@@ -2199,6 +2216,7 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
   const statusLabel = (state) => {
     if (!state) return copy("proxy.upstream.health.notChecked");
     if (state.status === "checking") return copy("proxy.upstream.health.checking");
+    if (state.status === "budget-exhausted") return copy("proxy.upstream.health.budgetExhausted");
     return state.status === "healthy"
       ? copy("proxy.upstream.health.healthy")
       : copy("proxy.upstream.health.failed");
@@ -2222,7 +2240,8 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
             placeholder={copy("proxy.upstream.health.search")}
-            className="h-9 w-full rounded-md border border-oai-gray-300 bg-oai-white pl-8 pr-3 text-sm text-oai-black placeholder-oai-gray-400 focus:border-oai-brand focus:outline-none focus:ring-1 focus:ring-oai-brand/30 dark:border-oai-gray-700 dark:bg-oai-gray-900 dark:text-oai-white"
+            aria-label={copy("proxy.upstream.health.search")}
+            className="h-10 w-full rounded-md border border-oai-gray-300 bg-oai-white pl-8 pr-3 text-base text-oai-black placeholder:text-oai-gray-600 focus:border-oai-brand focus:outline-none focus:ring-1 focus:ring-oai-brand/30 sm:text-sm dark:border-oai-gray-700 dark:bg-oai-gray-900 dark:text-oai-white dark:placeholder:text-oai-gray-400"
           />
         </div>
         <div className="rounded-lg bg-oai-gray-50 px-3 py-2.5 text-xs dark:bg-oai-gray-800/60">
@@ -2233,6 +2252,7 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
               total: models.length,
               healthy: healthyCount,
               failed: failedCount,
+              budget: budgetCount,
             })}
           </span>
           {modelError ? (
@@ -2253,7 +2273,7 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
               {copy("proxy.upstream.health.loadingModels")}
             </div>
           ) : visibleModels.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center text-sm text-oai-gray-400">
+            <div className="flex flex-1 items-center justify-center text-sm text-oai-gray-600 dark:text-oai-gray-400">
               <strong>{models.length ? copy("proxy.upstream.health.noMatch") : copy("proxy.upstream.health.noModel")}</strong>
             </div>
           ) : visibleModels.map((model) => {
@@ -2264,7 +2284,7 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
                 ? copy("proxy.upstream.health.missingDirectKey")
                 : checked.timedOut
                   ? copy("proxy.upstream.health.timeout")
-                  : checked.error || copy("proxy.upstream.health.failed")
+                  : checked.errorCode === "no-text-output" ? copy("proxy.upstream.health.noTextOutput") : checked.errorCode === "upstream-error" ? copy("proxy.upstream.health.upstreamError") : checked.error || copy("proxy.upstream.health.failed")
               : "";
             const latencyTitle = checked?.firstTokenLatencyMs !== undefined
               ? copy("proxy.upstream.health.firstTokenLatencyResult", { latency: checked.firstTokenLatencyMs })
@@ -2285,10 +2305,11 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
                 }`}
                 key={model.name}
               >
-                <div className="min-w-0 flex-1">
-                  <strong className="block truncate font-mono text-xs font-medium text-oai-black dark:text-white" title={model.name}>{model.name}</strong>
+                <div className="min-w-0 w-full sm:w-auto sm:flex-1">
+                  <strong className="block break-all font-mono text-xs font-medium text-oai-black dark:text-white">{model.name}</strong>
+                  {checked?.status === "budget-exhausted" ? <small className="block text-xs text-amber-800 dark:text-amber-300">{copy("proxy.upstream.health.budgetDetail")}</small> : null}
                   {error ? (
-                    <small className="block truncate text-xs text-red-600 dark:text-red-400" title={display(error)}>{display(error)}</small>
+                    <small className="block break-words text-xs text-red-700 dark:text-red-400">{display(error)}</small>
                   ) : model.alias || model.displayName ? (
                     <small className="block truncate text-xs text-oai-gray-400" title={model.alias || model.displayName}>{model.alias || model.displayName}</small>
                   ) : null}
@@ -2298,8 +2319,8 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
                     state?.status === "checking"
                       ? "bg-oai-gray-100 text-oai-gray-500 dark:bg-oai-gray-800 dark:text-oai-gray-400"
                       : checked?.status === "healthy"
-                        ? "bg-oai-brand-50 text-oai-brand-700 dark:bg-oai-brand-950/40 dark:text-oai-brand-300"
-                        : checked?.status === "failed"
+                        ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                        : checked?.status === "budget-exhausted" ? "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300" : checked?.status === "failed"
                           ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"
                           : "bg-oai-gray-100 text-oai-gray-500 dark:bg-oai-gray-800 dark:text-oai-gray-400"
                   }`}
@@ -2312,6 +2333,7 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
                   type="button"
                   variant="secondary"
                   size="sm"
+                  className="min-h-10"
                   onClick={() => void checkOneModel(model)}
                   disabled={modelLoading || checkingAll || state?.status === "checking"}
                 >
@@ -2335,6 +2357,7 @@ function UpstreamHealthDialog({ row, onClose, keySelector, onModelToggle, onEdit
         <Button
           type="button"
           size="sm"
+          className="min-h-10"
           onClick={() => void checkAllModels()}
           disabled={modelLoading || models.length === 0 || hasCheckingModel}
         >

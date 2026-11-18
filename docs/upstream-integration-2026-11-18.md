@@ -9,8 +9,8 @@
 | K1 | 完成，`cdda7ea` | 共用写前校验、59 项相关测试、Linux Kimi 2.6.2 原生有效配置请求 |
 | M1 | 完成，`1ba6da6` | MCP command/args 百分号 home 解析与合成路径/凭据边界回归 |
 | Q1 | 完成，`c880cb9` | 模型时间线、读取一致性、历史更正与两个来源的两轮真实 sync |
-| G1 | 完成 | Gemini 原生协议分页、取消、凭据恢复与独立界面复核 |
-| H1 | 待实施 | Interactions SSE、预算状态与完整 UI |
+| G1 | 完成，`ffe6bdb` | Gemini 原生协议分页、取消、凭据恢复与独立界面复核 |
+| H1 | 完成 | 真实 HTTP 流、预算耗尽、取消、界面和独立复核 |
 | A1、P1、P2、C1、R1 | 待实施 | 模型归属、价格、Claude 热切换、核心及插件联调 |
 | T1、S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
@@ -73,3 +73,21 @@ Gemini 默认协议、Claude gemini_native 与 Pi google-generative-ai 通过 `/
 验收：54 项后端相关测试与 47 项前端相关测试通过；最终 nullable pageToken 回归在 10 项定向测试中再次通过。Typecheck、生产构建、copy/locale/UI-hardcode/guardrails 与 diff 校验通过。真实本地 API 和合成 native 上游完成 24 个截图：简/繁、明/暗、1440/390 的凭据错误、loading 与 500 模型列表。浏览器确认 native header、draft key、无页面横向溢出和 Escape，16 次上游请求；脚本 `scripts/acceptance/gemini-models-ui.mjs`。
 
 Impeccable 独立复核要求长 ID 可辨与 placeholder 对比达标；修复后同一 reviewer 将两项均判 resolved / ship，测得明暗对比 7.81:1 / 7.85:1。此 verdict 只覆盖两项修复；初次完整审查和截图、文档比对保留在本地 `.impeccable/review/20261118/gemini/`，机械 detector 无发现且只运行一次。未执行真实 Google key、原生 Gemini CLI、物理手机或屏幕阅读器验收。
+
+## H1：流式健康与预算耗尽
+
+`health-stream.js` 一次解析完整 SSE frames、CR/CRLF、多行 data、NDJSON 和多行 JSON-seq；UTF-8 跨字节解码，未结束的 SSE 不产生首字。兼容新旧 Interactions delta/completion 和嵌套步骤，完成状态支持 completed/succeeded/省略。Thinking、signature、image 与工具输出不能充当文本；空完成不标健康。已观测到的流错误优先于同批文本，错误正文和凭据不回传。健康首字检测仍在收到文本时停止，不能据此证明之后整个生成成功。
+
+Gemini/OpenAI Chat/Responses 的可证明 reasoning-only token 上限结果单列 `budgetExhausted`，到流结束才接受，保留响应耗时且不补造文本 TTFT。原生 Gemini/Claude 生成预算采用 256；没有向 Codex/Chat 盲加不支持的 token 参数。所有结果消费者包括单模型、弹窗批量和供应商批量均用黄色预算状态；摘要区分健康/预算/失败，空输出和流错误有本地化恢复提示。手机模型身份/错误完整换行；健康和 empty 文本使用已验证的主题颜色。
+
+探测保留四并发、64 KiB 请求/256 KiB 流、最多 120 秒和 HTTP proxy/direct dispatcher 清理。排队也受取消和超时控制；关闭或变更弹窗身份会取消实际浏览器、Node 和上游请求，双击同步锁防重复。健康探测不产生 AiTool usage ledger；真实上游或实际核心的自身计量仍由它们控制。
+
+25 项后端相关测试通过，覆盖公共 API 的 chunk/Unicode/CR/多行/旧新完成、thinking-only、empty/tool-only、预算、多协议、错误优先、挂起/上限/queued cancel、四槽位恢复与 HTTP 客户端断开；25 项前端相关回归通过，含实际 fetch 的 AbortSignal、预算非绿色、无虚构 TTFT 与本地化错误码。Typecheck、copy/locale、构建通过；架构/UI-hardcode 的阶段检查通过。
+
+真实健康 API + loopback Gemini SSE 完成 40 张最终截图：简/繁、明/暗、1440/390 × loading/results/budget-focused/retry-success/empty，40 次合成上游调用。模型目录/运行状态/关闭的可选接入使用 fixtures，未用实际模型或账号。独立完整审查提出 dark healthy 和 light empty 对比问题；两项一次修正后，新的独立 verdict 上下文评分均 resolved/ship，9.94:1 / 7.81:1。新上下文替换了因工具单次图片数量上限而失败的一次续接评分；完整审查未重做，verdict 只覆盖这两项。文档比对保留现有系统事实和既有漂移；机械 detector 无发现且未重跑。截图、复核与文档比对保留本地 `.impeccable/review/20261118/health/`。物理手机、真实模型服务、屏幕阅读器及独立供应商批量 badge 截图未验收；批量 badge 有源代码和交互回归。
+
+复现：`node scripts/acceptance/provider-health-ui.mjs`，然后可用 `node scripts/acceptance/ui-contact-sheet.mjs .impeccable/review/20261118/health` 合成概览。
+
+## A 阶段收尾
+
+最终样式与错误恢复调整前的阶段全量：Node 24.22.0 后端 5,004 通过、12 条件跳过、前端 1,277 通过；类型、copy/locale/UI-hardcode/guardrails 和生产构建通过。其后的 H1 调整以 25 后端/25 前端相关测试、类型、文案和重新构建/截图验收补齐，不把旧全量数当成重新运行。日志 `/tmp/aitool-20261118-stage-a-final-*.log` 和 `/tmp/aitool-20261118-health-*.log`。

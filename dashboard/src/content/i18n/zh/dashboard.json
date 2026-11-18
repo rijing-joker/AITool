@@ -875,8 +875,8 @@
   "proxy.upstream.health.title": "模型健康检测",
   "proxy.upstream.health.description": "{{provider}}",
   "proxy.upstream.health.search": "搜索模型名称或别名",
-  "proxy.upstream.health.warning": "检测会对每个模型发送一次最小流式请求，收到模型首字或可验证的正常终止响应后立即停止，并可能产生少量费用。",
-  "proxy.upstream.health.summary": "已检测 {{checked}}/{{total}} · 健康 {{healthy}} · 失败 {{failed}}",
+  "proxy.upstream.health.warning": "每个模型发送一次流式请求，可能产生少量费用。健康状态须收到文本；思考或空响应不能确认文本生成可用。",
+  "proxy.upstream.health.summary": "已检测 {{checked}}/{{total}} · 健康 {{healthy}} · 预算耗尽 {{budget}} · 失败 {{failed}}",
   "proxy.upstream.health.loadingModels": "正在获取模型列表…",
   "proxy.upstream.health.modelLoadFailed": "模型列表刷新失败：{{error}}",
   "proxy.upstream.health.noMatch": "没有匹配的模型",
@@ -2909,5 +2909,9 @@
   "pswitch.roles.source_changed": "预览后源文件已改变，请重新查找并确认新内容。",
   "pswitch.roles.library_changed": "角色库已改变，请重新查找以更新导入预览。",
   "pswitch.roles.duplicate": "角色名称重复",
-  "pswitch.roles.unsupported": "缺少角色元数据或格式不支持"
+  "pswitch.roles.unsupported": "缺少角色元数据或格式不支持",
+  "proxy.upstream.health.budgetExhausted": "生成预算耗尽",
+  "proxy.upstream.health.budgetDetail": "模型将探测预算用于思考，未生成文本。可重试或检查上游模型设置。",
+  "proxy.upstream.health.noTextOutput": "未收到文本，响应可能为空或仅含工具调用。请检查模型设置后重试。",
+  "proxy.upstream.health.upstreamError": "上游在流式响应中报错。请检查凭据和模型设置后重试。"
 }

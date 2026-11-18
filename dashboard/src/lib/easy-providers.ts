@@ -745,16 +745,17 @@ export type ProviderHealthProbe = {
 
 export type ProviderHealthProbeResult = {
   success: boolean;
+  budgetExhausted?: boolean;
   firstTokenLatencyMs?: number;
   responseLatencyMs?: number;
   error?: string;
   timedOut?: boolean;
-  errorCode?: "missing-direct-key";
+  errorCode?: "missing-direct-key" | "upstream-error" | "no-text-output";
 };
 
 export type ProviderModelHealthResult = ProviderHealthProbeResult & {
   model: string;
-  status: "healthy" | "failed";
+  status: "healthy" | "failed" | "budget-exhausted";
 };
 
 export type ProviderHealthCheckOptions = {
@@ -767,6 +768,7 @@ export type ProviderHealthCheckOptions = {
   // easy parity (providerHealthCheck.ts): the record's proxy-url rides along
   // so probes traverse the same route the real requests will.
   proxyUrl?: string;
+  signal?: AbortSignal;
 };
 
 const defaultBaseUrl = (provider: ModelProvider) => {
@@ -881,7 +883,7 @@ export function buildProviderHealthProbe(
       protocol: "gemini",
       data: JSON.stringify({
         contents: [{ parts: [{ text: "hi" }] }],
-        generationConfig: { maxOutputTokens: 16 },
+        generationConfig: { maxOutputTokens: 256 },
       }),
     };
   }
@@ -899,7 +901,7 @@ export function buildProviderHealthProbe(
       protocol: "claude",
       data: JSON.stringify({
         model: normalizedModel,
-        max_tokens: 16,
+        max_tokens: 256,
         stream: true,
         messages: [{ role: "user", content: "hi" }],
       }),
@@ -955,6 +957,7 @@ async function checkProviderHealthProbe(
   customHeaders: Record<string, string> = {},
   timeoutMs = PROVIDER_HEALTH_TIMEOUT_MS,
   proxyUrl = "",
+  signal?: AbortSignal,
 ): Promise<ProviderHealthProbeResult> {
   try {
     const probe = buildProviderHealthProbe(provider, baseUrl, model, apiKey, authIndex, customHeaders);
@@ -962,24 +965,32 @@ async function checkProviderHealthProbe(
       return { success: false, errorCode: "missing-direct-key" };
     }
     const headers = await getLocalApiAuthHeaders();
+    signal?.throwIfAborted();
     const response = await fetch("/api/proxy/provider-health-probe", {
       method: "POST",
+      signal,
       headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify({ request: { protocol: probe.protocol, timeoutMs, data: probe.data, header: probe.header, url: probe.url, model: probe.model, source: probe.source, authIndex: probe.authIndex, proxyUrl } }),
     });
     const payload = (await response.json().catch(() => null)) as
-      | { ok: boolean; result?: { firstTokenLatencyMs?: number; responseLatencyMs: number }; error?: string }
+      | { ok: boolean; result?: { firstTokenLatencyMs?: number; responseLatencyMs: number; budgetExhausted?: boolean }; error?: string; code?: string }
       | null;
-    if (!payload?.ok) throw new Error(payload?.error || `HTTP ${response.status}`);
-    const raw = payload.result as { firstTokenLatencyMs?: number; responseLatencyMs: number } | undefined;
+    if (!payload?.ok) {
+      const message = payload?.error || `HTTP ${response.status}`;
+      return { success: false, error: message, timedOut: isTimeoutError(message), ...(["upstream-error", "no-text-output"].includes(payload?.code ?? "") ? { errorCode: payload?.code as ProviderHealthProbeResult["errorCode"] } : {}) };
+    }
+    const raw = payload.result;
+    const budgetExhausted = raw?.budgetExhausted === true;
     const firstTokenLatencyMs = raw && Number.isFinite(raw.firstTokenLatencyMs)
       ? Math.max(1, Math.round(raw.firstTokenLatencyMs as number))
       : undefined;
     const responseLatencyMs = raw && Number.isFinite(raw.responseLatencyMs)
       ? Math.max(1, Math.round(raw.responseLatencyMs))
       : firstTokenLatencyMs;
+    if (responseLatencyMs === undefined) return { success: false, errorCode: "upstream-error" };
     return {
-      success: true,
+      success: !budgetExhausted,
+      budgetExhausted,
       ...(firstTokenLatencyMs === undefined ? {} : { firstTokenLatencyMs }),
       ...(responseLatencyMs === undefined ? {} : { responseLatencyMs }),
     };
@@ -992,6 +1003,7 @@ async function checkProviderHealthProbe(
 export async function checkProviderModelHealth(
   options: ProviderHealthCheckOptions,
   model: string,
+  signal = options.signal,
 ): Promise<ProviderModelHealthResult> {
   const result = await checkProviderHealthProbe(
     options.provider,
@@ -1002,10 +1014,11 @@ export async function checkProviderModelHealth(
     options.customHeaders,
     options.timeoutMs,
     options.proxyUrl,
+    signal,
   );
   return {
     model,
-    status: result.success ? "healthy" : "failed",
+    status: result.budgetExhausted ? "budget-exhausted" : result.success ? "healthy" : "failed",
     ...result,
   };
 }
@@ -1146,7 +1159,7 @@ export async function checkProviderModelsHealth(
 ): Promise<ProviderModelHealthResult[]> {
   return runProviderModelHealthChecks(
     models,
-    (model) => checkProviderModelHealth(options, model.name),
+    (model) => checkProviderModelHealth(options, model.name, signal ?? options.signal),
     onModelChecked,
     concurrency,
     signal,

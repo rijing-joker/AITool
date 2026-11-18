@@ -227,3 +227,36 @@ it("uses the model mapping editor for compatible groups without ineffective per-
   fireEvent.click(screen.getByRole("button", { name: "proxy.upstream.health.editMappings" }));
   expect((await screen.findAllByLabelText(NAME_LABEL)).length).toBeGreaterThan(0);
 });
+
+it("keeps budget-exhausted results distinct and aborts direct health calls on close", async () => {
+  fetchModels.mockResolvedValueOnce([{ name: "gpt-4o" }]);
+  const record = { name: "Native Claude", keys: [{ "api-key": "fixture" }], models: [{ name: "gpt-4o" }] };
+  providerGroupsApi.get.mockImplementation(async section => section === "claude-api-key" ? [record] : []);
+  checkProviderModelHealth.mockResolvedValueOnce({ model: "gpt-4o", status: "budget-exhausted", success: false, budgetExhausted: true, responseLatencyMs: 10 });
+  render(<UpstreamsTab />);
+  fireEvent.click(await screen.findByRole("button", { name: /proxy\.upstream\.provider\.claude/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "proxy.upstream.health.action" }));
+  const check = await screen.findByRole("button", { name: "proxy.upstream.health.checkOne" });
+  await waitFor(() => expect(check).not.toBeDisabled());
+  fireEvent.click(check);
+  await screen.findByText("proxy.upstream.health.budgetDetail");
+  expect(screen.getByText(/proxy.upstream.health.budgetExhausted/)).toHaveClass("text-amber-800");
+  expect(screen.queryByText("proxy.upstream.health.healthy")).toBeNull();
+  expect(screen.queryByText(/proxy.upstream.health.firstTokenInline/)).toBeNull();
+  const signal = checkProviderModelHealth.mock.calls.at(-1)[0].signal;
+  expect(signal.aborted).toBe(false);
+  fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "proxy.upstream.common.close" }).at(-1));
+  expect(signal.aborted).toBe(true);
+});
+
+it("batch health never marks budget exhaustion as green or checks its balance", async () => {
+  providerGroupsApi.get.mockImplementation(async section => section === "openai-compatibility" ? [editDialogRecord()] : []);
+  checkProviderModelHealth.mockResolvedValueOnce({ model: "gpt-4o", status: "budget-exhausted", success: false, budgetExhausted: true, responseLatencyMs: 10 });
+  render(<UpstreamsTab />);
+  fireEvent.click(await screen.findByRole("button", { name: /proxy\.upstream\.provider\.openaiCompat/ }));
+  const check = await screen.findByRole("button", { name: "proxy.upstream.batch.action" });
+  await waitFor(() => expect(check).not.toBeDisabled());
+  fireEvent.click(check);
+  expect(await screen.findByText("proxy.upstream.health.budgetExhausted")).toHaveClass("text-amber-800");
+  expect(screen.queryByText("proxy.upstream.batch.healthy_short")).toBeNull();
+});

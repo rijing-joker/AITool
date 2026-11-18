@@ -1982,8 +1982,8 @@ proxy.upstream.balance.hint,proxy,ProxyPage,Upstreams,balance_hint,"Remaining {{
 proxy.upstream.health.title,proxy,ProxyPage,Upstreams,health_title,Model health check,,active
 proxy.upstream.health.description,proxy,ProxyPage,Upstreams,health_description,{{provider}},,active
 proxy.upstream.health.search,proxy,ProxyPage,Upstreams,health_search,Search model names or aliases,,active
-proxy.upstream.health.warning,proxy,ProxyPage,Upstreams,health_warning,"Each check sends one minimal streaming request per model and stops at the first token or a verifiable normal end — it may incur a small cost.",,active
-proxy.upstream.health.summary,proxy,ProxyPage,Upstreams,health_summary,Checked {{checked}}/{{total}} · healthy {{healthy}} · failed {{failed}},,active
+proxy.upstream.health.warning,proxy,ProxyPage,Upstreams,health_warning,"Each check sends one streaming request per model and may incur a small cost. Health requires text output; reasoning or empty completion does not confirm text generation.",,active
+proxy.upstream.health.summary,proxy,ProxyPage,Upstreams,health_summary,Checked {{checked}}/{{total}} · healthy {{healthy}} · budget exhausted {{budget}} · failed {{failed}},,active
 proxy.upstream.health.loadingModels,proxy,ProxyPage,Upstreams,health_loading_models,Fetching model list…,,active
 proxy.upstream.health.modelLoadFailed,proxy,ProxyPage,Upstreams,health_model_load_failed,Failed to refresh the model list: {{error}},,active
 proxy.upstream.health.noMatch,proxy,ProxyPage,Upstreams,health_no_match,No matching models,,active
@@ -4056,3 +4056,7 @@ pswitch.roles.source_changed,pswitch,ProviderSwitchPage,RoleImportPanel,source_c
 pswitch.roles.library_changed,pswitch,ProviderSwitchPage,RoleImportPanel,library_changed,The role library changed. Find the roles again to refresh the import preview.,,active
 pswitch.roles.duplicate,pswitch,ProviderSwitchPage,RoleImportPanel,duplicate,Duplicate role name,,active
 pswitch.roles.unsupported,pswitch,ProviderSwitchPage,RoleImportPanel,unsupported,Missing or unsupported role metadata,,active
+proxy.upstream.health.budgetExhausted,proxy,ProxyPage,Upstreams,health_budget,Probe budget exhausted,,active
+proxy.upstream.health.budgetDetail,proxy,ProxyPage,Upstreams,health_budget_detail,The model used the probe budget on reasoning without producing text. Retry or check the upstream model settings.,,active
+proxy.upstream.health.noTextOutput,proxy,ProxyPage,Upstreams,health_no_text,No text received. The response may be empty or contain only tools. Check model settings and retry.,,active
+proxy.upstream.health.upstreamError,proxy,ProxyPage,Upstreams,health_stream_error,The upstream returned a stream error. Check its credentials and model settings before retrying.,,active

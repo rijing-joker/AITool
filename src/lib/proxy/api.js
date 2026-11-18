@@ -1160,11 +1160,19 @@ async function handleProxyApiRequest(req, res, url, ctx) {
 
     if (p === "/api/proxy/provider-health-probe" && method === "POST") {
       if (!requireMutation()) return true;
-      const body = await readJsonBody(req);
+      const controller = new AbortController();
+      const abort = () => { if (!res.writableEnded) controller.abort(new Error("Health check canceled")); };
+      req.once("aborted", abort);
+      res.once("close", abort);
       try {
-        json(res, { ok: true, result: await providerHealth.probe(body.request || body) });
+        const body = await readJsonBody(req, 96 * 1024);
+        const result = await providerHealth.probe(body.request || body, { signal: controller.signal });
+        if (!res.destroyed) json(res, { ok: true, result });
       } catch (error) {
-        json(res, { ok: false, error: error?.message || String(error) });
+        if (!res.destroyed) json(res, { ok: false, error: error?.message || String(error), ...( ["upstream-error", "no-text-output"].includes(error?.code) ? { code: error.code } : {}) });
+      } finally {
+        req.removeListener("aborted", abort);
+        res.removeListener("close", abort);
       }
       return true;
     }

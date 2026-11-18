@@ -18,6 +18,21 @@ const {
   resetWslProbeCache,
 } = require("../src/lib/wsl-probe");
 
+test("passive WSL discovery never executes an identity command in a stopped distribution", () => {
+  const calls = [];
+  const runWsl = args => { calls.push(args); if (args[0] === "-l") return "NAME STATE VERSION\n* Cold Stopped 2\n  Warm Running 2\n"; assert.equal(args[1], "Warm"); return "fixture-user\n"; };
+  const found = discoverWslHome(".gemini", { passive: true, runWsl, existsSync: value => value.includes("Warm") });
+  assert.equal(found, "\\\\wsl$\\Warm\\home\\fixture-user\\.gemini");
+  assert.deepEqual(calls, [["-l", "-v"], ["-d", "Warm", "-e", "whoami"]]);
+});
+
+test("passive unknown states and native-only mode do not enter any WSL distribution", () => {
+  let calls = 0;
+  const runWsl = args => { calls++; assert.equal(args[0], "-l"); return "NAME STATE VERSION\n* Unknown Unrecognized 2\n"; };
+  assert.equal(discoverWslHome(".gemini", { passive: true, runWsl }), null); assert.equal(calls, 1);
+  assert.equal(discoverWslHome(".gemini", { passive: true, runWsl, env: { TOKENTRACKER_WSL_MODE: "native-only" } }), null); assert.equal(calls, 1);
+});
+
 test("parseWslListVerbose parses distros, default marker and version column", () => {
   const raw = "  NAME            STATE           VERSION\n" +
     "* Ubuntu          Running         2\n" +

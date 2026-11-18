@@ -180,6 +180,30 @@ function lookupWslUser(distroName, runWsl, useCache, strict = false) {
 function discoverWslHome(providerDir, deps = {}) {
   if (!shouldProbeWsl(deps.env)) return null;
 
+  if (deps.passive === true) {
+    // Listing distributions does not start a stopped VM. Never execute an
+    // identity command inside a distro unless this fresh snapshot says it is
+    // running; unknown/localized states fail closed rather than booting it.
+    const runWsl = deps.runWsl || defaultRunWsl, exists = deps.existsSync || fssync.existsSync;
+    let raw;
+    try { raw = cleanWslOutput(runWsl(["-l", "-v"], { utf16: true })); }
+    catch (error) { if (deps.strict && error.code !== "ENOENT") throw error; return null; }
+    const running = raw.split(/\r?\n/).flatMap(line => {
+      const match = line.match(/^\s*(\*\s*)?(.+?)\s+Running\s+([12])\s*$/i);
+      return match ? [{ name: match[2].trim(), version: Number(match[3]), preferred: Boolean(match[1]) }] : [];
+    }).sort((a, b) => Number(b.preferred) - Number(a.preferred)).slice(0, 8);
+    for (const distro of running) {
+      const user = lookupWslUser(distro.name, runWsl, false, deps.strict);
+      if (!/^[a-zA-Z0-9._-]+$/.test(user)) continue;
+      const userHome = user === "root" ? "root" : `home\\${user}`;
+      for (const prefix of distro.version === 1 ? ["\\\\wsl.localhost\\", "\\\\wsl$\\"] : ["\\\\wsl$\\", "\\\\wsl.localhost\\"]) {
+        const candidate = `${prefix}${distro.name}\\${userHome}\\${providerDir.replaceAll("/", "\\")}`;
+        try { if (exists(candidate)) return candidate; } catch {}
+      }
+    }
+    return null;
+  }
+
   const runWsl = deps.runWsl || defaultRunWsl;
   const existsSync = deps.existsSync || fssync.existsSync;
   const strict = deps.strict === true;

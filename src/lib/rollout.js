@@ -21469,67 +21469,12 @@ async function parseGrokBuildIncremental({
 }
 
 function resolveAntigravityBrainDirs(geminiHome) {
-  if (!geminiHome || typeof geminiHome !== "string") return [];
-  return [
-    path.join(geminiHome, "antigravity", "brain"),
-    path.join(geminiHome, "antigravity-ide", "brain"),
-    path.join(geminiHome, "antigravity-insiders", "brain"),
-    path.join(geminiHome, "antigravity-cli", "brain"),
-  ];
-}
-
-function antigravityPathWithin(filePath, root) {
-  if (typeof filePath !== "string" || typeof root !== "string") return false;
-  const relative = path.relative(root, filePath);
-  return Boolean(
-    relative &&
-      relative !== ".." &&
-      !relative.startsWith(`..${path.sep}`) &&
-      !path.isAbsolute(relative),
-  );
+  return require("./antigravity-discovery").nativeRoots(geminiHome).map(root => path.join(root.path, "brain"));
 }
 
 async function listAntigravitySessionFilesWithStatus(brainDir, knownFiles = null) {
-  const out = [];
-  const known = knownFiles instanceof Set ? knownFiles : new Set(knownFiles || []);
-  if (!brainDir || typeof brainDir !== "string") {
-    return { files: out, complete: false };
-  }
-
-  let entries;
-  try {
-    entries = await fs.readdir(brainDir, { withFileTypes: true });
-  } catch (err) {
-    // A missing optional install directory is an authoritative empty inventory
-    // only when it has never contained a tracked session. If it has, the
-    // directory may be temporarily unavailable and must not trigger retraction.
-    return {
-      files: out,
-      complete:
-        err?.code === "ENOENT" &&
-        !Array.from(known).some((filePath) => antigravityPathWithin(filePath, brainDir)),
-    };
-  }
-
-  let complete = true;
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const logsDir = path.join(brainDir, entry.name, ".system_generated", "logs");
-    const transcriptPath = path.join(logsDir, "transcript.jsonl");
-    let st;
-    try {
-      st = await fs.stat(transcriptPath);
-    } catch (err) {
-      // ENOENT means this session directory currently has no transcript (or
-      // the transcript was deleted). Other errors make the scan incomplete.
-      if (err?.code !== "ENOENT") complete = false;
-      continue;
-    }
-    if (st.isFile()) out.push(transcriptPath);
-  }
-
-  out.sort((a, b) => a.localeCompare(b));
-  return { files: out, complete };
+  if (typeof brainDir !== "string" || !brainDir) return { files: [], complete: false };
+  return require("./antigravity-discovery").listTranscripts({ path: path.dirname(brainDir), brainPath: brainDir }, { knownFiles: knownFiles instanceof Set ? knownFiles : new Set(knownFiles || []) });
 }
 
 async function listAntigravitySessionFiles(brainDir) {
@@ -21555,7 +21500,7 @@ const ANTIGRAVITY_CURSOR_VERSION = 2;
 // Bump when extractAntigravityGenInfo starts reading records it used to
 // discard. Kept apart from the cursor version: a cursor-version mismatch routes
 // to the legacy migration, which treats the cursor as having no per-file ledger.
-const ANTIGRAVITY_EXTRACTOR_REVISION = 2;
+const ANTIGRAVITY_EXTRACTOR_REVISION = 3;
 const ANTIGRAVITY_MAX_CONTRIBUTIONS = 4096;
 
 function hashAntigravityTranscript(buffer) {
@@ -21728,7 +21673,19 @@ async function parseAntigravityIncremental({
   let eventsAggregated = 0;
 
   const cb = typeof onProgress === "function" ? onProgress : null;
-  const files = Array.isArray(sessionFiles) ? sessionFiles : [];
+  const inputs = Array.isArray(sessionFiles) ? sessionFiles : [];
+  const readPaths = new Map();
+  const files = inputs.map(entry => {
+    if (typeof entry === "string" || !entry?.cursorPath || entry.cursorPath === entry.path) return entry;
+    // Discovery proves native UUID identity while preserving historical keys.
+    // The physical read location may change after an exact history copy.
+    const previousId = entry.cursorPath.match(/[/\\]brain[/\\]([^/\\]+)/)?.[1];
+    const currentId = entry.path?.match(/[/\\]brain[/\\]([^/\\]+)/)?.[1];
+    if (!previousId || previousId.toLowerCase() !== currentId?.toLowerCase()) throw new Error("Antigravity cursor alias changes session identity");
+    readPaths.set(entry.cursorPath, entry.path);
+    return { ...entry, path: entry.cursorPath };
+  });
+  const readPathOf = file => readPaths.get(file) || file;
   const totalFiles = files.length;
   // Keep every mutation private until both queue appends succeed. The generic
   // normalizers intentionally preserve bucket object references for other
@@ -21763,7 +21720,7 @@ async function parseAntigravityIncremental({
   }
   if (fileSources.size === 0) fileSources.add(defaultSource);
   for (const [filePath, prev] of Object.entries(fileCursors)) {
-    if (!resolveAntigravityDbPath(filePath)) continue;
+    if (!resolveAntigravityDbPath(readPathOf(filePath))) continue;
     const previousSource = normalizeSourceInput(prev?.source);
     if (previousSource) fileSources.add(previousSource);
   }
@@ -21780,7 +21737,7 @@ async function parseAntigravityIncremental({
   const deferredIncompletePaths = new Set();
   let needsFullRebuild = false;
   for (const [filePath, prev] of Object.entries(fileCursors)) {
-    if (!resolveAntigravityDbPath(filePath) || !prev || Number(prev.lastLine || 0) <= 0) {
+    if (!resolveAntigravityDbPath(readPathOf(filePath)) || !prev || Number(prev.lastLine || 0) <= 0) {
       continue;
     }
     const isLegacy =
@@ -21820,15 +21777,15 @@ async function parseAntigravityIncremental({
         continue;
       }
       const prev = cursors.files[filePath];
-      const st = await fs.stat(filePath).catch(() => null);
-      const dbPath = resolveAntigravityDbPath(filePath);
+      const st = await fs.stat(readPathOf(filePath)).catch(() => null);
+      const dbPath = resolveAntigravityDbPath(readPathOf(filePath));
       const dbIdentity = await statAntigravityDatabase(dbPath);
       const sameInode = st && prev.inode === (st.ino || 0);
       const transcriptCanAppend =
         sameInode &&
         (Number.isFinite(st.size) ? st.size : 0) >= Number(prev.size || 0) &&
         antigravityTranscriptPrefixMatches(
-          await readAntigravityTranscriptBytes(filePath),
+          await readAntigravityTranscriptBytes(readPathOf(filePath)),
           prev,
         );
       const sameSource =
@@ -21839,7 +21796,7 @@ async function parseAntigravityIncremental({
       let projectChanged = false;
       if (preflightProjectState) {
         const projectContext = await resolveProjectContextForFile({
-          filePath,
+          filePath: readPathOf(filePath),
           projectMetaCache: preflightProjectMetaCache,
           publicRepoCache: preflightPublicRepoCache,
           publicRepoResolver,
@@ -21860,7 +21817,7 @@ async function parseAntigravityIncremental({
 
   if (needsFullRebuild) {
     for (const filePath of Object.keys(fileCursors)) {
-      if (resolveAntigravityDbPath(filePath) && !liveFilePaths.has(filePath)) {
+      if (resolveAntigravityDbPath(readPathOf(filePath)) && !liveFilePaths.has(filePath)) {
         delete fileCursors[filePath];
       }
     }
@@ -21881,7 +21838,7 @@ async function parseAntigravityIncremental({
       typeof entry === "string"
         ? defaultSource
         : normalizeSourceInput(entry?.source) || defaultSource;
-    const st = await fs.stat(filePath).catch(() => null);
+    const st = await fs.stat(readPathOf(filePath)).catch(() => null);
     if (!st || !st.isFile()) {
       if (needsFullRebuild) {
         throw new Error(`Antigravity transcript disappeared during rebuild: ${filePath}`);
@@ -21905,7 +21862,7 @@ async function parseAntigravityIncremental({
           typeof prev.contributions !== "object"),
     );
 
-    const dbPath = resolveAntigravityDbPath(filePath);
+    const dbPath = resolveAntigravityDbPath(readPathOf(filePath));
     const dbIdentity = await statAntigravityDatabase(dbPath);
 
     const sameInode = prev && prev.inode === inode;
@@ -21931,8 +21888,8 @@ async function parseAntigravityIncremental({
     const transcriptReadRequired =
       !sameTranscriptStats || !currentVersion || !prev?.transcriptHash || needsFullRebuild;
     if (transcriptReadRequired) {
-      transcriptBytes = await readAntigravityTranscriptBytes(filePath);
-      const afterReadStat = await fs.stat(filePath).catch(() => null);
+      transcriptBytes = await readAntigravityTranscriptBytes(readPathOf(filePath));
+      const afterReadStat = await fs.stat(readPathOf(filePath)).catch(() => null);
       if (
         !Buffer.isBuffer(transcriptBytes) ||
         !afterReadStat ||
@@ -21964,7 +21921,7 @@ async function parseAntigravityIncremental({
 
     const projectContext = projectEnabled
       ? await resolveProjectContextForFile({
-          filePath,
+          filePath: readPathOf(filePath),
           projectMetaCache,
           publicRepoCache,
           publicRepoResolver,
@@ -22071,6 +22028,7 @@ async function parseAntigravityIncremental({
         staleExtractor ||
         !sameSource ||
         projectChanged ||
+        (path.basename(readPathOf(filePath)) === "transcript_full.jsonl" && !sameTranscriptContent) ||
         (!sameTranscriptContent && !transcriptCanAppend));
 
     // Reconciliation reparses the complete transcript. Even when stat metadata
@@ -22078,8 +22036,8 @@ async function parseAntigravityIncremental({
     // stable snapshot here rather than letting parseAntigravityFile silently
     // turn a transient read failure into an empty transcript.
     if (!transcriptBytes && (needsFullRebuild || needsReconcile)) {
-      transcriptBytes = await readAntigravityTranscriptBytes(filePath);
-      const afterReadStat = await fs.stat(filePath).catch(() => null);
+      transcriptBytes = await readAntigravityTranscriptBytes(readPathOf(filePath));
+      const afterReadStat = await fs.stat(readPathOf(filePath)).catch(() => null);
       if (
         !Buffer.isBuffer(transcriptBytes) ||
         !afterReadStat ||
@@ -22142,7 +22100,7 @@ async function parseAntigravityIncremental({
         }
       }
       result = await parseAntigravityFile({
-        filePath,
+        filePath: readPathOf(filePath),
         ...(transcriptBytes ? { rawBuffer: transcriptBytes } : {}),
         lastLine: 0,
         baselineLine: needsFullRebuild ? 0 : baselineLine,
@@ -22171,7 +22129,7 @@ async function parseAntigravityIncremental({
         canResume && typeof prev?.usageSource === "string" ? prev.usageSource : null;
 
       result = await parseAntigravityFile({
-        filePath,
+        filePath: readPathOf(filePath),
         ...(transcriptBytes ? { rawBuffer: transcriptBytes } : {}),
         lastLine,
         baselineLine,
@@ -22404,6 +22362,26 @@ async function parseAntigravityFile({
       ? Math.min(allLines.length, maxLine)
       : allLines.length;
   const lines = allLines.slice(0, endLimit);
+  const fullSnapshot = path.basename(filePath) === "transcript_full.jsonl";
+  let fullOrder = null, completeLineLimit = lines.length;
+  if (fullSnapshot) {
+    const latest = new Map();
+    for (let i = 0; i < lines.length; i++) {
+      let row;
+      try { row = JSON.parse(lines[i]); }
+      catch {
+        if (i < Math.max(lastLine, watermarkLine)) throw new Error("Antigravity full transcript has invalid committed history");
+        completeLineLimit = i; break;
+      }
+      if (!Number.isSafeInteger(row.step_index) || row.step_index < 0) continue;
+      if (latest.size >= 100000 && !latest.has(row.step_index)) throw new Error("Antigravity step inventory limit exceeded");
+      latest.set(row.step_index, i);
+    }
+    // Full logs contain repeated snapshots of the same step. Use the last
+    // snapshot in native step order, as the transcript reader does, while the
+    // cursor remains a physical-line watermark for later corrections.
+    fullOrder = [...latest].sort((a, b) => a[0] - b[0]).map(([, position]) => position);
+  }
   let eventsAggregated = 0;
   const contributions = {};
   const dbPath = resolveAntigravityDbPath(filePath);
@@ -22412,7 +22390,7 @@ async function parseAntigravityFile({
   // don't need to be re-tokenized on every sync. Falls back to a full re-walk
   // when the cached state is missing (legacy cursor) or the file rotated.
   const canResume =
-    Number.isFinite(lastLine) && lastLine > 0 && lastLine <= lines.length;
+    !fullSnapshot && Number.isFinite(lastLine) && lastLine > 0 && lastLine <= lines.length;
   const cachedTokens = Number.isFinite(initialContextTokens) ? initialContextTokens : 0;
   const cachedPrev = Number.isFinite(initialPrevContext) ? initialPrevContext : 0;
   const cachedModel = typeof initialModel === "string" ? initialModel : null;
@@ -22455,7 +22433,8 @@ async function parseAntigravityFile({
   }
   let lastCompletedLine = Math.min(Number.isFinite(lastLine) ? lastLine : 0, lines.length);
 
-  for (let i = scanStart; i < lines.length; i++) {
+  for (let position = 0; position < (fullOrder ? fullOrder.length : lines.length - scanStart); position++) {
+    const i = fullOrder ? fullOrder[position] : scanStart + position;
     const line = lines[i];
 
     let parsed;
@@ -22467,6 +22446,7 @@ async function parseAntigravityFile({
     }
 
     const isNewEvent = i >= lastLine;
+    if (fullSnapshot && parsed.type === "PLANNER_RESPONSE" && parsed.status !== "DONE") continue;
 
     if (parsed.type === "USER_INPUT" || parsed.type === "USER_SETTINGS_CHANGE") {
       const content = typeof parsed.content === "string" ? parsed.content : "";
@@ -22626,7 +22606,7 @@ async function parseAntigravityFile({
   }
 
   return {
-    lastLine: lastCompletedLine,
+    lastLine: fullSnapshot ? completeLineLimit : lastCompletedLine,
     eventsAggregated,
     contextTokens,
     previousContextTokens,

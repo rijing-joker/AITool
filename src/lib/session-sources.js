@@ -9,6 +9,7 @@ const { readSqliteJsonRowsAsync } = require("./sqlite-reader");
 const { statusOf } = require("./session-tool-results");
 const addedSources = require("./session-new-sources");
 const agyNative = require("./antigravity-native");
+const agyDiscovery = require("./antigravity-discovery");
 const APPS = [...addedSources.APPS, "agy", "hermes", "pi", "omp", "grokbuild", "opencode", "mcode", "kimi", "dsh"];
 const fileMetadata = new Map();
 const parse = value => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return null; } };
@@ -27,10 +28,7 @@ function text(value) {
 function roots(app, home, env = {}) {
   if (addedSources.APPS.includes(app)) return addedSources.roots(app, home, env);
   if (app === "agy") {
-    const result = [path.join(home, ".gemini", "antigravity-cli"), path.join(home, ".gemini", "antigravity"), path.join(home, ".gemini", "antigravity-insiders")];
-    const profiles = path.join(home, ".aitool", "provider-switch", "agy");
-    try { for (const row of sync.readdirSync(profiles, { withFileTypes: true })) if (row.isDirectory()) result.push(path.join(profiles, row.name, "antigravity-cli")); } catch {}
-    return result;
+    return agyDiscovery.discoverRootsSync({ home, env }).roots.filter(row => row.status !== "unavailable").flatMap(row => row.aliases);
   }
   if (app === "dsh") return [path.join(env.DSH_HOME?.trim() || path.join(home, ".dsh"), "sessions")];
   if (app === "hermes") return [env.HERMES_HOME || path.join(home, ".hermes")];
@@ -125,7 +123,7 @@ async function validateSource(app, source, home, env, validate) {
     if (!["hermes", "opencode", "mcode"].includes(app) || file !== database(app, roots(app, home, env)[0])) throw new Error("Unregistered session database");
     return;
   }
-  const valid = app === "dsh" ? roots(app,home,env).some(root => path.relative(root, file).split(path.sep).length === 3) && require("./rollout").isDshSessionLogName(path.basename(file)) : app === "agy" ? roots(app,home,env).some(root => /^brain\/[\w-]+\/\.system_generated\/logs\/transcript_full\.jsonl$/.test(path.relative(root,file).split(path.sep).join("/")))
+  const valid = app === "dsh" ? roots(app,home,env).some(root => path.relative(root, file).split(path.sep).length === 3) && require("./rollout").isDshSessionLogName(path.basename(file)) : app === "agy" ? roots(app,home,env).some(root => /^brain\/[\w-]+\/\.system_generated\/logs\/transcript(?:_full)?\.jsonl$/.test(path.relative(root,file).split(path.sep).join("/")))
     : app === "grokbuild" ? path.basename(file) === "chat_history.jsonl"
     : app === "opencode" ? file.includes(`${path.sep}storage${path.sep}session${path.sep}`) && file.endsWith(".json")
     : app === "kimi" ? file.endsWith(`${path.sep}agents${path.sep}main${path.sep}wire.jsonl`)
@@ -134,7 +132,7 @@ async function validateSource(app, source, home, env, validate) {
 }
 const literal = id => `'${id.replaceAll("'", "''")}'`;
 function isAgyTranscript(file) {
-  return file.replaceAll("\\", "/").endsWith("/.system_generated/logs/transcript_full.jsonl");
+  return Boolean(agyDiscovery.transcriptRoot(file));
 }
 async function query(file, sql, validate, options = {}) {
   await validate(file);
@@ -145,8 +143,10 @@ async function query(file, sql, validate, options = {}) {
 }
 async function list(app, home, env, validate) {
   if (addedSources.APPS.includes(app)) return addedSources.list(app, home, env, validate);
-  const dirs = roots(app, home, env);
+  const agyRoots = app === "agy" ? await agyDiscovery.discoverTranscripts({ home, env }) : null;
+  const dirs = agyRoots ? agyRoots.roots.filter(row => row.readable).map(row => row.path) : roots(app, home, env);
   const result = [];
+  const agySummaries = new Map();
   if (["hermes", "opencode", "mcode"].includes(app)) {
     const file = database(app, dirs[0]);
     try {
@@ -170,11 +170,13 @@ async function list(app, home, env, validate) {
     } catch (error) { if (error.code !== "ENOENT") { /* Missing/legacy schema still permits file sources. */ } }
   }
   for (const dir of dirs) {
-    const summaries = new Map();
-    const insiders = app === "agy" && path.basename(dir) === "antigravity-insiders";
+    const summaries = app === "agy" ? agySummaries : new Map();
+    const nativeRoot = app === "agy" ? agyRoots.roots.find(row => row.path === dir) : null;
+    const insiders = app === "agy" && (nativeRoot.kind === "native-insiders" || path.basename(dir) === "antigravity-insiders");
     const sessionIdentity = id => insiders ? `insiders-${id}` : id;
     const resume = (id, file) => {
       if (insiders) return null;
+      if (app === "agy" && ["t3-acp", "native-ide"].includes(nativeRoot.kind)) return null;
       if (!/^[\w-]+$/.test(id)) return null;
       const profile = app === "agy" && dir.includes(`${path.sep}provider-switch${path.sep}agy${path.sep}`) ? path.dirname(dir) : null;
       const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
@@ -197,11 +199,11 @@ async function list(app, home, env, validate) {
             if (typeof uri !== "string" || !uri.startsWith("file:")) continue;
             try { projectDir = require("node:url").fileURLToPath(uri); break; } catch {}
           }
-          summaries.set(row.conversation_id, meta(app, sessionIdentity(row.conversation_id), null, null, { title: row.title || null, summary: row.preview?.slice(0,160) || null, projectDir, lastActiveAt: ts(row.last_modified_time), resumeDirectory: dir, resumeCommand: resume(row.conversation_id) }));
+          summaries.set(sessionIdentity(row.conversation_id), meta(app, sessionIdentity(row.conversation_id), null, null, { title: row.title || null, summary: row.preview?.slice(0,160) || null, projectDir, lastActiveAt: ts(row.last_modified_time), resumeDirectory: dir, resumeCommand: resume(row.conversation_id) }));
         }
       } catch { /* Binary index is optional. */ }
     }
-    const files = await walk(dir, file => app === "dsh" ? require("./rollout").isDshSessionLogName(path.basename(file)) : app === "agy" ? isAgyTranscript(file)
+    const files = app === "agy" ? agyRoots.entries.filter(row => agyDiscovery.transcriptRoot(row.path) === dir).map(row => row.path) : await walk(dir, file => app === "dsh" ? require("./rollout").isDshSessionLogName(path.basename(file))
       : app === "grokbuild" ? path.basename(file) === "chat_history.jsonl"
       : app === "opencode" ? file.includes(`${path.sep}storage${path.sep}session${path.sep}`) && file.endsWith(".json")
       : app === "hermes" ? file.includes(`${path.sep}sessions${path.sep}`) && file.endsWith(".jsonl")
@@ -231,15 +233,16 @@ async function list(app, home, env, validate) {
         if (app === "grokbuild") id = path.basename(path.dirname(file));
         if (app === "kimi") id = path.basename(path.dirname(path.dirname(path.dirname(file))));
         if (result.some(row => row.sessionId === sessionIdentity(id))) continue;
-        const summary = summaries.get(id); summaries.delete(id);
-        result.push(summary ? { ...summary, sourcePath: file } : meta(app, sessionIdentity(id), file, read, { projectDir: read.cwd || null, ...(read.title ? {title:read.title} : {}),
+        const summary = summaries.get(sessionIdentity(id)); summaries.delete(sessionIdentity(id));
+        result.push(summary ? { ...summary, sourcePath: file, ...(app === "agy" ? { resumeDirectory: dir, resumeCommand: resume(id, file) } : {}) } : meta(app, sessionIdentity(id), file, read, { projectDir: read.cwd || null, ...(read.title ? {title:read.title} : {}),
           createdAt: cached.times.length ? cached.times.reduce((a,b) => Math.min(a,b)) : null,
           lastActiveAt: cached.times.length ? cached.times.reduce((a,b) => Math.max(a,b)) : null,
           resumeCommand: app === "pi" ? `pi --session '${file.replaceAll("'", "'\\''")}'` : app === "opencode" ? `opencode -s ${id}` : resume(id, file) }));
       } catch { /* Corrupt/unreadable sessions are not fabricated. */ }
     }
-    for (const summary of summaries.values()) if (!result.some(row => row.sessionId === summary.sessionId)) result.push(summary);
+    if (app !== "agy") for (const summary of summaries.values()) if (!result.some(row => row.sessionId === summary.sessionId)) result.push(summary);
   }
+  if (app === "agy") for (const summary of agySummaries.values()) if (!result.some(row => row.sessionId === summary.sessionId)) result.push(summary);
   return result;
 }
 function fold(app, values) {
@@ -390,6 +393,20 @@ async function readFile(app, file, validate) {
       const usage = agyNative.nativeUsage(generation);
       return { ...row, ...(generation.model ? { model: /\s/.test(generation.model) ? agyNative.modelIdOf(generation.model) : generation.model } : {}), ...(usage ? { usage } : {}) };
     });
+    const root = agyDiscovery.transcriptRoot(file), nativeId = path.basename(path.dirname(path.dirname(path.dirname(file))));
+    if (root && /^[\w-]+$/.test(nativeId)) {
+      try {
+        const metadata = (await query(path.join(root, "conversation_summaries.db"), `SELECT substr(title,1,1024) AS title, substr(preview,1,4096) AS preview, substr(workspace_uris,1,32768) AS workspace_uris FROM conversation_summaries WHERE conversation_id=${literal(nativeId)} LIMIT 1`, validate, { maxBuffer: 128 * 1024 }))[0];
+        if (metadata) {
+          let cwd = null; const uris = parse(metadata.workspace_uris);
+          for (const uri of Array.isArray(uris) ? uris.slice(0,64) : []) {
+            if (typeof uri !== "string" || !uri.startsWith("file:")) continue;
+            try { cwd = require("node:url").fileURLToPath(uri); break; } catch {}
+          }
+          summary = { generated_title: metadata.title || null, session_summary: metadata.preview || null, info: { id: nativeId, cwd } };
+        }
+      } catch { /* Optional/legacy summary schemas do not invent a title. */ }
+    }
   }
   if (app === "pi" || app === "omp") {
     if (header.version === 0) throw new Error("Unsupported Pi session version");
@@ -446,6 +463,12 @@ async function dependencies(app, source, validate) {
     const db = agyNative.resolveDatabasePath(file);
     if (db) for (const suffix of ["", "-wal", "-shm", "-journal"]) {
       try { await fs.lstat(db + suffix); files.push(await validate(db + suffix)); }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+    const root = agyDiscovery.transcriptRoot(file);
+    if (root) for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+      const summary = path.join(root, "conversation_summaries.db") + suffix;
+      try { await fs.lstat(summary); files.push(await validate(summary)); }
       catch (error) { if (error.code !== "ENOENT") throw error; }
     }
   }

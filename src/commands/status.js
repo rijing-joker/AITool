@@ -118,7 +118,9 @@ const {
 } = require("../lib/trae-cn-config");
 const wsl = require("../lib/wsl-probe");
 const { getWslMode, isInvalidWslMode, shouldProbeWsl, discoverWslHome } = wsl;
-const { resolveInstallPaths, resolveZcodeNativeDbPath, resolveMimoNativeDbPath } = require("../lib/install-resolver");
+const { resolveInstallPaths: resolveActiveInstallPaths, resolveZcodeNativeDbPath, resolveMimoNativeDbPath } = require("../lib/install-resolver");
+const resolveInstallPaths = (options, env = process.env, deps = {}) => resolveActiveInstallPaths(options, env, { ...deps, passive: true });
+const passiveWslHome = directory => wsl.discoverWslHome(directory, { passive: true });
 const {
   describeScanRootOrigin,
   describeScanRootState,
@@ -392,8 +394,8 @@ async function cmdStatus(argv = []) {
     !process.env.KIRO_CLI_DB_PATH && !process.env.KIRO_HOME &&
     wsl.shouldProbeWsl(process.env)
   ) {
-    const wslKiroHomeDir = wsl.discoverWslHome(".kiro");
-    const wslCliDataDir = wsl.discoverWslHome(".local/share/kiro-cli");
+    const wslKiroHomeDir = passiveWslHome(".kiro");
+    const wslCliDataDir = passiveWslHome(".local/share/kiro-cli");
     const wslHomeRoot = wslKiroHomeDir
       ? path.dirname(wslKiroHomeDir)
       : (wslCliDataDir ? path.dirname(path.dirname(path.dirname(wslCliDataDir))) : null);
@@ -444,7 +446,7 @@ async function cmdStatus(argv = []) {
   // Kiro IDE — passive scan of globalStorage dev_data (SQLite or JSONL).
   const kiroIdeNativeBase = resolveKiroBasePath(process.env);
   const wslKiroIdeBase = process.platform === "win32" && wsl.shouldProbeWsl(process.env)
-    ? wsl.discoverWslHome(".config/Kiro/User/globalStorage/kiro.kiroagent")
+    ? passiveWslHome(".config/Kiro/User/globalStorage/kiro.kiroagent")
     : null;
   const kiroIdePaths = resolveInstallPaths({ nativeValue: kiroIdeNativeBase, wslValue: wslKiroIdeBase });
   const kiroIdeHasData = (base) => Boolean(base)
@@ -465,7 +467,7 @@ async function cmdStatus(argv = []) {
       claudeHomesStatus.push({ dir: path.join(home, ".claude"), label: "native" });
     }
     const wslClaudeHomeStatus = process.platform === "win32" && wsl.shouldProbeWsl(process.env)
-      ? wsl.discoverWslHome(".claude")
+      ? passiveWslHome(".claude")
       : null;
     if (wslClaudeHomeStatus) claudeHomesStatus.push({ dir: wslClaudeHomeStatus, label: "WSL" });
     for (const entry of scanRoots.claude) {
@@ -564,7 +566,7 @@ async function cmdStatus(argv = []) {
     ? path.join(process.env.APPDATA.trim(), "kilo", "kilo.db")
     : path.join(kiloHome, "kilo.db");
   const wslKiloDir = process.platform === "win32" && wsl.shouldProbeWsl(process.env)
-    ? wsl.discoverWslHome(".local/share/kilo")
+    ? passiveWslHome(".local/share/kilo")
     : null;
   const kiloPaths = resolveInstallPaths({ nativeValue: kiloNativeValue, wslValue: wslKiloDir ? path.join(wslKiloDir, "kilo.db") : null });
   const kiloActive = formatResolvedPaths(kiloPaths);
@@ -574,7 +576,7 @@ async function cmdStatus(argv = []) {
   // Mimo (mimocode — OpenCode-fork SQLite) — passive scan of mimocode.db.
   const mimoNativeValue = resolveMimoNativeDbPath({ home });
   const wslMimoDir = process.platform === "win32" && wsl.shouldProbeWsl(process.env)
-    ? wsl.discoverWslHome(".local/share/mimocode")
+    ? passiveWslHome(".local/share/mimocode")
     : null;
   const mimoPaths = resolveInstallPaths({ nativeValue: mimoNativeValue, wslValue: wslMimoDir ? path.join(wslMimoDir, "mimocode.db") : null });
   const mimoActive = formatResolvedPaths(mimoPaths);
@@ -584,7 +586,7 @@ async function cmdStatus(argv = []) {
   // ZCode (Z.ai's coding agent — OpenCode-fork SQLite) — passive scan of db.sqlite.
   const zcodeNativeValue = resolveZcodeNativeDbPath({ home });
   const wslZcodeDir = process.platform === "win32" && wsl.shouldProbeWsl(process.env)
-    ? wsl.discoverWslHome(".zcode")
+    ? passiveWslHome(".zcode")
     : null;
   const zcodePaths = resolveInstallPaths({ nativeValue: zcodeNativeValue, wslValue: wslZcodeDir ? path.join(wslZcodeDir, "cli", "db", "db.sqlite") : null });
   const zcodeActive = formatResolvedPaths(zcodePaths);
@@ -695,29 +697,8 @@ async function cmdStatus(argv = []) {
   const geminiCliInstalled = geminiCliActive.length > 0;
 
   // Antigravity (passive brains scan)
-  const antigravityActive = [];
-  if (geminiPaths.native) {
-    const dirs = [
-      path.join(geminiPaths.native, "antigravity", "brain"),
-      path.join(geminiPaths.native, "antigravity-ide", "brain"),
-      path.join(geminiPaths.native, "antigravity-insiders", "brain"),
-      path.join(geminiPaths.native, "antigravity-cli", "brain"),
-    ];
-    if (dirs.some(d => { try { return fssync.existsSync(d); } catch (_) { return false; } })) {
-      antigravityActive.push(`native: ${geminiPaths.native}`);
-    }
-  }
-  if (geminiPaths.wsl) {
-    const dirs = [
-      path.join(geminiPaths.wsl, "antigravity", "brain"),
-      path.join(geminiPaths.wsl, "antigravity-ide", "brain"),
-      path.join(geminiPaths.wsl, "antigravity-insiders", "brain"),
-      path.join(geminiPaths.wsl, "antigravity-cli", "brain"),
-    ];
-    if (dirs.some(d => { try { return fssync.existsSync(d); } catch (_) { return false; } })) {
-      antigravityActive.push(`WSL: ${geminiPaths.wsl}`);
-    }
-  }
+  const antigravityInventory = await require("../lib/antigravity-discovery").discoverRoots({ home, env: process.env });
+  const antigravityActive = antigravityInventory.roots.filter(root => root.readable && fssync.existsSync(path.join(root.path, "brain"))).map(root => `${root.kind}${root.profile ? `/${root.profile}` : ""}: ${root.path}`);
   const antigravityInstalled = antigravityActive.length > 0;
 
   // Codex CLI (passive sessions scan). Mirrors the sync resolution exactly

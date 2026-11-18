@@ -107,7 +107,6 @@ const {
   resolveGrokBuildSessions,
   parseGrokBuildIncremental,
   resolveAntigravityDbPath,
-  listAntigravityTranscriptsWithStatus,
   parseAntigravityIncremental,
   resolveCodebuddyProjectFiles,
   codebuddyJsonlHasUsage,
@@ -1285,7 +1284,7 @@ async function cmdSync(argv, context = {}) {
     }
 
     let geminiPaths = null;
-    if (sourceAllowed("gemini") || sourceAllowed("antigravity")) {
+    if (sourceAllowed("gemini")) {
       const geminiNativeValue = process.env.GEMINI_HOME || path.join(home, ".gemini");
       const wslGeminiDir = process.platform === "win32" && wsl.shouldProbeWsl(process.env)
         ? wsl.discoverWslHome(".gemini")
@@ -1343,31 +1342,15 @@ async function cmdSync(argv, context = {}) {
 
     let antigravityFiles = [];
     let antigravityInventoryComplete = true;
-    if (sourceAllowed("antigravity") && geminiPaths) {
+    if (sourceAllowed("antigravity")) {
       const knownAntigravityFiles = new Set(
         Object.keys(cursors.files || {}).filter((filePath) => resolveAntigravityDbPath(filePath)),
       );
-      const fileSets = [];
-      if (geminiPaths.native) {
-        fileSets.push(
-          await listAntigravityTranscriptsWithStatus(geminiPaths.native, knownAntigravityFiles),
-        );
-      }
-      if (geminiPaths.wsl) {
-        fileSets.push(
-          await listAntigravityTranscriptsWithStatus(geminiPaths.wsl, knownAntigravityFiles),
-        );
-      }
-      antigravityInventoryComplete = fileSets.every((set) => set.complete);
-      const seen = new Set();
-      for (const set of fileSets) {
-        for (const f of set.files) {
-          if (!seen.has(f)) {
-            seen.add(f);
-            antigravityFiles.push(f);
-          }
-        }
-      }
+      const inventory = await require("../lib/antigravity-discovery").discoverTranscripts({
+        home, env: process.env, knownFiles: knownAntigravityFiles,
+      });
+      antigravityInventoryComplete = inventory.complete;
+      antigravityFiles = inventory.entries;
     }
     let antigravityResult = { filesProcessed: 0, eventsAggregated: 0, bucketsQueued: 0 };
     if (antigravityFiles.length > 0) {

@@ -15,8 +15,9 @@
 | P1 | 完成，`f81f621` | 官方价格证据、exact/alias 规则、五份 edge、独立 live index |
 | P2 | 完成，`374e0e2` | 一个实际档位成本入口、未知金额、执行身份、48 张真实 API 截图与独立复核 |
 | C1 | 完成，`d93ac85` | 两阶段撤销、102项组合回归、原生会话、48张界面证据与独立复核/文档比对 |
-| R1 | 完成 | 新安装 pin/插件 SDK 8.0.76，隔离四协议/WS/owner/插件重载与阶段全量 |
-| T1、S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
+| R1 | 完成，`4bbd086` | 新安装 pin/插件 SDK 8.0.76，隔离四协议/WS/owner/插件重载与阶段全量 |
+| T1 | 完成 | 共用 native/T3/managed 根、复制去重、旧 cursor、两轮 sync、reader/FTS/status |
+| S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
@@ -206,3 +207,23 @@ node scripts/acceptance/proxy-core-protocols.cjs /absolute/path/to/cli-proxy-api
 ```
 
 原有core/plugin复现命令仍见实施计划，插件路径使用各自build.sh实际输出的library绝对路径。
+
+## T1：统计、会话与状态共用 Antigravity 根目录
+
+`antigravity-discovery.js` 提供带 kind/scope/realpath/readability/completeness 的只读根清单，覆盖 native CLI/app/IDE/Insiders、AiTool 普通及配置环境内的 managed CLI runtime，以及 T3 的 `userdata/providers/antigravity/<profile>/antigravity-acp`。`TOKENTRACKER_T3_HOME` 显式覆盖默认 `.t3`，`GEMINI_HOME` 和原有 Antigravity home override 保留。仅扫描固定层级，profile/scoped environment/root/session 分别有128/64/256/10,000上限；目录使用有界 opendir 而非无界递归。派生 profile 的 realpath 必须处于其配置根与scope内，transcript/SQLite companions仍通过原有读取根校验。
+
+sync、status、CLI Sessions 的列表/读取/内容/FTS都使用相同发现和 native UUID 语义。两种 transcript 名称共用选择；同物理文件的已知拼写保留。同一正式 native UUID 的独立复制不会创建新账本，较长的复制可以提供更新历史，旧 cursor key继续存在而实际 bytes/DB重新核对；短名/未知格式保留路径身份。目录失联、读取失败、上限和被排除的历史根使 inventory 不完整，禁止据此撤回旧贡献。扩展/复制/失联/恢复不会替换共享队列或其他来源前缀。
+
+完整 transcript 包含重复 step snapshots，按最后快照及原生 step 顺序读取，只对完成的 planner step计量；后续改写或重复快照走原贡献更正，不二次累加。Extractor revision 由2变3；失败不提交cursor，legacy普通日志保留原读取方式。AGY sidecar性能 scanner仍属A2，未为T1凭空注册或改写其他sidecar。
+
+Native title/preview/workspace summary按当前UUID就地查询，SQLite/WAL/SHM/journal加入读取依赖和cache revision；标题延迟写入可见，越界伴随文件拒绝。T3 ACP和新增IDE来源保留只读、不生成错误的CLI resume命令；AGY删除总体仍由原blocked合同保护，D1不会自动开放T3/IDE。
+
+Windows使用已有WSL模式的passive union发现。status所有WSL安装探测改为passive：只列发行版，只有fresh snapshot明确Running才允许whoami；Stopped/未知状态不会执行进入该发行版的命令，native-only不探WSL。读取失败保持历史；未执行真实Windows/WSL/AGY CLI。本项对这些平台的证据是模拟命令/目录合同，实际平台仍待验收。
+
+125项相关后端回归通过，涵盖目录override/固定深度/边界/符号链接、scope runtime、两种文件名、完整快照去重和损坏历史、较长复制与原账本/reader一致、旧根失联恢复、title/cache、reader和WSL/install/status/operations。追加本地FTS启用/查询/关闭验证后8项T1专项通过。全量Node24.22.0：5,083通过、12条件跳过、0失败/取消；guardrails和diff通过，日志`/tmp/aitool-20261118-{agy-discovery-regressions,t3-fts-targets,t3-full-node,t3-guardrails}.log`。未改Dashboard，沿用既有前端/设计系统，不将旧截图当成新增UI验收。
+
+`scripts/acceptance/agy-discovery-sync.cjs` 使用原生schema SQLite+protobuf与隔离HOME，执行两轮真实CLI sync、真实CLI Sessions列表/read及status：native旧账本、同UUID复制、独立T3 profile、完整/legacy siblings与物理alias共存，共2个逻辑会话/30 AGY tokens，加其他来源哨兵总39；第二轮追加0字节、旧cursor与前缀不变，自动上传关闭。A1的既有两轮sync脚本也在新发现模块下通过。日志`/tmp/aitool-20261118-agy-discovery-{sync-final,existing-sync}.log`；该脚本验证本地原生格式及AiTool流程，不冒充真实AGY云调用。
+
+```sh
+node scripts/acceptance/agy-discovery-sync.cjs
+```

@@ -55,7 +55,13 @@ function summarize(entries, rows, costOf, now = Date.now(), { coveredSince = nul
   const grouped = new Map(), seen = new Set();
   for (const row of rows) {
     if (row.failed || row.canceled || !row.source_hash) continue;
-    const identity = row.request_id || row.id;
+    // Native request_id identifies the client connection, so WS turns and
+    // retries share it. Prefer the core's per-execution identity; old rows use
+    // their event timestamp and upstream scope without rewriting ledger IDs.
+    const native = row.execution_id || row.executionId;
+    const legacy = row.id || row.request_id;
+    const identity = native ? JSON.stringify([scope(row), "execution", native])
+      : legacy ? JSON.stringify([scope(row), "legacy", legacy, row.timestamp]) : null;
     if (identity && seen.has(identity)) continue; if (identity) seen.add(identity);
     const key = scope(row), list = grouped.get(key) || []; list.push(row); grouped.set(key, list);
   }
@@ -69,9 +75,10 @@ function summarize(entries, rows, costOf, now = Date.now(), { coveredSince = nul
       for (const credit of credits) { if (credit.expiresAt != null && credit.expiresAt <= Date.parse(row.timestamp)) continue; const paid = Math.min(charge, credit.remaining); credit.remaining -= paid; charge -= paid; if (charge <= 0) break; }
     }
     const remaining = credits.filter(row => row.expiresAt == null || row.expiresAt > now).reduce((sum,row) => sum + row.remaining, 0);
-    const incomplete = credits.some(row => row.expiresAt == null || row.expiresAt > now) &&
+    const historyIncomplete = credits.some(row => row.expiresAt == null || row.expiresAt > now) &&
       (!Number.isFinite(coveredSince) || coveredSince > entry.capturedAt);
-    return { ...entry, source: "local-estimate", incomplete, remaining: incomplete ? null : remaining,
+    const incomplete = unpriced > 0 || historyIncomplete;
+    return { ...entry, source: "local-estimate", incomplete, historyIncomplete, remaining: incomplete ? null : remaining,
       spent: incomplete ? null : spent, unpriced, credits: incomplete ? credits.map(row => ({ ...row, remaining: null })) : credits };
   });
 }

@@ -95,15 +95,17 @@ describe("proxy budget.computeBudgetStatus", () => {
     assert.equal(both.alert.which, "monthly");
   });
 
-  it("skips rows whose cost is unknown (pricing missing)", () => {
+  it("reports incomplete spend when a row's price is unknown", () => {
     const status = computeBudgetStatus({
       budgets: { enabled: true, dailyLimitUsd: 10 },
       rows: [row(0.1)],
       costOf: () => null,
       now: NOW,
     });
-    assert.equal(status.todayUsd, 0);
-    assert.equal(status.daily.spentUsd, 0);
+    assert.equal(status.todayUsd, null);
+    assert.equal(status.daily.spentUsd, null);
+    assert.equal(status.daily.level, "unknown");
+    assert.equal(status.unknownCostCount, 1);
   });
 
   it("projects spend from the burn rate", () => {

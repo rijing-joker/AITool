@@ -41,7 +41,7 @@ function normalizeDetails(record) {
   add("cost", cost);
   const iterations = record.iterations ?? old.iterations;
   if (Array.isArray(iterations)) out.iterations = iterations.slice(0, 256).map(value => ({ ...numbers(value, ITERATION), ...textFields(value, ["type", "model"]) })).filter(value => Object.keys(value).length);
-  for (const [raw, key] of [["upstream_service_tier", "upstreamServiceTier"], ["speed", "speed"], ["inference_geo", "inferenceGeo"]]) {
+  for (const [raw, key] of [["response_service_tier", "responseServiceTier"], ["upstream_service_tier", "upstreamServiceTier"], ["speed", "speed"], ["inference_geo", "inferenceGeo"]]) {
     const value = record[raw] ?? old[key];
     if (typeof value === "string" && value.length <= 128 && !/[\r\n\0]/.test(value)) out[key] = value;
   }

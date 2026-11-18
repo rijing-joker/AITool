@@ -235,7 +235,10 @@ test("combined pagination and stats use the same filtered records and preserve t
   const combined = await read("includeStats=1&pageSize=1&model=unknown");
   assert.equal(combined.records.length, 1);
   assert.equal(combined.total, 3);
-  assert.deepEqual(combined.stats, (await read("stats=1&model=unknown")).stats);
+  const { price_estimated_at: combinedAt, ...combinedStats } = combined.stats;
+  const { price_estimated_at: statsAt, ...standaloneStats } = (await read("stats=1&model=unknown")).stats;
+  assert.ok(Number.isFinite(combinedAt) && Number.isFinite(statsAt) && statsAt >= combinedAt);
+  assert.deepEqual(combinedStats, standaloneStats);
   assert.equal(combined.stats.success_count, 1);
   assert.equal(combined.stats.failure_count, 1);
   assert.equal(combined.stats.canceled_count, 1);

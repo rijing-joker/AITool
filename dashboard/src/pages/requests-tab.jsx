@@ -527,6 +527,16 @@ function EventCell({ record, column, showDate, expanded, onToggle, detailId }) {
   return React.cloneElement(renderCell(), { "data-column": column.key });
 }
 
+function eventIdentity(record, index) {
+  return record.execution_id || JSON.stringify([record.id ?? record.request_id ?? index, record.timestamp, record.provider, record.source_hash]);
+}
+
+function formatEstimateTime(value) {
+  if (value == null || value === "") return "—";
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : "—";
+}
+
 function RequestDetails({ record, id, onReplay, replayState }) {
   const display = usePrivacyText(record.source_display ? [record.source_display] : []);
   const formatCost = useCostFormatter();
@@ -541,14 +551,18 @@ function RequestDetails({ record, id, onReplay, replayState }) {
     ["proxy.requests.detail.reasoning", formatCount(tokens.reasoningTokens)],
     ["proxy.requests.detail.cacheRead", formatCount(tokens.cacheReadTokens)],
     ["proxy.requests.detail.cacheCreation", formatCount(tokens.cacheCreationTokens)],
-    // v8.0.39+ publishes the tier rules settled on (effective_service_tier);
-    // v8.0.40+ adds what the upstream reported back (response_service_tier).
-    ["proxy.requests.detail.serviceTier", record.effective_service_tier || record.response_service_tier || "—"],
+    // Only upstream-observed metadata establishes the actual billing tier.
+    ["proxy.requests.detail.serviceTier", record.costEstimate?.tier || record.response_service_tier || record.usageDetails?.responseServiceTier || record.usageDetails?.upstreamServiceTier || record.usageDetails?.speed || "—"],
     ["proxy.requests.latency", formatDuration(record.latencyMs)],
     ["proxy.requests.col.ttft", formatDuration(record.ttftMs)],
     [getSpeedMode() === "total" ? "proxy.requests.speed.detail_total" : "proxy.requests.speed.detail_ttft", formatSpeed(tokens.outputTokens, record.latencyMs, record)],
     ["proxy.requests.cost", formatCost(record.costUsd, true) ?? "—"],
   ];
+  if (record.costEstimate) fields.push(
+    ["proxy.requests.detail.priceTime", formatEstimateTime(record.costEstimate.estimatedAt)],
+    ["proxy.requests.detail.priceDataTime", formatEstimateTime(record.costEstimate.priceFetchedAt)],
+    ["proxy.requests.detail.priceRevision", record.costEstimate.revision || "—"],
+  );
   const failure = [record.failure_status > 0 ? `HTTP ${record.failure_status}` : "", record.failure_code, String(record.failure_body || "").trim()].filter(Boolean).join(" · ");
   return (
     <div id={id} className="px-4 py-4 sm:px-5" role="region" aria-label={copy("proxy.requests.detail.title")}>
@@ -686,7 +700,7 @@ function StatTile({ label, value, tone }) {
 }
 
 function exportCsv(records, page) {
-  const headers = ["id", "request_id", "timestamp", "api_key_display", "api_key_hash", "source", "provider", "model", "alias", "response_model", "reasoning_effort", "endpoint", "failed", "canceled", "failure_status", "failure_body", "latency_ms", "ttft_ms", "input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_creation_tokens", "total_tokens", "estimated_cost_usd"];
+  const headers = ["id", "request_id", "execution_id", "timestamp", "api_key_display", "api_key_hash", "source", "provider", "model", "alias", "response_model", "reasoning_effort", "endpoint", "failed", "canceled", "failure_status", "failure_body", "latency_ms", "ttft_ms", "input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_creation_tokens", "total_tokens", "estimated_cost_usd", "actual_service_tier", "cost_status", "price_revision", "price_fetched_at", "cost_estimated_at"];
   const cell = (value) => {
     const text = value == null ? "" : String(value);
     // Guard against CSV injection the same way the upstream port does.
@@ -694,13 +708,15 @@ function exportCsv(records, page) {
     return `"${safe.replace(/"/g, '""')}"`;
   };
   const rows = records.map((record) => [
-    record.id, record.request_id, record.timestamp, record.api_key_display, record.api_key_hash,
+    record.id, record.request_id, record.execution_id, record.timestamp, record.api_key_display, record.api_key_hash,
     record.source, record.provider, record.model, record.alias, record.response_model,
     record.reasoning_effort, record.endpoint, record.failed, record.canceled,
     record.failure_status, record.failure_body, record.latencyMs, record.ttftMs,
     record.tokens?.inputTokens, record.tokens?.outputTokens, record.tokens?.reasoningTokens,
     record.tokens?.cacheReadTokens, record.tokens?.cacheCreationTokens, record.tokens?.totalTokens,
     record.costUsd,
+    record.costEstimate?.tier, record.costEstimate?.status, record.costEstimate?.revision,
+    record.costEstimate?.priceFetchedAt, record.costEstimate?.estimatedAt,
   ]);
   const csv = `\uFEFF${[headers, ...rows].map((row) => row.map(cell).join(",")).join("\r\n")}`;
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
@@ -849,15 +865,16 @@ function BudgetBar() {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-oai-gray-500 dark:text-oai-gray-400">
           {config?.enabled && budget ? (
             <>
-              <span className="tabular-nums">{copy("budget.banner.today", { value: formatCost(budget.todayUsd) ?? formatCost(0) })}</span>
-              <span className="tabular-nums">{copy("budget.banner.month", { value: formatCost(budget.monthUsd) ?? formatCost(0) })}</span>
+              <span className="tabular-nums">{copy("budget.banner.today", { value: formatCost(budget.todayUsd) ?? "—" })}</span>
+              <span className="tabular-nums">{copy("budget.banner.month", { value: formatCost(budget.monthUsd) ?? "—" })}</span>
               <span
                 className="tabular-nums"
                 title={copy("budget.banner.burn_hint", { value: formatCost(budget.burn?.projectedTodayUsd) ?? "—" })}
               >
-                {copy("budget.banner.burn", { value: formatCost(budget.burn?.lastHourUsd) ?? formatCost(0) })}
+                {copy("budget.banner.burn", { value: formatCost(budget.burn?.lastHourUsd) ?? "—" })}
               </span>
               {!pricingAvailable ? <span>{copy("budget.banner.pricing_missing")}</span> : null}
+              {budget.incomplete ? <span className="text-amber-800 dark:text-amber-300">{copy("budget.banner.cost_incomplete", { count: budget.unknownCostCount })}</span> : null}
             </>
           ) : null}
         </div>
@@ -1030,7 +1047,7 @@ export function RequestsTab() {
   }, []);
 
   const handleReplay = useCallback(async (record) => {
-    const id = record.id ?? record.request_id;
+    const id = eventIdentity(record);
     if (!id || replayStates[id]?.status === "running") return;
     setReplayStates((current) => ({ ...current, [id]: { status: "running" } }));
     try {
@@ -1273,6 +1290,7 @@ export function RequestsTab() {
           <StatTile label={copy("proxy.requests.cost")} value={formatCost(stats?.total_cost_usd) ?? "—"} tone="text-oai-brand-700 dark:text-oai-brand-300" />
         </dl>
         <p className="border-t border-oai-gray-200 px-4 py-2.5 text-xs text-oai-gray-600 dark:border-oai-gray-800 dark:text-oai-gray-400 sm:px-5">{copy("proxy.requests.speed.summary", { speed: stats?.speed_tps == null ? "—" : `${stats.speed_tps.toFixed(1)} t/s`, count: stats?.speed_samples ?? 0 })}</p>
+        {stats?.unpriced_cost_count ? <p role="status" className="border-t border-oai-gray-200 px-4 py-2.5 text-xs text-amber-800 dark:border-oai-gray-800 dark:text-amber-300 sm:px-5">{copy("proxy.requests.cost_incomplete", { count: stats.unpriced_cost_count })}</p> : null}
         {stats?.models?.[0] ? <p className="border-t border-oai-gray-200 px-4 py-2.5 text-xs text-oai-gray-600 dark:border-oai-gray-800 dark:text-oai-gray-400 sm:px-5">{copy("proxy.metric.top_model")}<span className="ml-2 font-mono text-oai-gray-800 dark:text-oai-gray-200">{stats.models[0].model}</span></p> : null}
       </div>
 
@@ -1335,12 +1353,13 @@ export function RequestsTab() {
                   {records.map((record, index) => {
                     const previousRecord = records[index - 1];
                     const showDate = index === 0 || !previousRecord || formatDay(previousRecord.timestamp) !== formatDay(record.timestamp);
+                    const identity = eventIdentity(record, index);
                     return (
-                      <React.Fragment key={record.id ?? record.request_id ?? `${record.timestamp}-${index}`}>
-                        <tr className="usage-event-row" data-expanded={expandedRows.has(record.id ?? record.request_id ?? index)}>
-                          {columns.map((column) => <EventCell key={column.key} record={record} column={column} showDate={showDate} expanded={expandedRows.has(record.id ?? record.request_id ?? index)} detailId={`${listId}-detail-${index}`} onToggle={() => setExpandedRows((current) => { const next = new Set(current); const id = record.id ?? record.request_id ?? index; if (next.has(id)) next.delete(id); else next.add(id); return next; })} />)}
+                      <React.Fragment key={identity}>
+                        <tr className="usage-event-row" data-expanded={expandedRows.has(identity)}>
+                          {columns.map((column) => <EventCell key={column.key} record={record} column={column} showDate={showDate} expanded={expandedRows.has(identity)} detailId={`${listId}-detail-${index}`} onToggle={() => setExpandedRows((current) => { const next = new Set(current); if (next.has(identity)) next.delete(identity); else next.add(identity); return next; })} />)}
                         </tr>
-                        {expandedRows.has(record.id ?? record.request_id ?? index) ? <tr className="usage-detail-row"><td colSpan={columns.length}><RequestDetails record={record} id={`${listId}-detail-${index}`} onReplay={(target) => void handleReplay(target)} replayState={replayStates[record.id ?? record.request_id]} /></td></tr> : null}
+                        {expandedRows.has(identity) ? <tr className="usage-detail-row"><td colSpan={columns.length}><RequestDetails record={record} id={`${listId}-detail-${index}`} onReplay={(target) => void handleReplay(target)} replayState={replayStates[identity]} /></td></tr> : null}
                       </React.Fragment>
                     );
                   })}

@@ -119,6 +119,7 @@ it("exports the loaded page as a CSV download with the injection guard", async (
   const injectionRecord = {
     id: "inj", request_id: "inj", timestamp: "2026-10-02T01:00:00Z",
     model: "=cmd|'!A1", tokens: { totalTokens: 5 },
+    execution_id: "native-execution", costEstimate: { tier: "priority", status: "unpriced", revision: "price-revision", priceFetchedAt: 123, estimatedAt: 456 },
   };
   await setup({ records: [response.records[0], injectionRecord] });
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -141,12 +142,35 @@ it("exports the loaded page as a CSV download with the injection guard", async (
   const csv = bytes.toString("utf8");
   expect(csv).toContain('"total_tokens"');
   expect(csv).toContain('"estimated_cost_usd"');
+  expect(csv).toContain('"execution_id"');
+  expect(csv).toContain('"actual_service_tier"');
+  expect(csv).toContain('"cost_status"');
+  expect(csv).toContain('"price_revision"');
+  expect(csv).toContain('"native-execution"');
+  expect(csv).toContain('"priority","unpriced","price-revision","123","456"');
   expect(csv).toContain('"fixture-model"');
   expect(csv).toContain('"\'=cmd|\'!A1"'); // guarded, quoted, not bare `=…`
   act(() => vi.advanceTimersByTime(1000));
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:csv");
   click.mockRestore();
   vi.unstubAllGlobals();
+});
+
+it("opens separate WS executions independently and shows observed tier and safe price metadata", async () => {
+  const event = { ...response.records[0], request_id: "shared", id: "shared", service_tier: "priority", effective_service_tier: "priority",
+    response_service_tier: "default", costEstimate: { tier: "default", status: "estimated", revision: "abc", estimatedAt: "invalid", priceFetchedAt: null } };
+  await setup({ records: [{ ...event, execution_id: "one" }, { ...event, model: "second-fixture-model", execution_id: "two" }] });
+  const toggles = screen.getAllByRole("button", { name: "proxy.requests.detail.toggle" });
+  await userEvent.click(toggles[0]);
+  const details = screen.getAllByRole("region", { name: "proxy.requests.detail.title" });
+  expect(details).toHaveLength(1);
+  expect(toggles[1]).toHaveAttribute("aria-expanded", "false");
+  expect(within(details[0]).getByText("proxy.requests.detail.serviceTier").nextElementSibling).toHaveTextContent("default");
+  expect(within(details[0]).getByText("proxy.requests.detail.priceTime").nextElementSibling).toHaveTextContent("—");
+  expect(within(details[0]).getByText("proxy.requests.detail.priceDataTime").nextElementSibling).toHaveTextContent("—");
+  expect(within(details[0]).getByText("proxy.requests.detail.priceRevision").nextElementSibling).toHaveTextContent("abc");
+  await userEvent.click(toggles[1]);
+  expect(screen.getAllByRole("region", { name: "proxy.requests.detail.title" })).toHaveLength(2);
 });
 it("applies column visibility from the settings dialog", async () => {
   await setup();
@@ -448,4 +472,18 @@ it("masks identities in expanded details while retaining the original error for 
   expect(detail).not.toHaveTextContent("alice@example.com");
   await userEvent.click(within(detail).getByRole("button", { name: "proxy.requests.copyError" }));
   expect(writeText).toHaveBeenCalledWith(`HTTP 401 · ${failure}`);
+});
+
+it("shows incomplete cost and budget as unknown instead of zero dollars", async () => {
+  const data = { ...response, records: [{ ...response.records[0], costUsd: null }], stats: { ...response.stats, total_cost_usd: null, unpriced_cost_count: 1 } };
+  vi.stubGlobal("fetch", vi.fn(async url => ({ json: async () => String(url).includes("/budget")
+    ? { ok: true, pricingAvailable: true, budget: { budgets: { enabled: true }, todayUsd: null, monthUsd: null, incomplete: true, unknownCostCount: 1, burn: { lastHourUsd: null }, alert: { level: "none" } } }
+    : data })));
+  render(<RequestsTab />);
+  await screen.findByText("fixture-model");
+  expect(await screen.findByText("proxy.requests.cost_incomplete")).toHaveClass("text-amber-800");
+  expect(await screen.findByText("budget.banner.cost_incomplete")).toBeInTheDocument();
+  const cost = screen.getByText("proxy.requests.cost").closest("div");
+  expect(within(cost).getByText("—")).toBeInTheDocument();
+  expect(within(cost).queryByText("$0.00")).toBeNull();
 });

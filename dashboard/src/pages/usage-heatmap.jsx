@@ -96,7 +96,7 @@ export function UsageHeatmap() {
           date,
           tokens: entry?.tokens ?? 0,
           requests: entry?.requests ?? 0,
-          costUsd: entry?.costUsd ?? 0,
+          costUsd: entry ? entry.costUsd ?? null : 0,
           future: date.getTime() > today.getTime(),
         });
       }
@@ -169,13 +169,13 @@ export function UsageHeatmap() {
                         date: cell.date.toLocaleDateString(undefined, { year: "numeric", month: "2-digit", day: "2-digit" }),
                         tokens: compactTokens(cell.tokens),
                         requests: compactNumber.format(cell.requests),
-                        cost: formatCostUsd(cell.costUsd) ?? "$0",
+                        cost: formatCostUsd(cell.costUsd) ?? "—",
                       });
                   return (
                     <div
                       key={cell.key}
                       title={tooltip}
-                      className={`aspect-square w-full rounded-[3px] ${LEVEL_CLASSES[level]}`}
+                      className={`aspect-square w-full rounded-[3px] ${metric === "cost" && cell.costUsd === null ? "bg-amber-100 dark:bg-amber-900" : LEVEL_CLASSES[level]}`}
                     />
                   );
                 })}

@@ -9,6 +9,8 @@ const bridge = require("./usage-bridge");
 const management = require("./management");
 const recordStore = require("./usage-records").createUsageRecordStore();
 const pricing = require("./pricing");
+const { estimateRecordCost } = require("./request-cost");
+const estimateFor = (snapshot, row) => estimateRecordCost(snapshot.models, row, { revision: snapshot.revision ?? snapshot.fetchedAt, fetchedAt: snapshot.fetchedAt });
 const { upstreamIdentity, createUsageLabeler, usageFilterOptions } = require("./usage-labels");
 const coreInstall = require("./core-install").getInstance;
 
@@ -852,7 +854,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       const manual = require("./manual-balances"), history = await recordStore.readSnapshot(paths.usageDir), rows = history.rows;
       const data = method === "POST" ? await manual.save(await readJsonBody(req), rows) : await manual.read();
       const snapshot = await pricing.getPricingSnapshot(paths.pricingPath);
-      const costOf = row => snapshot.models ? pricing.estimateCostUsd(snapshot.models, String(row.response_model || row.model || ""), row.tokens, { executorType: row.executor_type }) : null;
+      const costOf = row => estimateFor(snapshot, row).costUsd;
       const choices = new Map();
       for (const row of rows) if (/^[a-f0-9]{64}$/.test(row.source_hash || "")) choices.set(`${row.provider}:${row.source_hash}`, { provider: row.provider, sourceHash: row.source_hash, label: `${row.provider} · ${row.source_hash.slice(0, 8)}` });
       json(res, { ok: true, revision: data.revision, entries: manual.summarize(data.entries, rows, costOf, Date.now(), history), choices: [...choices.values()].slice(0, 256) }); return true;
@@ -962,14 +964,29 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       const pricingModels = pricingSnapshot.models;
       if (stats && pricingModels) {
         let totalCostUsd = 0;
+        let unpricedCount = 0;
+        let legacyCount = 0;
         // Same disjoint success bucket as the stats aggregation above (the
         // `success` list itself is scoped to that block).
         for (const row of filtered) {
           if (row.failed || row.canceled) continue;
-          const cost = pricing.estimateCostUsd(pricingModels, String(row.response_model || row.model || ""), row.tokens, { executorType: row.executor_type });
-          if (cost != null) totalCostUsd += cost;
+          const estimate = estimateFor(pricingSnapshot, row);
+          if (estimate.costUsd != null) totalCostUsd += estimate.costUsd;
+          else unpricedCount++;
+          if (estimate.legacy) legacyCount++;
         }
-        stats.total_cost_usd = totalCostUsd;
+        stats.total_cost_usd = unpricedCount ? null : totalCostUsd;
+        stats.priced_cost_usd = totalCostUsd;
+        stats.unpriced_cost_count = unpricedCount;
+        stats.legacy_cost_count = legacyCount;
+        stats.price_revision = pricingSnapshot.revision ?? pricingSnapshot.fetchedAt;
+        stats.price_estimated_at = Date.now();
+      } else if (stats) {
+        stats.total_cost_usd = null;
+        stats.priced_cost_usd = 0;
+        stats.unpriced_cost_count = filtered.filter(row => !row.failed && !row.canceled).length;
+        stats.price_revision = null;
+        stats.price_estimated_at = Date.now();
       }
       if (statsOnly) {
         json(res, { ok: true, stats });
@@ -992,8 +1009,8 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       const page = Math.max(Number(url.searchParams.get("page")) || 0, 0);
       const start = page * pageSize;
       const pageRecords = filtered.slice(start, start + pageSize).map((record) => {
-        const costUsd = pricing.estimateCostUsd(pricingModels, String(record.response_model || record.model || ""), record.tokens, { executorType: record.executor_type });
-        return label(costUsd == null ? record : { ...record, costUsd });
+        const estimate = estimateFor(pricingSnapshot, record);
+        return label({ ...record, ...(pricingModels || Object.hasOwn(record, "costUsd") ? { costUsd: estimate.costUsd } : {}), costEstimate: estimate });
       });
       json(res, {
         ok: true,
@@ -1028,7 +1045,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
         const key = dayKeyOf(ts);
         let entry = byDay.get(key);
         if (!entry) {
-          entry = { date: key, requests: 0, tokens: 0, costUsd: 0 };
+          entry = { date: key, requests: 0, tokens: 0, costUsd: 0, knownCostUsd: 0, unpricedCostCount: 0 };
           byDay.set(key, entry);
         }
         entry.requests += 1;
@@ -1040,10 +1057,12 @@ async function handleProxyApiRequest(req, res, url, ctx) {
           if (row.failed || row.canceled) continue;
           const ts = recordTimestamp(row);
           if (!Number.isFinite(ts)) continue;
-          const cost = pricing.estimateCostUsd(pricingSnapshot.models, String(row.response_model || row.model || ""), row.tokens, { executorType: row.executor_type });
-          if (cost != null) byDay.get(dayKeyOf(ts)).costUsd += cost;
+          const cost = estimateFor(pricingSnapshot, row).costUsd;
+          const day = byDay.get(dayKeyOf(ts));
+          if (cost != null) { day.knownCostUsd += cost; if (day.costUsd != null) day.costUsd += cost; }
+          else { day.costUsd = null; day.unpricedCostCount++; }
         }
-      }
+      } else for (const day of byDay.values()) { day.costUsd = null; }
       json(res, { ok: true, days: Array.from(byDay.values()).sort((a, b) => a.date.localeCompare(b.date)) });
       return true;
     }
@@ -1208,7 +1227,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       const pricingSnapshot = await pricing.getPricingSnapshot(paths.pricingPath);
       const pricingModels = pricingSnapshot.models;
       const costOf = pricingModels
-        ? (row) => pricing.estimateCostUsd(pricingModels, String(row.response_model || row.model || ""), row.tokens, { executorType: row.executor_type })
+        ? (row) => estimateFor(pricingSnapshot, row).costUsd
         : () => null;
       json(res, {
         ok: true,

@@ -2913,5 +2913,11 @@
   "proxy.upstream.health.budgetExhausted": "生成预算耗尽",
   "proxy.upstream.health.budgetDetail": "模型将探测预算用于思考，未生成文本。可重试或检查上游模型设置。",
   "proxy.upstream.health.noTextOutput": "未收到文本，响应可能为空或仅含工具调用。请检查模型设置后重试。",
-  "proxy.upstream.health.upstreamError": "上游在流式响应中报错。请检查凭据和模型设置后重试。"
+  "proxy.upstream.health.upstreamError": "上游在流式响应中报错。请检查凭据和模型设置后重试。",
+  "budget.banner.cost_incomplete": "有 {{count}} 次请求缺少完整定价，预算支出暂不可估算。",
+  "proxy.requests.cost_incomplete": "总费用暂不可估算：{{count}} 次请求缺少完整定价。可在请求详情核对实际模型和档位。",
+  "proxy.requests.detail.priceTime": "估价时间",
+  "proxy.requests.detail.priceDataTime": "价格资料更新时间",
+  "proxy.requests.detail.priceRevision": "价格版本",
+  "proxy.manual_balance.price_incomplete": "这些请求的模型和实际档位价格不完整，暂时无法估算余额。"
 }

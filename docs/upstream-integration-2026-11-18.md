@@ -12,8 +12,9 @@
 | G1 | 完成，`ffe6bdb` | Gemini 原生协议分页、取消、凭据恢复与独立界面复核 |
 | H1 | 完成，`eeeef59` | 真实 HTTP 流、预算耗尽、取消、界面和独立复核 |
 | A1 | 完成，`aee1bbb` | 逐次原生 generation/role/tier、账本与 transcript 一致、两轮实际 sync |
-| P1 | 完成 | 官方价格证据、exact/alias 规则、五份 edge、独立 live index |
-| P2、C1、R1 | 实施中 | 请求成本、Claude 热切换、核心及插件联调 |
+| P1 | 完成，`f81f621` | 官方价格证据、exact/alias 规则、五份 edge、独立 live index |
+| P2 | 完成 | 一个实际档位成本入口、未知金额、执行身份、48 张真实 API 截图与独立复核 |
+| C1、R1 | 实施中 | Claude 原生热重读、核心及插件联调 |
 | T1、S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
@@ -121,3 +122,23 @@ Gemini/OpenAI Chat/Responses 的可证明 reasoning-only token 上限结果单�
 Qwen4 1h cache creation 是现有 write 的 observed subset：本地、proxy 和五份 edge row helper 按已验证 $3/M 计算，不增加 total_tokens；输入/输出/cache/reasoning 语义保持原样。仅按量的模型调用估算，订阅与按时存储费不由这些 token 单价宣称覆盖。已保留的旧 v2 models.dev 缓存按正常 TTL 或显式刷新更新，未修改用户实际 store。
 
 71 项初始价格/edge 相关回归通过；补充 maker-reference 回归后，连同 Command Code/完整 pricing 的 212 项通过。最终全量后端 5,041 通过、12 条件跳过、0 失败/取消；guardrails 和 diff 通过。实际 models.dev snapshot/isolated store 验收通过，日志 `/tmp/aitool-20261118-models-dev-snapshot.log`，未运行云端 SQL 或部署 edge。
+
+## P2：按实际档位估算请求成本
+
+`request-cost.js` 为请求列表、详情、CSV、汇总、heatmap、budget 和 manual balance 提供同一个读取时估价入口。优先实际 `response_model` 与 `responseServiceTier`，其次 observed upstream tier/speed；client `service_tier` 与 `effective_service_tier` 不当作收费证据。旧记录保留旧语义的估算并标记 legacy。完整独立 Fast SKU 或显式完整 tier/context rates 才能覆盖标准价格；没有猜测 Priority/Flex 倍率。未知 tier、缺 cache/context 价格返回 null 及 reason；保留 v2 token 交集、独立 Gemini reasoning 和 1h cache write 合同。
+
+models.dev 公开 context tiers 按完整 request input 选价；price revision 是实际 models JSON 的 SHA-256，同 fetchedAt 换价格也会变化。API 提供估算时间、价格更新时间/版本和已定价小计；存在未定价成功请求时总额为 null。budget 未知窗口不显示零或正常额度，heatmap 未知金额用破折号及黄色 cost cell。manual balance 将价格不完整与历史覆盖不足分别说明；所有旧 append-only records 保留，筛选不是历史改写。
+
+实际核心 8.0.76 的 WS 验收揭示客户端连接 `request_id` 共用：6 次上游调用保留 6 条记录和 6 个 `execution_id`，只有 4 个 request ID。手动余额优先使用 native execution，旧行使用 event timestamp/upstream scope 识别重复；请求行展开/重测状态和 CSV 同样保留执行身份，不修改 ledger ID。取消、失败及同 event 重复仍不消费余额。该实际核心脚本归 R1 提交，8.0.69 的 pin 尚未改变。
+
+验证：43 项成本/预算/价格/余额相关回归及后续 29 项 bridge/余额/HTTP 组合回归通过；43 项 Requests/heatmap 前端相关测试通过。最终全量后端 5,049 通过、12 条件跳过、0 失败/取消；前端 1,281 通过。兼容性测试在不同读取之间独立核对估算时钟，再比较相同 aggregates。Typecheck、生产构建、copy/locale/UI-hardcode/guardrails 和 diff 通过；日志 `/tmp/aitool-20261118-request-cost-{tests,final-node-targets,ui-tests,full-node-final,full-ui,typecheck,build}.log`。
+
+`scripts/acceptance/request-cost-ui.mjs` 以实际本地成本 API、隔离 pricing/records/settings/balance 与已构建 Dashboard 完成 48 张最终截图：简/繁、亮/暗、1440/390 × loading/partial/detail/balance/priced-filter/empty。确认 actual/requested 冲突、价格、同连接执行、CSV、价格缺失独立于完整历史，以及 503 refresh 保留旧行。页面内部滚动区置于相应状态，文档保持顶部；没有为了全额展示修改未知请求。Detector 在四个改动页面上仅运行一次、无发现；独立复核与文档比对正在进行。截图和复核材料只留在 `.impeccable/`。物理设备、真实账单和屏幕阅读器未验收。
+
+官方 OpenAI Priority 价格页面及 Markdown/platform fallback 在本次网络中返回 403；未将获取失败当作价格证据。没有完整可靠 rates 的实际 Priority 请求保持 unpriced，直到 models.dev/经核实的价格数据具备完整条目。
+
+P2 独立复核提出一个价格正确性修复：models.dev 缺 input/output/cache rate 的归一化曾写入零。现保留 null 缺价，显式有限零才是零价；新 store 的 `rateEvidenceVersion: 1` 标识保留来源证据。旧 v2 缓存带 `legacyCoercedRates`，有 observed tier 的正用量不能把其模糊零当收费证据；无 observed tier 的旧记录保留原先低证据路径，正常 TTL/手动刷新后使用新数据。SKU/context 选择和共享金额运算逐个检查实际计费 component，缺价格不只返回已知小计。刷新不增加 usage。
+
+修复后 45 项相关测试通过，最终全量后端 5,051 通过、12 条件跳过、0 失败/取消；生产重新构建与 guardrails 通过。Frontend 源码没有再改动，沿用已通过的 1,281 项全量。48 张同名截图全部重捕获：两条已定价、三条未知（含实际 default 的缺 cache/output 价）和一条明确零价，CSV 与真实 records/stats/budget/heatmap/balance 共同断言缺价不冒充零。已送回同一 reviewer 对单项修复评分；没有第二次 detector。日志 `/tmp/aitool-20261118-request-cost-rate-fix-{tests,full-node,build,browser,guardrails}.log`。
+
+同一 reviewer 最终对该单项缺价修复判 resolved / ship，并通过直接 probe 核对 fresh store、旧模糊零、API/CSV；该 verdict 没有重做全界面/原生设备/真实账单或 accessibility 审查。复核在先前 48 张图之外只打开一次更新的 contact sheet，未触发图片上限，也没有使用替代 reviewer。Fresh documenter 已完成系统比对，保留 PRODUCT.md / DESIGN.md / sidecar；中性色来源、8px/12px 控件与 Card elevation 的既有文档漂移仅报告、未修复。证据在本地 `documentation-check.md`。

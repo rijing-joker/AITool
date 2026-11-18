@@ -19,6 +19,8 @@ const { knownPricingAliases, blocksFamilyFallback, supportsOneHourCache } = requ
 
 const fsp = require("node:fs/promises");
 const path = require("node:path");
+const { createHash } = require("node:crypto");
+const pricingRevision = models => createHash("sha256").update(JSON.stringify(models)).digest("hex");
 
 const MODELS_DEV_API_URL = "https://models.dev/api.json";
 const PRICING_TTL_MS = 24 * 60 * 60 * 1000;
@@ -40,9 +42,9 @@ const NON_TEXT_MODEL_MARKERS = [
 ];
 const NON_TEXT_OUTPUT_MODALITIES = new Set(["audio", "image", "video"]);
 
-/** Upstream formatPrice guardrail: absurd or non-finite prices mean free. */
+/** Missing/invalid rates are unknown. Only an explicit finite zero is free. */
 function clampPrice(value) {
-  if (!Number.isFinite(value) || value < 0 || value >= 1e12) return 0;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value >= 1e12) return null;
   return value;
 }
 
@@ -63,6 +65,19 @@ function reasoningEffortValues(options) {
     .filter((value) => typeof value === "string" && value.trim())
     .map((value) => value.trim().toLowerCase());
   return values.length > 0 ? [...new Set(values)] : undefined;
+}
+
+// Public models.dev context tiers carry complete input/output rates and a
+// per-request input threshold. Preserve them independently of model limits.
+function contextPriceTiers(cost) {
+  return (Array.isArray(cost?.tiers) ? cost.tiers.slice(0, 16) : []).flatMap(value => {
+    const size = positiveInt(value?.tier?.size);
+    if (value?.tier?.type !== "context" || !size || !Number.isFinite(value.input) || !Number.isFinite(value.output)
+      || value.input < 0 || value.output < 0) return [];
+    return [{ inputThreshold: size, input: value.input, output: value.output,
+      ...(Number.isFinite(value.cache_read) && value.cache_read >= 0 ? { cacheRead: value.cache_read } : {}),
+      ...(Number.isFinite(value.cache_write) && value.cache_write >= 0 ? { cacheWrite: value.cache_write } : {}) }];
+  });
 }
 
 /** Strip vendor/ prefix, :variant suffix, [1m] markers; `@` → `-`; lowercase. */
@@ -102,9 +117,8 @@ function flattenModelsDev(data) {
       let input = typeof cost?.input === "number" ? cost.input : null;
       let output = typeof cost?.output === "number" ? cost.output : null;
       if (input === null && output === null) continue;
-      // Upstream formatPrice clamps absurd entries to zero (free).
-      input = clampPrice(input ?? 0);
-      output = clampPrice(output ?? 0);
+      input = clampPrice(input);
+      output = clampPrice(output);
       const normalizedId = normalizeModelId(modelId);
       if (!normalizedId) continue;
       entries.push({
@@ -118,8 +132,9 @@ function flattenModelsDev(data) {
         releaseDate: typeof model.release_date === "string" ? model.release_date : "",
         input,
         output,
-        cacheRead: clampPrice(typeof cost?.cache_read === "number" ? cost.cache_read : 0),
-        cacheWrite: clampPrice(typeof cost?.cache_write === "number" ? cost.cache_write : 0),
+        cacheRead: clampPrice(cost?.cache_read),
+        cacheWrite: clampPrice(cost?.cache_write),
+        contextTiers: contextPriceTiers(cost),
         contextWindow: positiveInt(model.limit?.context),
         maxOutputTokens: positiveInt(model.limit?.output),
         reasoningEfforts: reasoningEffortValues(model.reasoning_options),
@@ -143,6 +158,7 @@ function flattenModelsDev(data) {
         output: entry.output,
         cacheRead: entry.cacheRead,
         cacheWrite: entry.cacheWrite,
+        ...(entry.contextTiers.length ? { contextTiers: entry.contextTiers } : {}),
         contextWindow: entry.contextWindow,
         maxOutputTokens: entry.maxOutputTokens,
         reasoningEfforts: entry.reasoningEfforts,
@@ -210,7 +226,12 @@ async function loadPricingStore(pricingPath) {
   try {
     const parsed = JSON.parse(await fsp.readFile(pricingPath, "utf8"));
     if (parsed?.version === STORE_VERSION && parsed.models && typeof parsed.models === "object") {
-      store = { fetchedAt: Number(parsed.fetchedAt) || 0, models: parsed.models };
+      // Old v2 flattening coerced missing/invalid rates into numeric zero.
+      // Keep its lower-evidence legacy estimates, but do not promote such a
+      // zero into actual-tier price proof until a verified refresh replaces it.
+      const models = parsed.rateEvidenceVersion === 1 ? parsed.models : Object.fromEntries(Object.entries(parsed.models).map(([id, price]) => [id,
+        price && typeof price === "object" ? { ...price, legacyCoercedRates: true } : price]));
+      store = { fetchedAt: Number(parsed.fetchedAt) || 0, models, revision: pricingRevision(models) };
     }
   } catch {
     store = null;
@@ -220,7 +241,7 @@ async function loadPricingStore(pricingPath) {
 }
 
 async function savePricingStore(pricingPath, models, fetchedAt) {
-  const store = { version: STORE_VERSION, fetchedAt, models };
+  const store = { version: STORE_VERSION, rateEvidenceVersion: 1, fetchedAt, models, revision: pricingRevision(models) };
   await fsp.mkdir(path.dirname(pricingPath), { recursive: true });
   const tmpPath = `${pricingPath}.tmp-${process.pid}-${Date.now()}`;
   try {
@@ -275,6 +296,7 @@ async function getPricingSnapshot(pricingPath, { fetchImpl, now = Date.now, ttlM
       models: store?.models ?? null,
       modelCount: store ? Object.keys(store.models).length : 0,
       fetchedAt: store?.fetchedAt ?? null,
+      revision: store?.revision ?? null,
       stale: true,
       syncing: inflightSyncs.has(key),
     };
@@ -283,6 +305,7 @@ async function getPricingSnapshot(pricingPath, { fetchImpl, now = Date.now, ttlM
     models: store.models,
     modelCount: Object.keys(store.models).length,
     fetchedAt: store.fetchedAt,
+    revision: store.revision,
     stale: false,
     syncing: false,
   };
@@ -294,6 +317,7 @@ async function refreshPricingSnapshot(pricingPath, { fetchImpl } = {}) {
     models: store.models,
     modelCount: Object.keys(store.models).length,
     fetchedAt: store.fetchedAt,
+    revision: store.revision,
     stale: false,
     syncing: false,
   };
@@ -422,11 +446,13 @@ function estimateCostUsd(models, model, tokens, { inputInclusive, executorType }
     : inputTokens;
   const billableReasoning = tokens?.accountingVersion !== 2 && isReasoningSeparate(executorType, model) ? reasoningTokens : 0;
   const oneHourWrites = supportsOneHourCache(model) ? cacheCreation1h(tokens) : 0;
-  const cost = (billableInput * pricing.input
-    + (outputTokens + billableReasoning) * pricing.output
-    + cacheReadTokens * pricing.cacheRead
-    + (cacheCreationTokens - oneHourWrites) * pricing.cacheWrite
-    + oneHourWrites * pricing.input * 2) / 1_000_000;
+  const component = (count, rate) => count === 0 ? 0
+    : typeof rate === "number" && Number.isFinite(rate) && rate >= 0 ? count * rate : NaN;
+  const cost = (component(billableInput, pricing.input)
+    + component(outputTokens + billableReasoning, pricing.output)
+    + component(cacheReadTokens, pricing.cacheRead)
+    + component(cacheCreationTokens - oneHourWrites, pricing.cacheWrite)
+    + component(oneHourWrites, pricing.input) * 2) / 1_000_000;
   return Number.isFinite(cost) ? cost : null;
 }
 
@@ -442,6 +468,7 @@ module.exports = {
   getPricingSnapshot,
   refreshPricingSnapshot,
   isInputInclusive,
+  isReasoningSeparate,
   isReasoningSeparate,
   cacheReadTokensFor,
   freshInputTokens,

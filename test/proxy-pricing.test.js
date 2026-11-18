@@ -221,8 +221,9 @@ test("records route annotates page rows and stats with costs from the pricing st
   const r2 = byId.get("r2");
   assert.equal(r1.costUsd, (100 * 3 + 50 * 15 + 900 * 0.3 + 10 * 3.75) / 1e6);
   assert.equal(r2.costUsd, ((300 - 140) * 1.25 + 90 * 10 + 140 * 0.125) / 1e6);
-  // The failed row carries no billable tokens and is left untouched.
-  assert.equal("costUsd" in byId.get("r3"), false);
+  // No usage is an explicit unknown, with no fabricated zero spend.
+  assert.equal(byId.get("r3").costUsd, null);
+  assert.equal(byId.get("r3").costEstimate.status, "unpriced");
   assert.equal(result.stats.total_cost_usd, r1.costUsd + r2.costUsd);
 });
 
@@ -287,7 +288,8 @@ test("heatmap endpoint aggregates per-day tokens, requests and cost", async (t) 
     ["2026-10-06", 1, 30],
   ]);
   // Cost only on the successful rows: day2 = (10*3 + 20*15)/1e6.
-  assert.equal(payload.days[0].costUsd, 0);
+  assert.equal(payload.days[0].costUsd, null);
+  assert.equal(payload.days[0].unpricedCostCount, 1);
   assert.ok(Math.abs(payload.days[1].costUsd - 0.00033) < 1e-9);
 });
 

@@ -85,7 +85,10 @@ test("manual balance allocates early-expiring credits, deduplicates and reports 
     { provider: "other", source_hash: sourceHash, request_id: "foreign", timestamp: "2026-11-03T02:00:00Z", cost: 100 },
   ];
   const result = manual.summarize([entry], rows, row => row.cost, Date.parse("2026-11-04T00:00:00Z"), { coveredSince: capturedAt })[0];
-  assert.equal(result.remaining, 8); assert.equal(result.spent, 5); assert.equal(result.unpriced, 1); assert.equal(result.source, "local-estimate");
+  assert.equal(result.remaining, null); assert.equal(result.spent, null); assert.equal(result.unpriced, 1); assert.equal(result.source, "local-estimate");
+  assert.equal(result.incomplete, true, "unknown prices invalidate the full balance even with complete history");
+  const priced = manual.summarize([entry], rows.filter(row => row.cost !== null), row => row.cost, Date.parse("2026-11-04T00:00:00Z"), { coveredSince: capturedAt })[0];
+  assert.equal(priced.remaining, 8); assert.equal(priced.spent, 5);
 });
 
 test("manual balance updates keep one snapshot per observed key and reject stale revisions", async t => {

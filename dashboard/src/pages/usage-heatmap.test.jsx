@@ -43,3 +43,13 @@ it("renders the 53-week grid with metric switching and tooltips", async () => {
     expect(screen.getAllByTitle(/"requests":"40"/).length).toBeGreaterThan(0);
   });
 });
+
+it("keeps unknown daily costs distinct from zero in tooltips and the cost grid", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ json: async () => ({ ok: true, days: [{ date: new Date().toISOString().slice(0, 10), requests: 1, tokens: 42, costUsd: null }] }) })));
+  render(<UsageHeatmap />);
+  const day = await screen.findByTitle(/"tokens":"42"/);
+  expect(day.title).toContain('"cost":"—"');
+  fireEvent.click(screen.getByText("proxy.heatmap.metric.cost"));
+  expect(day.className).toContain("bg-amber-100");
+  expect(day.title).not.toContain('"cost":"$0"');
+});

@@ -69,7 +69,7 @@ export function RequestUsageDetails({ details, cache1h }) {
   return <section className="mt-4 space-y-4 border-t border-oai-gray-200 pt-4 dark:border-oai-gray-700" aria-label={copy("proxy.requests.usage.title")}>
     <div><h3 className="text-sm font-medium">{copy("proxy.requests.usage.title")}</h3><p className="mt-1 max-w-[72ch] text-xs text-oai-gray-600 dark:text-oai-gray-400">{copy("proxy.requests.usage.hint")}</p></div>
     {cache1h != null ? <p className="text-sm tabular-nums">{copy("proxy.requests.usage.cache1h")}: {valueText(cache1h)}</p> : null}
-    <Fields value={{ ...info.cache, ...info.tools, ...info.media, ...info.image, ...info.cost, upstreamServiceTier: info.upstreamServiceTier, speed: info.speed, inferenceGeo: info.inferenceGeo }} />
+    <Fields value={{ ...info.cache, ...info.tools, ...info.media, ...info.image, ...info.cost, upstreamServiceTier: info.responseServiceTier || info.upstreamServiceTier, speed: info.speed, inferenceGeo: info.inferenceGeo }} />
     {info.requestedImage ? <div className="space-y-2"><h4 className="text-sm font-medium">{copy("proxy.requests.usage.requested")}</h4><Fields value={info.requestedImage} /></div> : null}
     {info.iterations?.length ? <details><summary className="min-h-10 cursor-pointer text-sm font-medium">{copy("proxy.requests.usage.iterations")} ({info.iterations.length})</summary><ol className="max-h-80 divide-y divide-oai-gray-200 overflow-y-auto dark:divide-oai-gray-700">{info.iterations.map((iteration, index) => <li key={index} className="py-3"><Fields value={iteration} /></li>)}</ol></details> : null}
   </section>;

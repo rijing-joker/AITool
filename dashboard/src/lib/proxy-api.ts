@@ -140,12 +140,17 @@ export interface ProxyUsageDetails {
   cost?: { cost?: number; cost_in_usd_ticks?: number; upstream_inference_cost?: number; upstream_inference_prompt_cost?: number; upstream_inference_completions_cost?: number; is_byok?: boolean };
   iterations?: Array<Record<string, number | string>>;
   upstreamServiceTier?: string;
+  responseServiceTier?: string;
   speed?: string;
   inferenceGeo?: string;
 }
 export interface ProxyRecord {
+  costUsd?: number | null;
+  costEstimate?: { status: "estimated" | "unpriced"; costUsd: number | null; reason?: string; model: string; tier: string | null; revision: string | number | null; priceFetchedAt: number | null; estimatedAt: number; legacy: boolean; priceModel?: string; contextThreshold?: number };
   usageDetails?: ProxyUsageDetails;
   id?: string;
+  request_id?: string;
+  execution_id?: string;
   timestamp: string;
   latency_ms?: number;
   provider?: string;

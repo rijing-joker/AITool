@@ -58,12 +58,18 @@ function computeBudgetStatus({ budgets, rows, costOf, now = Date.now() }) {
   let todayUsd = 0;
   let monthUsd = 0;
   let lastHourUsd = 0;
+  let unknownToday = 0, unknownMonth = 0, unknownHour = 0;
   for (const row of rows || []) {
     if (!row || row.failed || row.canceled) continue;
     const ts = Date.parse(row.timestamp || "");
     if (!Number.isFinite(ts) || ts < monthStart) continue;
     const cost = costOf ? costOf(row) : null;
-    if (cost == null) continue;
+    if (cost == null) {
+      unknownMonth++;
+      if (ts >= dayStart) unknownToday++;
+      if (ts >= hourAgo) unknownHour++;
+      continue;
+    }
     monthUsd += cost;
     if (ts >= dayStart) todayUsd += cost;
     if (ts >= hourAgo) lastHourUsd += cost;
@@ -71,6 +77,11 @@ function computeBudgetStatus({ budgets, rows, costOf, now = Date.now() }) {
 
   const daily = windowStatus(config.dailyLimitUsd, todayUsd, config.alertThresholdPct);
   const monthly = windowStatus(config.monthlyLimitUsd, monthUsd, config.alertThresholdPct);
+  for (const [window, unknown] of [[daily, unknownToday], [monthly, unknownMonth]]) if (window && unknown) {
+    window.knownSpentUsd = window.spentUsd;
+    window.spentUsd = null; window.pct = null; window.incomplete = true;
+    window.level = "unknown";
+  }
   const candidates = [
     daily && { which: "daily", level: daily.level, pct: daily.pct },
     monthly && { which: "monthly", level: monthly.level, pct: monthly.pct },
@@ -83,14 +94,18 @@ function computeBudgetStatus({ budgets, rows, costOf, now = Date.now() }) {
   const elapsedMonthDays = Math.max(1 / 24, (now - monthStart) / 86400_000);
   return {
     budgets: config,
-    todayUsd: round(todayUsd),
-    monthUsd: round(monthUsd),
+    todayUsd: unknownToday ? null : round(todayUsd),
+    monthUsd: unknownMonth ? null : round(monthUsd),
+    knownTodayUsd: round(todayUsd),
+    knownMonthUsd: round(monthUsd),
+    unknownCostCount: unknownMonth,
+    incomplete: unknownMonth > 0,
     daily,
     monthly,
     burn: {
-      lastHourUsd: round(lastHourUsd),
-      projectedTodayUsd: round((todayUsd / elapsedDayHours) * 24),
-      projectedMonthUsd: round((monthUsd / elapsedMonthDays) * daysInMonth(now)),
+      lastHourUsd: unknownHour ? null : round(lastHourUsd),
+      projectedTodayUsd: unknownToday ? null : round((todayUsd / elapsedDayHours) * 24),
+      projectedMonthUsd: unknownMonth ? null : round((monthUsd / elapsedMonthDays) * daysInMonth(now)),
     },
     alert,
   };

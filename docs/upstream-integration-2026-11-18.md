@@ -11,8 +11,9 @@
 | Q1 | 完成，`c880cb9` | 模型时间线、读取一致性、历史更正与两个来源的两轮真实 sync |
 | G1 | 完成，`ffe6bdb` | Gemini 原生协议分页、取消、凭据恢复与独立界面复核 |
 | H1 | 完成，`eeeef59` | 真实 HTTP 流、预算耗尽、取消、界面和独立复核 |
-| A1 | 完成 | 逐次原生 generation/role/tier、账本与 transcript 一致、两轮实际 sync |
-| P1、P2、C1、R1 | 实施中 | 价格证据、成本、Claude 热切换、核心及插件联调 |
+| A1 | 完成，`aee1bbb` | 逐次原生 generation/role/tier、账本与 transcript 一致、两轮实际 sync |
+| P1 | 完成 | 官方价格证据、exact/alias 规则、五份 edge、独立 live index |
+| P2、C1、R1 | 实施中 | 请求成本、Claude 热切换、核心及插件联调 |
 | T1、S1、K2、A2、U1、U2、L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
@@ -112,3 +113,11 @@ Gemini/OpenAI Chat/Responses 的可证明 reasoning-only token 上限结果单�
 价格阶段全量检查暴露了快速同长度改写的时钟碰撞：只以 size/mtimeMs 判断未变会漏掉新的 exact record identity。修正使用同一文件描述符的 nanosecond ctime、inode/device，前后读也核对该标识；旧缓存缺标识会重读一次，贡献身份/丢失记录保留/两队列提交合同不变。
 
 保留未变缓存只读取短 header 范围、绝不解析或重读 message body 的性能/隐私回归；没有为此在每轮扫描整个缓存正文。先前尝试的全正文摘要未保留。新增同 size/mtime 的确定性回归验证旧贡献保留、新 ID 只计一次、第三轮幂等。69 项 Command Code 回归通过；连同价格/五份 edge 的 212 项相关回归通过。最终全量 5,041 通过、12 条件跳过、0 失败/取消，日志 `/tmp/aitool-20261118-pricing-final-full-node.log`。
+
+## P1：新模型与可证明的价格别名
+
+官方 [价格证据](model-pricing-evidence-2026-11-18.md) 核实 Hydrogen/Muse Wonder/Qwen4 Max 的单位、effort/context、地域与 cache，补证 Carbon 的 11 月日期边界。curated 静态价、五份 edge 添加三种 SKU；live models.dev 独立刷新、不注入 curated。共用 lookup alias 支持已知 effort 与 Hydrogen worker Orchestrator，保留请求/history ID；exact 大小写/具体 effort/role/provider-qualified live price 先于别名，未核实 Full/preview/router 不能 fuzzy 继承基准。源-specific/free/事件日期合同保留。
+
+Qwen4 1h cache creation 是现有 write 的 observed subset：本地、proxy 和五份 edge row helper 按已验证 $3/M 计算，不增加 total_tokens；输入/输出/cache/reasoning 语义保持原样。仅按量的模型调用估算，订阅与按时存储费不由这些 token 单价宣称覆盖。已保留的旧 v2 models.dev 缓存按正常 TTL 或显式刷新更新，未修改用户实际 store。
+
+71 项初始价格/edge 相关回归通过；补充 maker-reference 回归后，连同 Command Code/完整 pricing 的 212 项通过。最终全量后端 5,041 通过、12 条件跳过、0 失败/取消；guardrails 和 diff 通过。实际 models.dev snapshot/isolated store 验收通过，日志 `/tmp/aitool-20261118-models-dev-snapshot.log`，未运行云端 SQL 或部署 edge。

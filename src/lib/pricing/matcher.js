@@ -299,10 +299,26 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
   }
   const sourceExact = curated.source_exact?.[sourceKey];
   if (sourceExact) {
-    const sourceValue = lookupExactCaseInsensitive(sourceExact, lookupModel);
+    const sourceValue = lookupExactCaseInsensitive(sourceExact, model) || lookupExactCaseInsensitive(sourceExact, lookupModel);
     if (sourceValue) {
       return { hit: true, source: "curated:source-exact", value: sourceValue };
     }
+  }
+  // Literal prices outrank display/effort/role aliases. Apply event-date
+  // validity to literal curated rates as well as their known aliases.
+  const rawCurated = lookupExactCaseInsensitive(curated.exact, model);
+  if (rawCurated) {
+    const expired = rawCurated.valid_until && atMs > Date.parse(rawCurated.valid_until);
+    if (expired && !rawCurated.after_valid_until) return { hit: false, source: "expired", value: null };
+    return { hit: true, source: "curated:exact", value: expired ? rawCurated.after_valid_until : rawCurated };
+  }
+  const rawLive = lookupExactCaseInsensitive(litellm, model);
+  if (rawLive) return { hit: true, source: "litellm:exact", value: rawLive };
+  const { knownPricingAliases, blocksFamilyFallback } = require("./lookup-aliases");
+  if (blocksFamilyFallback(model)) return { hit: false, source: "miss", value: null };
+  for (const alias of knownPricingAliases(model)) {
+    const value = lookupExactCaseInsensitive(curated.exact, alias) || lookupExactCaseInsensitive(litellm, alias);
+    if (value) return { hit: true, source: "known:alias", value };
   }
   const gemini4 = lower.split("/").pop().replace(/(?:-(?:thinking|xhigh|high|medium|low|minimal|fast))+$/, "")
     .match(/^gemini-4[.-](argon|carbon)(?:-(?:b|trial))?$/);

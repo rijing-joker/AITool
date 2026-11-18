@@ -159,6 +159,9 @@ async function verifiedUserIdFromJwt(authHeader: string | null): Promise<string 
 // 2026-05-28: includes mimo, gpt-5.5, glm, grok, deepseek-v4, kiro, hy3-preview (86 models).
 // Keep this block byte-identical with leaderboard-refresh.ts; see feedback_model_pricing_sync.
 const MODEL_PRICING: Record<string, { input: number; output: number; cache_read: number; cache_write?: number }> = {
+  "gemini-4-hydrogen": { input: 1.5, output: 7.5, cache_read: 0.075, cache_write: 0 },
+  "muse-wonder-1.0": { input: 4, output: 20, cache_read: 0.2, cache_write: 0 },
+  "qwen4-max": { input: 1.5, output: 4.5, cache_read: 0.075, cache_write: 1.875 },
   "claude-opus-4-5": { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 },
   "gpt-6-luna": { input: 0.1, output: 0.5, cache_read: 0.01, cache_write: 0.125 },
   "gpt-5.3-codex-spark": { input: 1.75, output: 14, cache_read: 0.175 },
@@ -481,7 +484,34 @@ function normalizeIFlytekMaasModel(model: string) {
   return lower;
 }
 
+function pricingIdentity(model: string) {
+  return String(model || "").trim().toLowerCase().split("/").pop().replace(/[()]/g, " ").replace(/\s+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "");
+}
+function knownPricingAliases(model: string) {
+  const id = pricingIdentity(model);
+  if (/^gemini-4[.-]hydrogen(?:-orchestrator)?(?:-(?:extra-high|xhigh|high|medium|low))?$/.test(id)) return ["gemini-4-hydrogen"];
+  if (/^muse-wonder(?:-1[.-]0)?(?:-(?:extra-high|xhigh|high|medium|low|minimal|max))?$/.test(id)) return ["muse-wonder-1.0"];
+  return [];
+}
+function blocksFamilyFallback(model: string) {
+  const id = pricingIdentity(model);
+  if (/^(?:orchestrator(?:-carbon|-argon)?|gemini-pro-orchestrator(?:-argon)?|g1-pro)$/.test(id)) return true;
+  if (/^(?:gemini-4[.-]hydrogen|muse-wonder)(?:$|[-.])/.test(id)) return knownPricingAliases(model).length === 0;
+  return /^qwen4-max-/.test(id);
+}
+function supportsOneHourCache(model: string) {
+  return /claude|anthropic/i.test(String(model || "")) || pricingIdentity(model) === "qwen4-max";
+}
+
+function cacheWriteTokenCost(model: string, row: { cache_creation_input_tokens?: number | string; cache_creation_1h_input_tokens?: number | string }, pricing: { input: number; cache_write?: number }) {
+  const total = Math.max(0, Number(row.cache_creation_input_tokens) || 0);
+  const oneHour = supportsOneHourCache(model) ? Math.max(0, Math.min(total, Number(row.cache_creation_1h_input_tokens) || 0)) : 0;
+  return (total - oneHour) * (pricing.cache_write || 0) + oneHour * pricing.input * 2;
+}
+
 function getModelPricing(model: string, source = "", atMs = Date.now()) {
+  const rawExact = MODEL_PRICING[model];
+  if (rawExact && !/^(?:gemini-4-(?:argon|carbon)|gemini-3\.[876]-flash)$/i.test(model)) return rawExact;
   const gemini4 = model.toLowerCase().split("/").pop()?.replace(/(?:-(?:thinking|xhigh|high|medium|low|minimal|fast))+$/, "")
     .match(/^gemini-4[.-](argon|carbon)(?:-(?:b|trial))?$/);
   if (gemini4) return atMs > Date.parse("2026-11-30T23:59:59.999Z")
@@ -513,6 +543,8 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
   // reports its own positive cost still wins earlier via
   // SOURCES_WITH_AUTHORITATIVE_COST.
   if (lower.includes("cline-free/") || lower.includes("cline-pass/")) return ZERO_PRICING;
+  if (blocksFamilyFallback(model)) return ZERO_PRICING;
+  for (const alias of knownPricingAliases(model)) if (MODEL_PRICING[alias]) return MODEL_PRICING[alias];
   if (/(?:^|\/)claude-fable-latest(?:$|[^a-z0-9])/.test(lower)) return ZERO_PRICING;
   const fable = lower.replace(/[^a-z0-9./]+/g, "-");
   if (/fable-5[.-]2-fast(?:$|[^0-9.])/.test(fable)) return MODEL_PRICING["claude-fable-5-2-fast"];
@@ -1016,7 +1048,7 @@ async function handleAccountRequest(req: Request): Promise<Response> {
       : ((Number(row.input_tokens) || 0) * (p.input || 0) +
         (Number(row.output_tokens) || 0) * (p.output || 0) +
         (Number(row.cached_input_tokens) || 0) * (p.cache_read || 0) +
-        (Number(row.cache_creation_input_tokens) || 0) * (p.cache_write ?? 0) +
+        cacheWriteTokenCost(row.model || "", row, p) +
         (reasoningIncludedInOutput ? 0 : (Number(row.reasoning_output_tokens) || 0) * (p.output || 0))) /
         1_000_000;
   }

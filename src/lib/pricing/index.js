@@ -1,4 +1,5 @@
 const { cacheCreation1h } = require("../cache-tokens");
+const { supportsOneHourCache } = require("./lookup-aliases");
 // Public pricing API. Replaces the hard-coded MODEL_PRICING table that used
 // to live in src/lib/local-api.js. Keeps the same synchronous shape so all
 // existing callers (computeRowCost, /functions/* handlers, tests) work
@@ -259,7 +260,7 @@ function computeRowCost(row) {
   const reasoningCost = reasoningIncludedInOutput
     ? 0
     : (row.reasoning_output_tokens || 0) * (pricing.output || 0);
-  const oneHourWrites = /claude|anthropic/i.test(String(row.model || "")) ? cacheCreation1h(row) : 0;
+  const oneHourWrites = supportsOneHourCache(row.model) ? cacheCreation1h(row) : 0;
   const baseCost = (
     ((row.input_tokens || 0) * (pricing.input || 0) +
       (row.output_tokens || 0) * (pricing.output || 0) +

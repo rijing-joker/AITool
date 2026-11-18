@@ -1,4 +1,5 @@
 const { cacheCreation1h } = require("../cache-tokens");
+const { knownPricingAliases, blocksFamilyFallback, supportsOneHourCache } = require("../pricing/lookup-aliases");
 // models.dev pricing sync + per-request cost estimation (cc-switch port,
 // minimal): src/lib/modelsDev.ts / src/lib/modelsDevPricing.ts for the fetch,
 // flattening and id normalization, proxy/usage/calculator.rs for the formula.
@@ -7,7 +8,8 @@ const { cacheCreation1h } = require("../cache-tokens");
 // million USD costs. Text models with a cost are kept under a normalized id
 // (vendor prefix / `:variant` suffix / `[1m]` markers stripped) so the same
 // model under different provider spellings resolves to one entry; the newest
-// release wins on collision.
+// release wins within the same evidence class; maker-owned canonical records
+// outrank reseller declarations.
 //
 // Token semantics mirror the CLIProxyAPI core executors: Claude/Anthropic
 // reports fresh input tokens with independent cache fields, while OpenAI and
@@ -126,7 +128,11 @@ function flattenModelsDev(data) {
       });
     }
   }
-  entries.sort((a, b) => b.releaseDate.localeCompare(a.releaseDate) || a.modelName.localeCompare(b.modelName));
+  // Maker-owned canonical declarations establish the reference price. A
+  // reseller's newer listing cannot silently replace that maker's bare ID.
+  // Within the same evidence class retain the newest-release contract.
+  entries.sort((a, b) => Number(Boolean(b.canonicalId)) - Number(Boolean(a.canonicalId))
+    || b.releaseDate.localeCompare(a.releaseDate) || a.modelName.localeCompare(b.modelName));
   const models = new Map();
   for (const entry of entries) {
     if (!models.has(entry.normalizedId)) {
@@ -381,7 +387,11 @@ function pricingLookupCandidates(model) {
 
 function findPricing(models, model) {
   if (!models || typeof models !== "object") return null;
-  for (const candidate of pricingLookupCandidates(model)) {
+  const candidates = pricingLookupCandidates(model);
+  const literal = candidates[0] && models[candidates[0]];
+  if (literal) return literal;
+  if (blocksFamilyFallback(model)) return null;
+  for (const candidate of [...candidates, ...knownPricingAliases(model)]) {
     const pricing = models[candidate];
     if (pricing) return pricing;
   }
@@ -411,7 +421,7 @@ function estimateCostUsd(models, model, tokens, { inputInclusive, executorType }
     ? Math.max(0, inputTokens - cacheReadTokens - cacheCreationTokens)
     : inputTokens;
   const billableReasoning = tokens?.accountingVersion !== 2 && isReasoningSeparate(executorType, model) ? reasoningTokens : 0;
-  const oneHourWrites = /claude|anthropic/i.test(String(model || "")) ? cacheCreation1h(tokens) : 0;
+  const oneHourWrites = supportsOneHourCache(model) ? cacheCreation1h(tokens) : 0;
   const cost = (billableInput * pricing.input
     + (outputTokens + billableReasoning) * pricing.output
     + cacheReadTokens * pricing.cacheRead

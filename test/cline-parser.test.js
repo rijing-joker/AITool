@@ -415,6 +415,9 @@ test("Cline keeps cursor state unchanged when queue append fails", async (t) => 
     const cursors = {};
     const files = () => resolveClineSessionFiles(fakeEnv(home));
     await parseClineIncremental({ sessionFiles: files(), cursors, queuePath });
+    // Ensure the fixture update is observable before injecting an append fault;
+    // equal-sized JSON rewrites can share a coarse filesystem timestamp tick.
+    await new Promise(resolve => setTimeout(resolve, 20));
     writeMessages(home, "session-atomic", [{
       id: "turn", role: "assistant", ts, metrics: { inputTokens: 200, outputTokens: 2 },
     }]);

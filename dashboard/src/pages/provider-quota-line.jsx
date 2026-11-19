@@ -4,6 +4,7 @@ import { Check, RefreshCw, X } from "lucide-react";
 import { copy } from "../lib/copy";
 import { providerSwitchApi } from "../lib/provider-switch-api";
 import { useQuotaDisplayMode, QUOTA_DISPLAY_MODES } from "../lib/quota-display";
+import { OllamaProviderQuota } from "./ollama-provider-quota";
 
 // Per-provider quota line (cc-switch's QuotaLines / quotaRules): renders what
 // is LEFT per window (or what is used under the "used" display mode), colored
@@ -61,6 +62,10 @@ function RefreshIcon({ phase, busy }) {
 }
 
 export function ProviderQuotaLine({ app, provider }) {
+  return provider.quotaProvider === "ollama_cloud" ? <OllamaProviderQuota app={app} provider={provider} /> : <RegularProviderQuotaLine app={app} provider={provider} />;
+}
+
+function RegularProviderQuotaLine({ app, provider }) {
   const [quota, setQuota] = useState(null);
   const [loading, setLoading] = useState(false);
   // idle | spinning | ok | failed — driven by explicit click-refreshes only;

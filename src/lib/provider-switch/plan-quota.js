@@ -100,4 +100,4 @@ async function kimi({ baseUrl, apiKey, fetchImpl = fetch }) {
   return { plan: "Kimi Coding Plan", tiers, ...(booster ? { booster } : {}) };
 }
 
-module.exports = { sign, parseVolc, parseZhipu, volc, zhipu, parseKimi, kimi };
+module.exports = { sign, parseVolc, parseZhipu, volc, zhipu, parseKimi, kimi, ollama: require("../ollama-cloud-quota").query, parseOllama: require("../ollama-cloud-quota").parse };

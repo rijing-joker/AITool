@@ -22,8 +22,8 @@
 | A2 | 完成，`41cc9c0` | 原生 timing、AGY scanner/sidecar v35、日期/per-model consumer；实机/平台限制见下文 |
 | U1 | 完成，`b8442f2` | 原生来源/旧记录分组、同快照详情、112 张实际 API 界面证据；来源修复评分 resolved/ship，文档比对完成 |
 | U2 | 完成，`66af872` | 独立核心/后台任务、真实 8.0.76 选路/工具/未知计量/退出清理；两项预览修复 resolved/ship，文档比对完成 |
-| L1 | 完成 | scoped 命令库/API/界面、原生参数与事务回归；184 张最终截图，完整独立复核 ship，文档比对完成 |
-| O1 | 待实施 | Ollama Cloud 正式 host/key 套餐额度与界面 |
+| L1 | 完成，`4a2999c` | scoped 命令库/API/界面、原生参数与事务回归；184 张最终截图，完整独立复核 ship，文档比对完成 |
+| O1 | 实现与本机验收完成，待普通提交 | 正式解析、scoped 账号/API、条目 Key；192 张最终图、完整独立复核 ship 与文档比对，真实云账号待验收 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
@@ -313,8 +313,23 @@ Node 24.22.0 的 L1 稳定源码全量后端 **5,164 通过、12 条件跳过、
 
 固定 Pi `96667f342a8da98ec7969caee7f920ace104436f` / OpenCode `44b6938b2ad2895bdd89d5d5cf753fb01ca8e3dd` 参数函数与本机 Gemini `FileCommandLoader` 的七项原生合同探针通过（`/tmp/aitool-resume-l1-native-contracts.log`），包括 Pi 默认值/转义、OpenCode 余参与自动附加、Gemini 嵌套 colon 名称。没有执行这些原生 CLI；探针仅运行固定源码参数函数和隔离目录中的已装 Gemini loader。Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` 的命令/导入惯例适配保留 MIT attribution。
 
-生产 Dashboard + 实际鉴权 command handler + 隔离原生目录的最终 **184 张截图**覆盖简/繁、明/暗、1440/390 × 23 状态；**328 次实际 API 请求、0 浏览器错误**（`/tmp/aitool-continue-l1-browser.log`）。断言覆盖未展开零读取、本地导入不分发、原生参数、外部修改阻止、CAS 草稿保留、页面离开确认、停用、BOM/CRLF 原文与 0644 权限恢复、多阶段失败回滚及显式恢复。旧截图在恢复后的 history refresh 完成前拍摄，新完整独立复核之前已修正脚本等待条件并重跑全部同名路径；不把旧八张 recovered 图作为完成证据。
+生产 Dashboard + 实际鉴权 command handler + 隔离原生目录的最终 **184 张截图**覆盖简/繁、明/暗、1440/390 × 23 状态；**328 次实际 API 请求、0 浏览器错误**（`/tmp/aitool-continue-l1-browser.log`）。断言覆盖未展开零读取、本地导入不分发、原生参数、外部修改阻止、CAS 草稿保留、页面离开确认、停用、CRLF 原文与 0644 权限恢复、多阶段失败回滚及显式恢复。旧截图在恢复后的 history refresh 完成前拍摄，新完整独立复核之前已修正脚本等待条件并重跑全部同名路径；不把旧八张 recovered 图作为完成证据。
 
 机械 detector 对该面板仅运行一次，结果 `[]`（`/tmp/aitool-resume-l1-detector.json`）。首个独立复核的 disposition 为 `recapture`，只确认八张 recovered 捕获尚在 busy；新鲜上下文随后检查全部 23 图板、代表性原尺寸图、八张最终 recovered 和八张 keyboard，独立核验全部 184 PNG 的 SHA/CRC/解码/尺寸、14 源文件与 533 个 build 文件，完整 disposition 为 **ship**，material_fixes 无。报告与 before-recapture 证据仅保留本地 `.impeccable/review/20261118/commands/`。独立文档比对另行补记；物理手机、屏幕阅读器、实际 Pi/OpenCode/Qwen/Droid CLI 命令调用及真实用户原生目录未验收。
 
 L1 独立文档比对核验源码、全部图像/构建 hashes、23 状态矩阵与记录输出，确认 guide/PRODUCT/CLAUDE/index/notices 与实现一致。实施记录已明确区分“原生预览/导入验证 live source”与“导入后 apply 验证库内快照、目标和预览”，没有改变实现。现有 DESIGN/sidecar 漂移保留；报告 `.impeccable/review/20261118/commands/documentation-check.md`。本包普通本地 dev 提交仅包含 L1，不包含 O1 草稿和本地影像，也不推送或发布。
+
+
+## O1：Ollama Cloud 独立账号与显式额度查询
+
+`ollama-cloud-quota.js` 统一解析正式 `https://ollama.com/api/balance`，并通过 `provider-switch/plan-quota.js` 同时供本地用量上限页和供应商条目使用。只接受 exact HTTPS 云 host、无 URL 凭据/非标准 port；local Ollama、相似域名、子域名及 path 中的 host 均不匹配。当前 included USD/period、旧版未知时长 session/weekly、另购 USD 分开；显式零保留，缺失字段不补零，没有套餐时不制造窗口。401/403 分别是凭据拒绝/账号暂停；HTTP/未知 schema/上限失败没有 response body 回传。单请求 15 秒、JSON 512 KiB，外部取消传到 transport。
+
+Usage Limits → Cloud plan accounts 明确验证保存和显式查询，展开/status 仅读本机元数据。`cloud-plan-accounts.json` 随已选 provider-switch root 隔离，32 账号/512 KiB、目录 0700/file 0600、拒绝 ancestor/file symlink/special file；读前后核对 inode/大小/纳秒时间。strong revision 绑定 root、file identity、bytes，验证请求之后仍在锁内核对 scope/CAS；外部改写或切目录阻止旧凭据结果提交。64 项本机 cache、60 秒成功 TTL、各两项 query/validation 并发；失败保留上次有效额度并跨页面重开显示过期，显式成功查询清除该标记。账号移除/Key 更新清缓存并取消在途 query，失败保存明确提示重新读取确认，刷新不替换编辑器原 save revision。账号登录 store 不进入便携加密备份或统计/上传。
+
+Claude/Codex/Gemini/Kimi 的正式云条目有单独查询按钮，专用 `/api/provider-switch/ollama-quota` 需要 local auth 与该行强 revision，使用该行 Key；成功响应前重验最新所选根和凭据。列表与旧 `/quota` GET 不发 Ollama 请求。所有新账号/查询接口均鉴权、no-store。协议核对固定 cc-switch `09678477ec19947f1ea67966a49271a1dddd308c` 与 Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6`，保留 MIT attribution。具体来源和合同见 [Ollama Cloud 指南](ollama-cloud-quota.md)。
+
+Node 24.22.0 最终全量 **5,177 通过、12 条件跳过、0 失败/取消**（`/tmp/aitool-continue-o1-final-full-node.log`）；相关后端 28 项覆盖金额/旧窗口/缺值/域名、auth/scope/强 revision、权限、logout/在途/外改/过期缓存（`/tmp/aitool-continue-o1-final-contracts.log`）。前端全量 **179 文件、1,331 项通过**（`/tmp/aitool-continue-o1-final-full-ui-passed.log`）；旧 LimitsPage 的单元容器是普通 MemoryRouter，已将独立 cloud 组件按该父页面 suite 的既有方式隔离，真实 data-router 草稿保护仍由专项与浏览器覆盖。随后改正原生供应商冲突恢复文案，30 项相关前端通过（`/tmp/aitool-continue-o1-last-ui.log`），不是新的全量计数。类型、copy/locale、UI hardcode、guardrails、最终 production build/diff 均通过；简/繁各 4,389 key 完整本地化。此前成功全量和首次缺少 data-router 的失败不冒充这次通过结果。
+
+最终生产 Dashboard + 实际鉴权 HTTP handlers + 隔离私有账号 + loopback 正式响应 fixtures 的 **192 张截图、128 次真实本地 API 请求、88 次模拟上游请求、0 浏览器错误**（`/tmp/aitool-continue-o1-final-browser.log`），覆盖简/繁 × 明/暗 × 1440/390 的 24 状态，包括重新打开过期账号不发云查询。正常/旧窗口/零/无套餐/过期/未知/dirty/保存/冲突/移除/键盘及供应商 own-key 状态都有检查。第一次 184 图矩阵之后补齐 cache failure 的跨页面状态；供应商照片改为完整名称加自然滚动偏移，移除完成等待内容和 paint 稳定，旧图/构建记录留 before-final/。最终强 stale 时间断言拒绝只有泛化段落的替代证据；主代理已查看首轮 12 图板和最终全部 8 reopened 原图、供应商聚焦/移除图片，PNG/SHA/解码与源码/构建快照保留本地 `.impeccable/review/20261118/cloud-plans/`。
+
+机械 detector 对四个 UI 目标仅运行一次，结果 `[]`（`/tmp/aitool-continue-o1-detector.json`）。新鲜上下文完整独立复核 disposition 为 **ship**，material_fixes 无；独立核验 192 PNG 的 SHA/CRC/完整解码/尺寸、16 个源文件和 537 个生产 build 文件，并查看全部 24 图板与代表性原图。独立文档比对发现 guide 对周期开始时间的展示描述不准确，现明确开始/结束都保留、界面只显示结束/重置时间；没有修改源代码。报告留本地 `finish-review.md` 与 `documentation-check.md`。没有 Ollama 真实账号/账单/余额、物理设备、屏幕阅读器或其他平台的凭据权限验收；本机 fixtures 不替代这些证据。普通 dev 提交不推送或发布。

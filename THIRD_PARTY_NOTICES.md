@@ -23,6 +23,8 @@ These notices distinguish source references, adapted code and separately downloa
 
 November 18 command-library conventions adapt Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` (`internal/library/commands.go` and `command_import.go`) under its retained MIT license. Native parameter and discovery contracts were checked against Pi `96667f342a8da98ec7969caee7f920ace104436f`, OpenCode `44b6938b2ad2895bdd89d5d5cf753fb01ca8e3dd` and the installed Gemini loader; those clients are not vendored. The scoped command SSOT, transactions, encrypted portability and authenticated UI/API are AiTool implementations.
 
+Ollama Cloud balance/window conventions were checked against cc-switch `09678477ec19947f1ea67966a49271a1dddd308c` (`services/coding_plan.rs`) and Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` (`internal/provider/ollama_usage.go`), under their retained MIT notices. The bounded shared parser, scoped private account storage and authenticated explicit-query UI/API are AiTool implementations; neither upstream client is vendored by this feature.
+
 ## RunCat menu bar cat frames
 
 The running-cat animation frames used by the macOS menu bar icon

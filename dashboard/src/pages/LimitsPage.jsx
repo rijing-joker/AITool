@@ -16,6 +16,7 @@ import { useLimitAlertPrefs } from "../hooks/use-limit-alert-prefs";
 import { sendPredictiveLimitAlerts } from "../lib/limit-alerts.js";
 import { isNativeEmbed, postNativeMessage } from "../lib/native-bridge.js";
 import { listSubscriptions } from "../lib/subscription-manager-api";
+import { CloudPlanPanel } from "./cloud-plan-panel";
 
 const IS_LOCAL_HOST =
   typeof window !== "undefined" &&
@@ -326,6 +327,7 @@ export function LimitsPage() {
                 subscriptions={subscriptions}
                 showSubscriptions={prefs.showSubscriptions !== false}
               />
+              {IS_LOCAL_HOST ? <CloudPlanPanel /> : null}
             </>
           )}
         </div>

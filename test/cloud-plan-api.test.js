@@ -1,0 +1,24 @@
+"use strict";
+const { test } = require("node:test"), assert = require("node:assert/strict");
+const http = require("node:http"), fs = require("node:fs/promises"), os = require("node:os"), path = require("node:path");
+const { createService } = require("../src/lib/provider-switch/cloud-plan-accounts"), { handle } = require("../src/lib/provider-switch/cloud-plan-api");
+test("cloud plan HTTP APIs authenticate reads, require scope/revisions, and query only explicit selected accounts", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "aitool-cloud-api-")); let queries = 0;
+  const service = createService({ root: path.join(root, "accounts"), query: async () => { queries++; return { status: "pay_as_you_go", tiers: [], purchased: { remaining: 0, unit: "USD" } }; } });
+  const server = http.createServer((req, res) => handle(req, res, new URL(req.url, "http://localhost"), { isAuthorizedLocalMutation: request => request.headers["x-tokentracker-local-auth"] === "fixture-auth" }, service));
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  t.after(async () => { server.closeAllConnections(); await new Promise(done => server.close(done)); await fs.rm(root, { recursive: true, force: true }); });
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const request = (route = "", method = "GET", value, authorized = true) => fetch(origin + "/api/cloud-plans" + route, { method, headers: { ...(authorized ? { "x-tokentracker-local-auth": "fixture-auth" } : {}), "content-type": "application/json" }, ...(value === undefined ? {} : { body: JSON.stringify(value) }) });
+  assert.equal((await request("", "GET", undefined, false)).status, 403); assert.equal(queries, 0);
+  const initialResponse = await request(), initial = await initialResponse.json(); assert.equal(initialResponse.headers.get("cache-control"), "no-store"); assert.equal(queries, 0);
+  assert.equal((await request("", "POST", { account: { label: "Cloud", credential: "fixture-key" } })).status, 428); assert.equal(queries, 0);
+  const connectedResponse = await request("", "POST", { revision: initial.revision, scope: initial.scope, account: { label: "Cloud", credential: "fixture-key" } });
+  const connected = await connectedResponse.json(); assert.equal(connectedResponse.status, 200); assert.equal(queries, 1); assert.equal(JSON.stringify(connected).includes("fixture-key"), false);
+  const id = connected.accounts[0].id;
+  assert.equal((await request("/query", "POST", { id, revision: initial.revision, scope: initial.scope })).status, 409); assert.equal(queries, 1);
+  assert.equal((await request("/query", "POST", { id, revision: connected.revision, scope: "0".repeat(64) })).status, 409); assert.equal(queries, 1);
+  const result = await (await request("/query", "POST", { id, revision: connected.revision, scope: connected.scope })).json(); assert.equal(result.result.ok, true); assert.equal(result.result.quota.purchased.remaining, 0); assert.equal(queries, 2);
+  const removed = await (await request("", "DELETE", { id, revision: connected.revision, scope: connected.scope })).json(); assert.deepEqual(removed.accounts, []);
+  assert.equal((await request("/query", "POST", { id, revision: removed.revision, scope: removed.scope })).status, 404);
+});

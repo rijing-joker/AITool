@@ -1636,6 +1636,10 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
     }
 
     // --- Provider-switch layer (AI CLI config management, cc-switch port) ---
+    if (p === "/api/cloud-plans" || p.startsWith("/api/cloud-plans/")) {
+      const handled = await require("./provider-switch/config-environments").withSelected(() => require("./provider-switch/cloud-plan-api").handle(req, res, url, { isAuthorizedLocalMutation }));
+      if (handled) return;
+    }
     if (p === "/api/provider-switch" || p.startsWith("/api/provider-switch/")) {
       const handled = await require("./provider-switch/api").handleProviderSwitchApiRequest(req, res, url, {
         isAuthorizedLocalMutation,

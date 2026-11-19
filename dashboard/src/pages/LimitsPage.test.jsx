@@ -40,6 +40,12 @@ vi.mock("../components/LimitsPageSkeleton.jsx", () => ({
   LimitsPageSkeleton: () => <div data-testid="limits-skeleton" />,
 }));
 
+// Cloud-account route guards are exercised with a data router in their own
+// tests; this suite isolates LimitsPage's polling and subscription behavior.
+vi.mock("./cloud-plan-panel", () => ({
+  CloudPlanPanel: () => <div data-testid="cloud-plan-panel" />,
+}));
+
 const apiLimits = {
   kimi: {
     configured: true,

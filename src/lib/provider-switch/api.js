@@ -705,6 +705,7 @@ async function handleProviderSwitchApiRequest(req, res, url, ctx) {
 }
 async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
   if (url.pathname === "/api/provider-switch/commands" || url.pathname.startsWith("/api/provider-switch/commands/")) return require("./command-api").handle(req, res, url, ctx);
+  if (url.pathname === "/api/provider-switch/ollama-quota") return require("./ollama-provider-api").handle(req, res, url, ctx);
   const p = url.pathname;
   const prefix = "/api/provider-switch";
   if (!p.startsWith(`${prefix}/`) && p !== prefix) return false;
@@ -1945,6 +1946,7 @@ function annotateQuotaProviders(app, providers) {
     return {
       ...provider,
       quotaProvider: plan ?? balance,
+      ...(plan === "ollama_cloud" ? { quotaRevision: quota.providerRevision(app, provider) } : {}),
       ...(app === "hermes" && require("./hermes-builtins").conflicts(provider.settingsConfig?.slotKey) ? { builtinIdConflict: true } : {}),
       quotaKind: plan ? "plan" : balance ? "balance" : null,
     };

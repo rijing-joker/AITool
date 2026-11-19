@@ -20,6 +20,8 @@ This personal fork runs from a checkout as the CLI (`serve` on :7680), dashboard
 
 Provider Switch → Skills also manages a scoped local command library. Users explicitly discover and inspect native command files, import with no distribution targets, then preview and apply each compatible client file. Command operations do not execute the command; owned distribution can be disabled or restored from private recovery records while preserving outside edits.
 
+Usage Limits can explicitly query Ollama Cloud accounts for included allowances, native legacy windows and separate purchased credits. Provider Switch cards use their own saved key. Local account status reads start no cloud query; failed reads retain dated stale facts, and keys stay in the selected private configuration directory outside portable backups.
+
 ## Users
 
 Developers and AI-power-users who run multiple agent CLIs daily — often against relays, pooled accounts, and provider plans they switch between — and want a single, trustworthy view of consumption and cost. They are fluent in tools like Linear, Raycast, Vercel, and GitHub. They check usage both at a desk (deep review) and on a phone (quick glance: "how much did I burn today / where am I on the leaderboard"). They distrust inflated numbers, so accuracy and legible key metrics matter more than decoration.

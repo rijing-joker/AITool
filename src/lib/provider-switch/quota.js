@@ -31,6 +31,7 @@ const CACHE_TTL_MS = 60_000;
 // must not be mistaken for Command Code and leak the key to a host the user
 // never pointed that row at.
 const QUOTA_PROVIDERS = [
+  { id: "ollama_cloud", label: "Ollama Cloud", apps: ["claude", "codex", "gemini", "kimi"], hostname: "ollama.com", pathPrefix: "/" },
   { id: "zhipu", label: "Zhipu GLM", apps: ["claude", "codex", "gemini"], hostname: "open.bigmodel.cn", pathPrefix: "/" },
   { id: "zhipu_dev", label: "Zhipu GLM", apps: ["claude", "codex", "gemini"], hostname: "dev.bigmodel.cn", pathPrefix: "/" },
   { id: "zhipu_en", label: "Z.ai", apps: ["claude", "codex", "gemini"], hostname: "api.z.ai", pathPrefix: "/" },
@@ -69,7 +70,7 @@ function detectQuotaProvider(baseUrl, app) {
   const hostname = url.hostname.toLowerCase();
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
   const provider = QUOTA_PROVIDERS.find((entry) =>
-    hostMatches(hostname, entry.hostname) && pathMatches(pathname, entry.pathPrefix));
+    (entry.id === "ollama_cloud" ? require("../ollama-cloud-quota").matches(raw) : hostMatches(hostname, entry.hostname)) && pathMatches(pathname, entry.pathPrefix));
   if (!provider) return null;
   if (app && !provider.apps.includes(app)) return null;
   return provider;
@@ -400,10 +401,11 @@ function parseCommandCodeQuota({ creditsBody, subscriptionBody, summaryBody }) {
   };
 }
 
-async function queryQuotaProvider({ provider: quotaProvider, baseUrl, apiKey, fetchImpl, row }) {
+async function queryQuotaProvider({ provider: quotaProvider, baseUrl, apiKey, fetchImpl, row, signal }) {
   // Validate the row's base URL (https / loopback-only) even though the
   // /alpha calls below go to the fixed control-plane host.
   resolveCommandcodeOrigin(baseUrl);
+  if (quotaProvider.id === "ollama_cloud") return require("./plan-quota").ollama({ baseUrl, apiKey, fetchImpl, signal });
   if (quotaProvider.id === "volcengine") return require("./plan-quota").volc({ baseUrl, provider: row, fetchImpl });
   if (["zhipu", "zhipu_dev", "zhipu_en"].includes(quotaProvider.id)) return require("./plan-quota").zhipu({ baseUrl, apiKey, fetchImpl });
   if (["kimi_coding", "kimi_coding_global"].includes(quotaProvider.id)) return require("./plan-quota").kimi({ baseUrl, apiKey, fetchImpl });
@@ -461,14 +463,19 @@ const cache = new Map();
 let cacheGeneration = 0;
 function credentialCacheKey(kind, app, provider, credential) {
   const digest = require("node:crypto").createHash("sha256").update(JSON.stringify([credential, provider.meta?.quotaCredentials])).digest("hex");
-  return `${kind}/${app}/${provider.id}/${digest}`;
+  return `${require("./paths").providerSwitchRoot()}/${kind}/${app}/${provider.id}/${digest}`;
 }
 
-async function queryProviderQuota({ app, provider, fetchImpl, bypassCache = false, now = Date.now() } = {}) {
+function providerRevision(app, provider) {
+  return require("node:crypto").createHash("sha256").update(JSON.stringify([require("./paths").providerSwitchRoot(), app, provider.id, resolveProviderCredential(app, provider)])).digest("hex");
+}
+
+async function queryProviderQuota({ app, provider, fetchImpl, bypassCache = false, now = Date.now(), explicit = false, signal } = {}) {
   const credential = resolveProviderCredential(app, provider);
   if (!credential) return { ok: false, error: "unsupported app for quota queries" };
   const quotaProvider = detectQuotaProvider(credential.baseUrl, app);
   if (!quotaProvider) return { ok: false, error: "no quota provider matches this base URL" };
+  if (quotaProvider.id === "ollama_cloud" && !explicit) return { ok: false, provider: quotaProvider.id, error: "CLOUD_PLAN_OPT_IN", errorCode: "CLOUD_PLAN_OPT_IN" };
   if (!credential.apiKey) return { ok: false, error: "provider row has no API key", provider: quotaProvider.id };
 
   const cacheKey = credentialCacheKey("quota", app, provider, credential);
@@ -486,7 +493,9 @@ async function queryProviderQuota({ app, provider, fetchImpl, bypassCache = fals
       apiKey: credential.apiKey,
       fetchImpl,
       row: provider,
+      signal,
     });
+    signal?.throwIfAborted();
     quota = { ok: true, provider: quotaProvider.id, credentialStatus: "valid", ...parsed,
       ...(parsed.tiers ? { tiers: parsed.tiers.map(tier => ({ ...tier, used_percent: tier.used_percent ?? tier.usedPercent, reset_at: tier.reset_at ?? tier.resetsAt })) } : {}) };
   } catch (error) {
@@ -496,6 +505,7 @@ async function queryProviderQuota({ app, provider, fetchImpl, bypassCache = fals
       provider: quotaProvider.id,
       credentialStatus: expired ? "expired" : "error",
       error: error?.message || String(error),
+      ...(quotaProvider.id === "ollama_cloud" ? { errorCode: /^(?:AUTH_|OLLAMA_QUOTA_)[A-Z_]+$/.test(error.code || "") ? error.code : "CLOUD_PLAN_NETWORK" } : {}),
     };
   }
   if (quota.ok && generation === cacheGeneration) {
@@ -518,6 +528,7 @@ module.exports = {
   detectBalanceProvider,
   parseBalanceBody,
   clearQuotaCache,
+  providerRevision,
   QUOTA_PROVIDERS,
   BALANCE_PROVIDERS,
 };

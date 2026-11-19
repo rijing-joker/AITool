@@ -959,6 +959,9 @@ test("first adoption is deferred when the store changes after legacy snapshot", 
   ]);
   try {
     const expected = getCopilotSqliteFingerprint(dbPath);
+    // Establish a distinct native filesystem version before the simulated
+    // catch-up write; SQLite can otherwise commit within the same clock tick.
+    await new Promise(resolve => setTimeout(resolve, 20));
     insertUsage(dbPath, {
       id: 2,
       session_id: "written-during-catchup",

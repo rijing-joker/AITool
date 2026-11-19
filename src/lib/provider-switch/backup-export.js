@@ -11,12 +11,12 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const paths = require("./paths");
-const { updateJsonLocked } = require("../fs");
+const { updateJsonLocked, withFileLock, writeFileAtomic } = require("../fs");
 
 const FORMAT = "aitool-provider-backup";
 const VERSION = 1;
 const KDF_PARAMS = { N: 16384, r: 8, p: 1 };
-const STORE_FILES = ["providers.json", "mcp-servers.json", "prompts.json", "skills.json", "profiles.json"];
+const STORE_FILES = ["providers.json", "mcp-servers.json", "prompts.json", "skills.json", "profiles.json", "commands.json"];
 
 function fail(message) {
   const error = new Error(message);
@@ -39,7 +39,10 @@ async function exportEncrypted(passphrase, now = new Date().toISOString()) {
   const stores = {};
   for (const name of STORE_FILES) {
     try {
-      stores[name] = await fsp.readFile(path.join(paths.providerSwitchRoot(), name), "utf8");
+      const target = path.join(paths.providerSwitchRoot(), name);
+      const raw = name === "commands.json" ? (await require("./command-files").read(target, paths.providerSwitchRoot(), 4 * 1024 * 1024)).content : await fsp.readFile(target, "utf8");
+      if (raw === null) continue;
+      stores[name] = name === "commands.json" ? JSON.stringify(require("./commands").importable(JSON.parse(raw))) : raw;
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       // Absent stores (e.g. MCP never used) are simply not in the blob.
@@ -110,6 +113,22 @@ async function importEncrypted(passphrase, payload) {
       || !STORE_FILES.some((name) => typeof stores[name] === "string" && stores[name].trim())) {
     throw fail("Backup has no readable stores");
   }
+  // Validate command meaning before any other store is replaced. Local
+  // destination ownership remains available for explicit disable/recovery.
+  const decoded = Object.fromEntries(STORE_FILES.filter(name => typeof stores[name] === "string" && stores[name].trim()).map(name => [name, JSON.parse(stores[name])]));
+  const commandPortable = decoded["commands.json"] ? require("./commands").importable(decoded["commands.json"]) : null;
+  const root = paths.providerSwitchRoot();
+  const commandFile = path.join(root, "commands.json");
+  async function restore() {
+  // Keep command validation and replacement in the same lock, including
+  // writes to the older stores. A distribution cannot begin after validation
+  // and then make this import fail only after providers were replaced.
+  let commandMerged;
+  if (commandPortable) {
+    const current = await require("./command-files").read(commandFile, root, 4 * 1024 * 1024);
+    commandMerged = require("./commands").mergeImport(commandPortable, current.content === null ? null : JSON.parse(current.content));
+    if (Buffer.byteLength(JSON.stringify(commandMerged)) > 4 * 1024 * 1024) throw fail("Command store exceeds the import size limit");
+  }
   // Keep whatever the current files are before overwriting them.
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const preImportDir = path.join(paths.backupsDir("import"), stamp);
@@ -117,8 +136,7 @@ async function importEncrypted(passphrase, payload) {
   for (const name of STORE_FILES) {
     const content = stores[name];
     if (typeof content !== "string" || !content.trim()) continue;
-    JSON.parse(content); // refuse to write a store we cannot parse
-    const target = path.join(paths.providerSwitchRoot(), name);
+    const target = path.join(root, name);
     try {
       const current = await fsp.readFile(target, "utf8");
       await fsp.mkdir(path.join(preImportDir), { recursive: true });
@@ -126,11 +144,16 @@ async function importEncrypted(passphrase, payload) {
     } catch {}
     // Same file lock the stores themselves use, so a concurrent provider
     // switch / failover write cannot interleave with the restore.
-    await updateJsonLocked(target, () => JSON.parse(content));
+    if (name === "commands.json") await writeFileAtomic(target, JSON.stringify(commandMerged, null, 2) + "\n", { mode: 0o600 });
+    else await updateJsonLocked(target, () => decoded[name]);
     restored.push(name);
   }
   if (restored.length === 0) throw fail("Backup has no readable stores");
   return { restored, preImportDir: restored.length > 0 ? preImportDir : null };
+  }
+  if (!commandPortable) return restore();
+  await require("./command-files").boundary(commandFile, root);
+  return withFileLock(commandFile, restore);
 }
 
 module.exports = { exportEncrypted, importEncrypted, FORMAT, STORE_FILES };

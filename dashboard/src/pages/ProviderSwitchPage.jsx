@@ -528,8 +528,8 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
   const [kimiOptionsEditor, setKimiOptionsEditor] = useState({ dirty: false, busy: false });
   const [pendingApp, setPendingApp] = useState(null);
   const selectApp = (next) => {
-    if (next === activeApp || clientOptionsEditor.busy || kimiOptionsEditor.busy) return;
-    if (clientOptionsEditor.dirty || kimiOptionsEditor.dirty) setPendingApp(next);
+    if (next === activeApp || editorBusy) return;
+    if (editorDirty) setPendingApp(next);
     else setActiveApp(next);
   };
   const onUtilityEditorState = useCallback((next) => setUtilityEditor(next), []);
@@ -914,10 +914,10 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
         description={copy("shared.unsaved.description")}
         confirmLabel={copy("shared.unsaved.discard")}
         cancelLabel={copy("shared.unsaved.keep_editing")}
-        busy={clientOptionsEditor.busy || kimiOptionsEditor.busy}
+        busy={editorBusy}
         onCancel={() => setPendingApp(null)}
         onConfirm={() => {
-          if (clientOptionsEditor.busy || kimiOptionsEditor.busy || pendingApp === null) return;
+          if (editorBusy || pendingApp === null) return;
           setActiveApp(pendingApp);
           setPendingApp(null);
         }}

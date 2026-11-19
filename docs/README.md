@@ -29,6 +29,7 @@
 | [antigravity-limits.md](antigravity-limits.md) | Antigravity 限额来源与保守处理 |
 | [antigravity-session-performance.md](antigravity-session-performance.md) | 原生会话 timing、样本门槛、日期范围、私有 SQLite 读取与缓存 |
 | [fixed-task-checks.md](fixed-task-checks.md) | 显式固定任务、确切原生密钥、隔离核心、后台取消与未知计量 |
+| [command-library.md](command-library.md) | 原生命令发现、全文导入、参数边界、显式分发与私有恢复 |
 | [provider-performance.md](provider-performance.md) | 同模型供应商性能中位数、保留范围、样本详情与只读 API |
 | [trae.md](trae.md) | TRAE 本地数据库、授权读取与路径覆盖 |
 | [zcode-history-correction.md](zcode-history-correction.md) | ZCode 保守历史修复与队列连续性 |

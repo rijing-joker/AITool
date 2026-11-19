@@ -21,8 +21,9 @@
 | K2 | 完成，`1b5f0e7` | 原生运行选项、草稿/环境保护、官方CLI与真实API界面验收；平台/账号限制见下文 |
 | A2 | 完成，`41cc9c0` | 原生 timing、AGY scanner/sidecar v35、日期/per-model consumer；实机/平台限制见下文 |
 | U1 | 完成，`b8442f2` | 原生来源/旧记录分组、同快照详情、112 张实际 API 界面证据；来源修复评分 resolved/ship，文档比对完成 |
-| U2 | 完成，本批提交 | 独立核心/后台任务、真实 8.0.76 选路/工具/未知计量/退出清理；两项预览修复 resolved/ship，文档比对完成 |
-| L1、O1 | 待实施 | 常规功能与界面/恢复验收 |
+| U2 | 完成，`66af872` | 独立核心/后台任务、真实 8.0.76 选路/工具/未知计量/退出清理；两项预览修复 resolved/ship，文档比对完成 |
+| L1 | 完成 | scoped 命令库/API/界面、原生参数与事务回归；184 张最终截图，完整独立复核 ship，文档比对完成 |
+| O1 | 待实施 | Ollama Cloud 正式 host/key 套餐额度与界面 |
 | Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
@@ -298,3 +299,22 @@ U2 稳定快照 Node 24.22.0 全量后端 5,148 通过、12 条件跳过、0 失
 主代理通过 24 张图板查看所有 168 状态，PNG CRC/完整解码/尺寸与 SHA 校验后生成本地 build/source snapshot。Detector 对该面板仅运行一次，结果 `[]`；独立完整界面复核随后提出 F1 到期时间为“—”、F2 预览未展示四项具体检查两项 P2；主代理按两项范围修复并重建、重拍同一 168 路径。最终相关前端 50 项通过，review-types/copy/locale/UI-hardcode/guardrails/build 全部通过。最新实际浏览器验收为 168 图/1,752 次鉴权 API/64 次 loopback fixture 调用/0 错误（`/tmp/aitool-resume-u2-review-browser.log`），旧 1,780 次统计是修复前有效矩阵。最新 preview 展示真实数字 epoch 的本地化截止时间、版本 1、四项判定标准与每轮 1/1/2/2 调用上限；未知检查集拒绝运行。复核者在先前 40 张视图之后直接查看 8 张新预览（总数 48），独立核验源/构建 hashes 及所有 168 文件，评分 F1/F2 都 resolved / ship（`fix-verdict.md`）；这是两项修复的 verdict，不冒充新全界面审阅。原图板/构建快照保留在本地 before-fixes/。独立文档比对核对实现的启动时历史保留策略（20 个既有终态加最多 4 个活动任务，完结后可达 24）与本地 token 的 header/cookie 两种传递方式，guide 已据此改正文案。上述全量统计不包含随后开发中的 L1 改动。所有影像证据仅留本地 `.impeccable/review/20261118/fixed-task/`。没有真实供应商模型推理/账单/账号、macOS/Windows、物理手机或屏幕阅读器验收，不以本地 fixtures 替代。
 
 U2 独立文档比对最终核验 24 图板、8 张原尺寸图片及全部 168 PNG/源与构建 hashes，两项 guide 表述修正已核对，无剩余实质 U2 文档遗漏。DESIGN/sidecar 与既有 inventory 漂移保留，报告 `.impeccable/review/20261118/fixed-task/documentation-check.md`（21:00:30 UTC）。普通本地 `dev` 提交不含正在实施的 L1 或本地影像证据，不推送或发布。
+
+
+## L1：独立原生命令库与有条件分发
+
+Provider Switch → Skills 增加独立命令库，使用所选配置目录的私有 `commands.json`。新建、保存与原生全文导入只改本地库，targets 默认空；分发必须另行预览每个具体原生文件后应用。CLI 源文件、正文和原生字段不执行，也不进入统计/上传。命令列表 128 项、单体 100,000 UTF-8 bytes、store 4 MiB；有界原生发现和预览带来源身份、SHA、scope、强 store revision 和过期时间。
+
+Claude、Pi、OpenCode、Gemini、Qwen、Droid 各保留真实参数与路径合同；Codex 的过时 custom prompts 不投影，也不替换为全局 AGENTS。Pi 的默认值/切片和 OpenCode 的最后位置参数吞余参语义不能机械跨客户端转换；原生控制字段和执行插值同样在不能保真时拒绝跨客户端分发。未变的原生文件回到同一客户端时保留 BOM/CRLF 原 bytes，编辑保留未知 frontmatter/TOML 字段。Gemini 每个路径段不得超过其 loader 的 50 字符名称边界；Qwen/Droid 在无根映射的自选配置目录下明确不可用。
+
+本地保存保留原分发 targets；选择 targets 后单独预览 create/adopt/update/keep/remove/restore。原文采用、重命名、停用与恢复共用私有 durable manifest 和逐文件锁；原生预览/导入重验来源身份与内容；导入后保留库内快照，apply 重验目标身份、内容、mode、scope、库与预览 revision。原生/SSOT 写入失败进行有条件回滚，外部修改保持不变并保留 recovery-required。最近 20 个终态记录之外，仍保留未解决记录与被采用原文引用的备份。加密备份移除机器来源、targets 和 ownership；destination 的已有分发 receipt/恢复边界在同一 command 锁内保留，验证不通过时不先替换其他 store。详情见 [命令库指南](command-library.md)。
+
+Node 24.22.0 的 L1 稳定源码全量后端 **5,164 通过、12 条件跳过、0 失败/取消**（`/tmp/aitool-continue-l1-full-node.log`）。前端初次与后端并行时两条既有 timing 测试超时；减少 worker 并独立重跑后 **177 文件、1,322 项全部通过**（`/tmp/aitool-continue-l1-full-ui-final.log`），未放宽断言。TypeScript、copy、locale、UI hardcode、guardrails、production build 均通过。本地化 validator 为七个 CLI 产品名增加精确 key allowlist，简/繁各 **4,341 个 key 完整覆盖**。这些 L1 全量统计不包含随后独立开发的 O1 文件。
+
+固定 Pi `96667f342a8da98ec7969caee7f920ace104436f` / OpenCode `44b6938b2ad2895bdd89d5d5cf753fb01ca8e3dd` 参数函数与本机 Gemini `FileCommandLoader` 的七项原生合同探针通过（`/tmp/aitool-resume-l1-native-contracts.log`），包括 Pi 默认值/转义、OpenCode 余参与自动附加、Gemini 嵌套 colon 名称。没有执行这些原生 CLI；探针仅运行固定源码参数函数和隔离目录中的已装 Gemini loader。Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` 的命令/导入惯例适配保留 MIT attribution。
+
+生产 Dashboard + 实际鉴权 command handler + 隔离原生目录的最终 **184 张截图**覆盖简/繁、明/暗、1440/390 × 23 状态；**328 次实际 API 请求、0 浏览器错误**（`/tmp/aitool-continue-l1-browser.log`）。断言覆盖未展开零读取、本地导入不分发、原生参数、外部修改阻止、CAS 草稿保留、页面离开确认、停用、BOM/CRLF 原文与 0644 权限恢复、多阶段失败回滚及显式恢复。旧截图在恢复后的 history refresh 完成前拍摄，新完整独立复核之前已修正脚本等待条件并重跑全部同名路径；不把旧八张 recovered 图作为完成证据。
+
+机械 detector 对该面板仅运行一次，结果 `[]`（`/tmp/aitool-resume-l1-detector.json`）。首个独立复核的 disposition 为 `recapture`，只确认八张 recovered 捕获尚在 busy；新鲜上下文随后检查全部 23 图板、代表性原尺寸图、八张最终 recovered 和八张 keyboard，独立核验全部 184 PNG 的 SHA/CRC/解码/尺寸、14 源文件与 533 个 build 文件，完整 disposition 为 **ship**，material_fixes 无。报告与 before-recapture 证据仅保留本地 `.impeccable/review/20261118/commands/`。独立文档比对另行补记；物理手机、屏幕阅读器、实际 Pi/OpenCode/Qwen/Droid CLI 命令调用及真实用户原生目录未验收。
+
+L1 独立文档比对核验源码、全部图像/构建 hashes、23 状态矩阵与记录输出，确认 guide/PRODUCT/CLAUDE/index/notices 与实现一致。实施记录已明确区分“原生预览/导入验证 live source”与“导入后 apply 验证库内快照、目标和预览”，没有改变实现。现有 DESIGN/sidecar 漂移保留；报告 `.impeccable/review/20261118/commands/documentation-check.md`。本包普通本地 dev 提交仅包含 L1，不包含 O1 草稿和本地影像，也不推送或发布。

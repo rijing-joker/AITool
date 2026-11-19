@@ -704,6 +704,7 @@ async function handleProviderSwitchApiRequest(req, res, url, ctx) {
   return require("./config-environments").withSelected(() => handleScopedProviderSwitchApiRequest(req, res, url, ctx));
 }
 async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
+  if (url.pathname === "/api/provider-switch/commands" || url.pathname.startsWith("/api/provider-switch/commands/")) return require("./command-api").handle(req, res, url, ctx);
   const p = url.pathname;
   const prefix = "/api/provider-switch";
   if (!p.startsWith(`${prefix}/`) && p !== prefix) return false;

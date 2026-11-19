@@ -18,6 +18,8 @@ Local-first: managed config writes have backups and conflict checks; automatic c
 
 This personal fork runs from a checkout as the CLI (`serve` on :7680), dashboard and native apps. The inherited hosted dashboard at www.tokentracker.cc belongs to upstream. macOS/Windows/Linux TokenTracker apps bundle Node + CLI + dashboard; the separate `desktop/` AiTool shell depends on the checkout and installed Node. Fork work follows [CLAUDE.md](CLAUDE.md): ordinary `dev` commits, no version bump or release. See the [architecture overview](docs/architecture.md) for boundaries and the [documentation index](docs/README.md) for module guides.
 
+Provider Switch → Skills also manages a scoped local command library. Users explicitly discover and inspect native command files, import with no distribution targets, then preview and apply each compatible client file. Command operations do not execute the command; owned distribution can be disabled or restored from private recovery records while preserving outside edits.
+
 ## Users
 
 Developers and AI-power-users who run multiple agent CLIs daily — often against relays, pooled accounts, and provider plans they switch between — and want a single, trustworthy view of consumption and cost. They are fluent in tools like Linear, Raycast, Vercel, and GitHub. They check usage both at a desk (deep review) and on a phone (quick glance: "how much did I burn today / where am I on the leaderboard"). They distrust inflated numbers, so accuracy and legible key metrics matter more than decoration.

@@ -21,6 +21,8 @@ The numeric model-fingerprint detector is the MIT [lmfpd SDK 0.2.0 from the fixe
 
 These notices distinguish source references, adapted code and separately downloaded executables. Keep the full retained licenses with their modules when packaging; the table does not replace license text. Docker separately fetches the core at image build time.
 
+November 18 command-library conventions adapt Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` (`internal/library/commands.go` and `command_import.go`) under its retained MIT license. Native parameter and discovery contracts were checked against Pi `96667f342a8da98ec7969caee7f920ace104436f`, OpenCode `44b6938b2ad2895bdd89d5d5cf753fb01ca8e3dd` and the installed Gemini loader; those clients are not vendored. The scoped command SSOT, transactions, encrypted portability and authenticated UI/API are AiTool implementations.
+
 ## RunCat menu bar cat frames
 
 The running-cat animation frames used by the macOS menu bar icon

@@ -56,6 +56,7 @@ const SOURCE_IDENTICAL_KEY_ALLOWLIST = [
   /^proxy[.]creds[.]models[.]rulesPlaceholder$/,
   // Provider-switch page: CLI product names stay verbatim in zh/zh-TW.
   /^pswitch[.]tab[.]/,
+  /^pswitch[.]commands[.]app[.](?:claude|pi|opencode|gemini|qwen|droid|codex)$/, // Native CLI product names.
   // The MCP tab label is the protocol name itself.
   /^pswitch[.]mcp[.]tab$/,
   // Provider-switch form fields: env/protocol identifiers stay verbatim.

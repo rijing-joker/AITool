@@ -4246,3 +4246,104 @@ proxy.fixed.check.squares-64,proxy,ProxyPage,FixedTaskPanel,check.squares-64,Ret
 proxy.fixed.check.arithmetic,proxy,ProxyPage,FixedTaskPanel,check.arithmetic,Compute (137 × 29) − 418 and return only 3555.,,active
 proxy.fixed.check.tool-sum,proxy,ProxyPage,FixedTaskPanel,check.tool-sum,"Select sum_numbers to add 17 and 25, then return only 42 after its tool result.",,active
 proxy.fixed.check.tool-label,proxy,ProxyPage,FixedTaskPanel,check.tool-label,"Select get_fixed_label with id fixture, then return only AITOOL_FIXED_TOOL_OK after its tool result.",,active
+pswitch.commands.title,pswitch,ProviderSwitchPage,CommandLibraryPanel,title,Command library,,active
+pswitch.commands.hint,pswitch,ProviderSwitchPage,CommandLibraryPanel,hint,"Keep slash commands in this configuration environment. Import native files into the local library, then preview each client file before distribution. These actions never execute a command.",,active
+pswitch.commands.create,pswitch,ProviderSwitchPage,CommandLibraryPanel,create,New command,,active
+pswitch.commands.refresh,pswitch,ProviderSwitchPage,CommandLibraryPanel,refresh,Refresh library,,active
+pswitch.commands.library,pswitch,ProviderSwitchPage,CommandLibraryPanel,library,Local commands · {{count}},,active
+pswitch.commands.empty,pswitch,ProviderSwitchPage,CommandLibraryPanel,empty,No local commands yet. Create one or discover existing native files below.,,active
+pswitch.commands.local_only,pswitch,ProviderSwitchPage,CommandLibraryPanel,local_only,Local library only,,active
+pswitch.commands.distributed,pswitch,ProviderSwitchPage,CommandLibraryPanel,distributed,Distributed to native clients,,active
+pswitch.commands.edit,pswitch,ProviderSwitchPage,CommandLibraryPanel,edit,Edit command,,active
+pswitch.commands.editor,pswitch,ProviderSwitchPage,CommandLibraryPanel,editor,Edit local command,,active
+pswitch.commands.new_editor,pswitch,ProviderSwitchPage,CommandLibraryPanel,new_editor,New local command,,active
+pswitch.commands.name,pswitch,ProviderSwitchPage,CommandLibraryPanel,name,Library name,,active
+pswitch.commands.name_hint,pswitch,ProviderSwitchPage,CommandLibraryPanel,name_hint,"Use lowercase letters, numbers, hyphens or underscores. Separate nested file paths with /. Nested paths are supported by Claude, Gemini and OpenCode; Pi scans only its top-level prompts directory.",,active
+pswitch.commands.description,pswitch,ProviderSwitchPage,CommandLibraryPanel,description,Description,,active
+pswitch.commands.prompt,pswitch,ProviderSwitchPage,CommandLibraryPanel,prompt,Command body,,active
+pswitch.commands.parameters,pswitch,ProviderSwitchPage,CommandLibraryPanel,parameters,"Use $ARGUMENTS for all arguments and $1, $2… for individual arguments. Native clients parse arguments differently. Imported defaults, slices and native interpolation stay with their source client; incompatible projections are blocked in the file preview.",,active
+pswitch.commands.save,pswitch,ProviderSwitchPage,CommandLibraryPanel,save,Save to library,,active
+pswitch.commands.saved,pswitch,ProviderSwitchPage,CommandLibraryPanel,saved,Saved to the local library. Native client files change only after distribution is confirmed.,,active
+pswitch.commands.save_first,pswitch,ProviderSwitchPage,CommandLibraryPanel,save_first,Save the edited content before previewing native files.,,active
+pswitch.commands.reload_selected,pswitch,ProviderSwitchPage,CommandLibraryPanel,reload_selected,Reload selected command,,active
+pswitch.commands.close_editor,pswitch,ProviderSwitchPage,CommandLibraryPanel,close_editor,Close editor,,active
+pswitch.commands.discover_title,pswitch,ProviderSwitchPage,CommandLibraryPanel,discover_title,Discover native commands,,active
+pswitch.commands.discover_hint,pswitch,ProviderSwitchPage,CommandLibraryPanel,discover_hint,Scan only the selected client's command directories. Inspect the complete source and choose a library name before import. Import leaves the original file in place with no distribution targets.,,active
+pswitch.commands.client,pswitch,ProviderSwitchPage,CommandLibraryPanel,client,Native client,,active
+pswitch.commands.discover,pswitch,ProviderSwitchPage,CommandLibraryPanel,discover,Discover files,,active
+pswitch.commands.native_empty,pswitch,ProviderSwitchPage,CommandLibraryPanel,native_empty,No supported command files were found in these directories.,,active
+pswitch.commands.inspect,pswitch,ProviderSwitchPage,CommandLibraryPanel,inspect,Inspect full source,,active
+pswitch.commands.native_full,pswitch,ProviderSwitchPage,CommandLibraryPanel,native_full,"Full native file, including metadata",,active
+pswitch.commands.original,pswitch,ProviderSwitchPage,CommandLibraryPanel,original,Original imported source,,active
+pswitch.commands.expires,pswitch,ProviderSwitchPage,CommandLibraryPanel,expires,Preview expires at {{date}},,active
+pswitch.commands.import,pswitch,ProviderSwitchPage,CommandLibraryPanel,import,Import to local library,,active
+pswitch.commands.imported,pswitch,ProviderSwitchPage,CommandLibraryPanel,imported,Imported into the local library with no targets. The native source was preserved and no command ran.,,active
+pswitch.commands.targets,pswitch,ProviderSwitchPage,CommandLibraryPanel,targets,Distribution targets,,active
+pswitch.commands.targets_hint,pswitch,ProviderSwitchPage,CommandLibraryPanel,targets_hint,"Selecting clients only prepares a draft. Preview checks each native path, argument support and ownership. Unmanaged files and outside edits require a different name or a fresh import; they are preserved.",,active
+pswitch.commands.prepare,pswitch,ProviderSwitchPage,CommandLibraryPanel,prepare,Preview native files,,active
+pswitch.commands.disable,pswitch,ProviderSwitchPage,CommandLibraryPanel,disable,Preview disabling all targets,,active
+pswitch.commands.file_preview,pswitch,ProviderSwitchPage,CommandLibraryPanel,file_preview,Native file changes,,active
+pswitch.commands.projected_full,pswitch,ProviderSwitchPage,CommandLibraryPanel,projected_full,Full projected content,,active
+pswitch.commands.apply,pswitch,ProviderSwitchPage,CommandLibraryPanel,apply,Apply previewed changes,,active
+pswitch.commands.delete,pswitch,ProviderSwitchPage,CommandLibraryPanel,delete,Delete from library,,active
+pswitch.commands.deleted,pswitch,ProviderSwitchPage,CommandLibraryPanel,deleted,Deleted from the local library.,,active
+pswitch.commands.delete_title,pswitch,ProviderSwitchPage,CommandLibraryPanel,delete_title,Delete this local command?,,active
+pswitch.commands.delete_hint,pswitch,ProviderSwitchPage,CommandLibraryPanel,delete_hint,This removes its body and imported source from the local library. Disable its native distribution first.,,active
+pswitch.commands.discard_title,pswitch,ProviderSwitchPage,CommandLibraryPanel,discard_title,Discard this command draft?,,active
+pswitch.commands.discard_hint,pswitch,ProviderSwitchPage,CommandLibraryPanel,discard_hint,Your unsaved content or target selections will be lost. Saved library entries and native files remain available.,,active
+pswitch.commands.discard,pswitch,ProviderSwitchPage,CommandLibraryPanel,discard,Discard draft,,active
+pswitch.commands.recovery_title,pswitch,ProviderSwitchPage,CommandLibraryPanel,recovery_title,Distribution recovery,,active
+pswitch.commands.recovery_hint,pswitch,ProviderSwitchPage,CommandLibraryPanel,recovery_hint,Inspect a saved transaction before restoring its prior library and native files. Recovery checks every recorded file revision. Outside edits are preserved and block restoration until the conflict is resolved.,,active
+pswitch.commands.load_recovery,pswitch,ProviderSwitchPage,CommandLibraryPanel,load_recovery,Load recovery records,,active
+pswitch.commands.recovery_empty,pswitch,ProviderSwitchPage,CommandLibraryPanel,recovery_empty,No distribution recovery records yet.,,active
+pswitch.commands.inspect_recovery,pswitch,ProviderSwitchPage,CommandLibraryPanel,inspect_recovery,Preview recovery,,active
+pswitch.commands.recover,pswitch,ProviderSwitchPage,CommandLibraryPanel,recover,Restore previewed transaction,,active
+pswitch.commands.app.claude,pswitch,ProviderSwitchPage,CommandLibraryPanel,app_claude,Claude Code,,active
+pswitch.commands.app.pi,pswitch,ProviderSwitchPage,CommandLibraryPanel,app_pi,Pi,,active
+pswitch.commands.app.opencode,pswitch,ProviderSwitchPage,CommandLibraryPanel,app_opencode,OpenCode,,active
+pswitch.commands.app.gemini,pswitch,ProviderSwitchPage,CommandLibraryPanel,app_gemini,Gemini CLI,,active
+pswitch.commands.app.qwen,pswitch,ProviderSwitchPage,CommandLibraryPanel,app_qwen,Qwen Code,,active
+pswitch.commands.app.droid,pswitch,ProviderSwitchPage,CommandLibraryPanel,app_droid,Factory Droid,,active
+pswitch.commands.app.codex,pswitch,ProviderSwitchPage,CommandLibraryPanel,app_codex,Codex,,active
+pswitch.commands.native_rules.pi,pswitch,ProviderSwitchPage,CommandLibraryPanel,native_rules_pi,"Pi keeps its native defaults, slices and substitutions, including replacement after a backslash and an empty $0. These forms cannot be moved to another client.",,active
+pswitch.commands.native_rules.opencode,pswitch,ProviderSwitchPage,CommandLibraryPanel,native_rules_opencode,"OpenCode gives the last positional placeholder all remaining arguments, and may append arguments when no placeholder is present. Keep these native positional commands in OpenCode.",,active
+pswitch.commands.native_rules.claude,pswitch,ProviderSwitchPage,CommandLibraryPanel,native_rules_claude,"Claude uses zero-based native positions. The library shows them as $1, $2…; unchanged source files keep their exact bytes and unknown frontmatter fields.",,active
+pswitch.commands.native_rules.gemini,pswitch,ProviderSwitchPage,CommandLibraryPanel,native_rules_gemini,Gemini stores TOML commands with {{args}}. Unknown native fields are retained; individual positional arguments are unavailable.,,active
+pswitch.commands.native_rules.qwen,pswitch,ProviderSwitchPage,CommandLibraryPanel,native_rules_qwen,Qwen uses {{args}} in Markdown commands. Individual positional arguments are unavailable.,,active
+pswitch.commands.native_rules.droid,pswitch,ProviderSwitchPage,CommandLibraryPanel,native_rules_droid,Droid uses $ARGUMENTS in Markdown commands. Individual positional arguments are unavailable.,,active
+pswitch.commands.phase.loading,pswitch,ProviderSwitchPage,CommandLibraryPanel,phase_loading,Reading local command data…,,active
+pswitch.commands.phase.saving,pswitch,ProviderSwitchPage,CommandLibraryPanel,phase_saving,Saving the local library…,,active
+pswitch.commands.phase.discovering,pswitch,ProviderSwitchPage,CommandLibraryPanel,phase_discovering,Discovering native files…,,active
+pswitch.commands.phase.importing,pswitch,ProviderSwitchPage,CommandLibraryPanel,phase_importing,Importing into the local library…,,active
+pswitch.commands.phase.preparing,pswitch,ProviderSwitchPage,CommandLibraryPanel,phase_preparing,Checking native file changes…,,active
+pswitch.commands.phase.applying,pswitch,ProviderSwitchPage,CommandLibraryPanel,phase_applying,Applying native files and saving recovery facts…,,active
+pswitch.commands.phase.recovering,pswitch,ProviderSwitchPage,CommandLibraryPanel,phase_recovering,Restoring the saved transaction…,,active
+pswitch.commands.action.create,pswitch,ProviderSwitchPage,CommandLibraryPanel,action_create,Create file,,active
+pswitch.commands.action.adopt,pswitch,ProviderSwitchPage,CommandLibraryPanel,action_adopt,Adopt the imported original,,active
+pswitch.commands.action.update,pswitch,ProviderSwitchPage,CommandLibraryPanel,action_update,Update owned file,,active
+pswitch.commands.action.keep,pswitch,ProviderSwitchPage,CommandLibraryPanel,action_keep,Keep current content,,active
+pswitch.commands.action.remove,pswitch,ProviderSwitchPage,CommandLibraryPanel,action_remove,Remove owned file,,active
+pswitch.commands.action.restore,pswitch,ProviderSwitchPage,CommandLibraryPanel,action_restore,Restore original file,,active
+pswitch.commands.result.completed,pswitch,ProviderSwitchPage,CommandLibraryPanel,result_completed,Native changes applied; a recovery record was saved.,,active
+pswitch.commands.result.restored,pswitch,ProviderSwitchPage,CommandLibraryPanel,result_restored,Transaction restored to its prior library and native files.,,active
+pswitch.commands.result.recovery-required,pswitch,ProviderSwitchPage,CommandLibraryPanel,result_recovery-required,Recovery is required. Outside changes were preserved; inspect the saved record.,,active
+pswitch.commands.result.pending,pswitch,ProviderSwitchPage,CommandLibraryPanel,result_pending,Transaction pending; inspect recovery facts.,,active
+pswitch.commands.error.recovery,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_recovery,An unfinished transaction blocks changes. Open Distribution recovery and inspect its record.,,active
+pswitch.commands.error.remainder,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_remainder,OpenCode's last positional placeholder consumes the remaining arguments. This conversion cannot preserve individual parameters; keep it in its source client.,,active
+pswitch.commands.error.arguments,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_arguments,"Defaults, slices, zero/literal parameters or native interpolation cannot be preserved for this client. Keep the source client or edit the body explicitly.",,active
+pswitch.commands.error.positional,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_positional,"This client has no individual positional parameters. Remove $1, $2… or choose a compatible client.",,active
+pswitch.commands.error.namespace,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_namespace,This client does not scan nested command directories. Choose a top-level file name.,,active
+pswitch.commands.error.unsupported,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_unsupported,This client's native commands are unavailable in this environment. Codex custom prompts are deprecated; Qwen and Droid do not map to selected configuration roots.,,active
+pswitch.commands.error.exists,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_exists,"A library name or native path is already occupied. Rename the library entry, or explicitly discover and import the original. Existing files are preserved.",,active
+pswitch.commands.error.changed,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_changed,"The library, source file, target or configuration environment changed. Your draft is retained. Refresh the library, then explicitly reload the command or discover again.",,active
+pswitch.commands.error.expired,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_expired,This preview expired. Discover or preview again before applying.,,active
+pswitch.commands.error.path,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_path,The native path is redirected or unsafe. Choose an unredirected configuration directory; no file was changed.,,active
+pswitch.commands.error.name,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_name,"Use a lowercase command name with letters, numbers, hyphens or underscores. Each path segment is at most 64 characters.",,active
+pswitch.commands.error.content,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_content,The body or native metadata is invalid or too large. Keep a nonempty UTF-8 body below 100 KB and check the original format.,,active
+pswitch.commands.error.limit,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_limit,"A local command limit was reached. Reduce the library or directory size, or wait for previews to expire before retrying.",,active
+pswitch.commands.error.auth,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_auth,Local authorization is required. Reload the local dashboard and try again.,,active
+pswitch.commands.error.distributed,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_distributed,Disable all native targets before deleting this local entry.,,active
+pswitch.commands.error.generic,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_generic,The command operation could not finish. Refresh the library and inspect recovery records before retrying.,,active
+pswitch.commands.error.uncertain,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_uncertain,The server response was lost or timed out; the change may have completed. Your draft is retained. Refresh the library and inspect recovery records before repeating the operation.,,active
+pswitch.commands.error.fields,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_fields,"Native agent, model or tool-control fields cannot be translated for this client. Keep the source client; the full original metadata remains in the library.",,active
+pswitch.commands.error.native_name,pswitch,ProviderSwitchPage,CommandLibraryPanel,error_native_name,Gemini truncates long command names. Use at most 50 characters per file path segment.,,active

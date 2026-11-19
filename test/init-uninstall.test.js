@@ -31,15 +31,19 @@ const { GROK_HOOK_FILENAME } = require("../src/lib/grok-hook");
 
 async function waitForFile(filePath, { timeoutMs = 1500, intervalMs = 50 } = {}) {
   const start = Date.now();
+  let observed = null;
   while (Date.now() - start < timeoutMs) {
     try {
-      return await fs.readFile(filePath, "utf8");
+      observed = await fs.readFile(filePath, "utf8");
+      // Opening the marker can precede its argv write. Retain an empty marker
+      // at timeout so negative checks still reject an unexpected child run.
+      if (observed !== "") return observed;
     } catch (err) {
       if (err?.code !== "ENOENT") throw err;
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-  return null;
+  return observed;
 }
 
 function flattenHookEntries(entries) {

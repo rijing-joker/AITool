@@ -1898,7 +1898,7 @@ test("compact Command Code cursor has no redundant record fields and stays byte-
   assert.equal(commandCodeRows(options.queuePath)[0].total_cost_usd, 0);
 });
 
-test("Command Code cache detects an equal-size rewrite even when metadata remains equal", async () => {
+test("Command Code cache detects an equal-size rewrite even when cached mtime remains equal", async () => {
   const { dir, filePath } = makeTree({ lines: [headerLine("same-metadata"), messageLine({ id: "m1", inputTokens: 1000, outputTokens: 100 })] });
   const options = { sessionFiles: [filePath], cursors: {}, queuePath: path.join(dir, "queue.jsonl") };
   try {
@@ -1907,6 +1907,9 @@ test("Command Code cache detects an equal-size rewrite even when metadata remain
     const replacement = Buffer.from(old.toString().replace('"m1"', '"m2"'));
     assert.equal(replacement.length, old.length);
     assert.notDeepEqual(replacement, old);
+    // The cache also uses ctime. Cross coarse filesystem ticks before the write
+    // while explicitly retaining the equal cached mtime below.
+    await new Promise(resolve => setTimeout(resolve, 20));
     fs.writeFileSync(filePath, replacement);
     // Reproduce a filesystem timestamp collision without relying on wall-clock luck.
     options.cursors.commandCode.files[filePath].mtimeMs = fs.statSync(filePath).mtimeMs;

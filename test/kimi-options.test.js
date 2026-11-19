@@ -50,6 +50,9 @@ test("save is revision checked, credential free and preserves a private recovery
 function rootOf(file) { return path.dirname(path.dirname(file)); }
 test("same-byte native rewrite and equal text in another environment invalidate snapshots", async t => {
   const file = await setup(t), state = await options.read(file), bytes = await fs.readFile(file);
+  // Some filesystems use coarse current-time ticks even with nanosecond stats.
+  // Establish an observable rewrite; the content and rejection stay identical.
+  await new Promise(resolve => setTimeout(resolve, 20));
   await fs.writeFile(file, bytes); await assert.rejects(options.save(config(), state.revision, file), /CONFLICT/);
   const other = path.join(rootOf(file), "other/config.toml"); await fs.mkdir(path.dirname(other)); await fs.writeFile(other, bytes);
   await assert.rejects(options.save(config(), state.revision, other), /CONFLICT/);

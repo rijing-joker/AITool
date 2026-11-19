@@ -25,6 +25,8 @@ November 18 command-library conventions adapt Magpie `81c666e1c23ec2ca550bd404a0
 
 Ollama Cloud balance/window conventions were checked against cc-switch `09678477ec19947f1ea67966a49271a1dddd308c` (`services/coding_plan.rs`) and Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` (`internal/provider/ollama_usage.go`), under their retained MIT notices. The bounded shared parser, scoped private account storage and authenticated explicit-query UI/API are AiTool implementations; neither upstream client is vendored by this feature.
 
+Qwen console device-login and Token Plan usage contracts adapt Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` (`internal/provider/qianwen_plan.go` and `alibaba_usage.go`), under its retained MIT license, checked against the official QianWen CLI 1.10.0 behavior described in that fixed source. Scoped storage, bounded HTTP, login lifecycle and authenticated management UI/API are AiTool implementations; the official CLI is not vendored.
+
 ## RunCat menu bar cat frames
 
 The running-cat animation frames used by the macOS menu bar icon

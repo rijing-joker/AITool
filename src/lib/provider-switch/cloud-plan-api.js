@@ -31,6 +31,14 @@ async function handle(req, res, url, ctx = {}, service = accounts.getService()) 
     } else if (route === "" && method === "DELETE") {
       const value = await body(req); revisions(value);
       json(res, { ok: true, ...await service.remove(value.id, value.revision, value.scope) });
+    } else if (route === "/login/start" && method === "POST") {
+      const value = await body(req); revisions(value);
+      json(res, { ok: true, flow: await service.login.begin(value.account || {}, value.revision, value.scope, controller.signal) });
+    } else if (route === "/login/status" && method === "GET") {
+      json(res, { ok: true, flow: await service.login.status(url.searchParams.get("id"), url.searchParams.get("scope")) });
+    } else if (route === "/login/cancel" && method === "POST") {
+      const value = await body(req);
+      json(res, { ok: true, flow: await service.login.cancel(value.id, value.scope) });
     } else json(res, { ok: false, error: "CLOUD_PLAN_ROUTE" }, 404);
   } catch (error) {
     const code = /^(?:CLOUD_PLAN_|OLLAMA_QUOTA_|AUTH_)[A-Z_]+$/.test(error.code || "") ? error.code : "CLOUD_PLAN_UNAVAILABLE";

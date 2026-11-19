@@ -4382,7 +4382,7 @@ cloud_plans.phase.loading,cloud_plans,LimitsPage,CloudPlanPanel,phase.loading,Re
 cloud_plans.phase.connecting,cloud_plans,LimitsPage,CloudPlanPanel,phase.connecting,Validating and saving credential…,,active
 cloud_plans.phase.querying,cloud_plans,LimitsPage,CloudPlanPanel,phase.querying,Querying this account’s quota…,,active
 cloud_plans.phase.removing,cloud_plans,LimitsPage,CloudPlanPanel,phase.removing,Removing the local login…,,active
-cloud_plans.error.expired,cloud_plans,LimitsPage,CloudPlanPanel,error.expired,Credential expired or rejected. Update the saved key and try again.,,active
+cloud_plans.error.expired,cloud_plans,LimitsPage,CloudPlanPanel,error.expired,Credential expired or rejected. Update the console login or saved key and retry.,,active
 cloud_plans.error.suspended,cloud_plans,LimitsPage,CloudPlanPanel,error.suspended,The cloud account is suspended. Check its status on ollama.com.,,active
 cloud_plans.error.changed,cloud_plans,LimitsPage,CloudPlanPanel,error.changed,Account or configuration directories changed. Reload accounts; your draft is retained.,,active
 cloud_plans.error.auth,cloud_plans,LimitsPage,CloudPlanPanel,error.auth,Local authorization is required. Reopen the local dashboard and try again.,,active
@@ -4395,3 +4395,33 @@ cloud_plans.error.uncertain,cloud_plans,LimitsPage,CloudPlanPanel,error.uncertai
 cloud_plans.provider_hint,cloud_plans,ProviderSwitchPage,OllamaProviderQuota,provider_hint,Uses this provider’s saved key at the official ollama.com balance endpoint. Queries run only when clicked.,,active
 cloud_plans.provider_stale,cloud_plans,ProviderSwitchPage,OllamaProviderQuota,provider_stale,Previous result retained; the current quota is unverified.,,active
 cloud_plans.provider_changed,cloud_plans,ProviderSwitchPage,OllamaProviderQuota,provider_changed,Provider or configuration directories changed. Refresh the provider list before querying again.,,active
+cloud_plans.kind,cloud_plans,LimitsPage,CloudPlanPanel,kind,Cloud service,,active
+cloud_plans.qianwen,cloud_plans,LimitsPage,CloudPlanPanel,qianwen,Qwen AI Token Plan,,active
+cloud_plans.qianwen_token,cloud_plans,LimitsPage,CloudPlanPanel,qianwen_token,Qwen console access token (optional),,active
+cloud_plans.qianwen_token_hint,cloud_plans,LimitsPage,CloudPlanPanel,qianwen_token_hint,"Use a console login token, never a model API key or Alibaba RAM key. Leave it empty to retain a saved token, or sign in below.",,active
+cloud_plans.qianwen_login_hint,cloud_plans,LimitsPage,CloudPlanPanel,qianwen_login_hint,Sign in on account.qianwenai.com using the official device approval page. Only this local login is saved; quota needs a separate query. Expired access requires signing in again.,,active
+cloud_plans.login_start,cloud_plans,LimitsPage,CloudPlanPanel,login_start,Sign in to Qwen,,active
+cloud_plans.login_starting,cloud_plans,LimitsPage,CloudPlanPanel,login_starting,Requesting approval page…,,active
+cloud_plans.login_open,cloud_plans,LimitsPage,CloudPlanPanel,login_open,Open official approval page,,active
+cloud_plans.login_waiting,cloud_plans,LimitsPage,CloudPlanPanel,login_waiting,Waiting for approval on the official page…,,active
+cloud_plans.login_saving,cloud_plans,LimitsPage,CloudPlanPanel,login_saving,Saving approved login…,,active
+cloud_plans.login_deadline,cloud_plans,LimitsPage,CloudPlanPanel,login_deadline,Approval page expires: {{date}},,active
+cloud_plans.login_cancel,cloud_plans,LimitsPage,CloudPlanPanel,login_cancel,Cancel login,,active
+cloud_plans.login_canceled,cloud_plans,LimitsPage,CloudPlanPanel,login_canceled,Login canceled. No pending approval will be saved.,,active
+cloud_plans.login_check,cloud_plans,LimitsPage,CloudPlanPanel,login_check,Check local login status,,active
+cloud_plans.login_unknown,cloud_plans,LimitsPage,CloudPlanPanel,login_unknown,Login status is unknown. Check the local status or reload accounts before repeating.,,active
+cloud_plans.login_saved,cloud_plans,LimitsPage,CloudPlanPanel,login_saved,Qwen login saved. Query quota to read its current plan.,,active
+cloud_plans.login_failed,cloud_plans,LimitsPage,CloudPlanPanel,login_failed,Login could not finish. Reload accounts and start a new approval.,,active
+cloud_plans.login_denied,cloud_plans,LimitsPage,CloudPlanPanel,login_denied,Approval was denied on the official page. Start a new login when ready.,,active
+cloud_plans.login_expired,cloud_plans,LimitsPage,CloudPlanPanel,login_expired,The approval page expired. Start a new login.,,active
+cloud_plans.account_identity,cloud_plans,LimitsPage,CloudPlanPanel,account_identity,Account identity: {{value}},,active
+cloud_plans.access_expiry,cloud_plans,LimitsPage,CloudPlanPanel,access_expiry,Console access expires: {{date}},,active
+cloud_plans.window.hourly,cloud_plans,LimitsPage,CloudPlanPanel,window.hourly,Hourly,,active
+cloud_plans.window.daily,cloud_plans,LimitsPage,CloudPlanPanel,window.daily,Daily,,active
+cloud_plans.window.five_hour,cloud_plans,LimitsPage,CloudPlanPanel,window.five_hour,Five hours,,active
+cloud_plans.window.monthly,cloud_plans,LimitsPage,CloudPlanPanel,window.monthly,Monthly,,active
+cloud_plans.window.custom,cloud_plans,LimitsPage,CloudPlanPanel,window.custom,Every {{count}} {{unit}},,active
+cloud_plans.period.hour,cloud_plans,LimitsPage,CloudPlanPanel,period.hour,hours,,active
+cloud_plans.period.day,cloud_plans,LimitsPage,CloudPlanPanel,period.day,days,,active
+cloud_plans.period.week,cloud_plans,LimitsPage,CloudPlanPanel,period.week,weeks,,active
+cloud_plans.period.month,cloud_plans,LimitsPage,CloudPlanPanel,period.month,months,,active

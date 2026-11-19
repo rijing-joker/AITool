@@ -22,3 +22,20 @@ test("cloud plan HTTP APIs authenticate reads, require scope/revisions, and quer
   const removed = await (await request("", "DELETE", { id, revision: connected.revision, scope: connected.scope })).json(); assert.deepEqual(removed.accounts, []);
   assert.equal((await request("/query", "POST", { id, revision: removed.revision, scope: removed.scope })).status, 404);
 });
+test("Qwen device HTTP routes require local auth and store revision; status reads do not poll the issuer", async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "aitool-qwen-api-")); let starts = 0, polls = 0;
+  const service = createService({ root: directory, loginStart: async () => { starts++; return { token: "fixture-private-device", verifier: "fixture-private-verifier", clientId: "fixture-client", url: "https://account.qianwenai.com/fixture", intervalMs: 60000, expiresAt: Date.now() + 60000 }; }, loginPoll: async () => { polls++; return { status: "authorization_pending" }; } });
+  const server = http.createServer((req, res) => handle(req, res, new URL(req.url, "http://localhost"), { isAuthorizedLocalMutation: request => request.headers["x-tokentracker-local-auth"] === "fixture-auth" }, service));
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  t.after(async () => { await service.close(); server.closeAllConnections(); await new Promise(done => server.close(done)); await fs.rm(directory, { recursive: true, force: true }); });
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const request = (route, value, authorized = true) => fetch(origin + "/api/cloud-plans" + route, { method: value ? "POST" : "GET", headers: { "content-type": "application/json", ...(authorized ? { "x-tokentracker-local-auth": "fixture-auth" } : {}) }, ...(value ? { body: JSON.stringify(value) } : {}) });
+  const initial = await service.list(), input = { account: { label: "Qwen HTTP" }, revision: initial.revision, scope: initial.scope };
+  assert.equal((await request("/login/start", input, false)).status, 403); assert.equal(starts, 0);
+  assert.equal((await request("/login/start", { account: input.account })).status, 428); assert.equal(starts, 0);
+  const response = await request("/login/start", input), result = await response.json(); assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store"); assert.equal(starts, 1); assert.equal(JSON.stringify(result).includes("fixture-private"), false);
+  const route = "/login/status?" + new URLSearchParams({ id: result.flow.id, scope: initial.scope });
+  assert.equal((await request(route, null, false)).status, 403); assert.equal((await request(route)).status, 200); assert.equal(polls, 0);
+  assert.equal((await request("/login/cancel", { id: result.flow.id, scope: "0".repeat(64) })).status, 404);
+  assert.equal((await (await request("/login/cancel", { id: result.flow.id, scope: initial.scope })).json()).flow.status, "canceled"); assert.equal(polls, 0);
+});

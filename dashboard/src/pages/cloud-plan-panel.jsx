@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { Button, Input, ConfirmModal } from "../ui/components";
+import { Button, Input, Select, ConfirmModal } from "../ui/components";
+import { QianwenPlanLogin } from "./qianwen-plan-login";
 import { UnsavedChangesGuard } from "../ui/components/UnsavedChangesGuard";
 import { cloudPlanApi } from "../lib/cloud-plan-api";
 import { copy, getCopyLocale } from "../lib/copy";
@@ -18,8 +19,8 @@ export function CloudQuotaFacts({ quota }) {
   if (!quota) return null;
   return <div className="space-y-2 text-sm leading-6">
     {quota.status === "pay_as_you_go" ? <p className="text-oai-gray-600 dark:text-oai-gray-300">{copy("cloud_plans.no_plan")}</p> : null}
-    {(quota.tiers || []).map(tier => <div key={tier.id} className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
-      <span className="font-medium">{copy(`cloud_plans.window.${tier.id}`)}</span>
+    {(quota.tiers || []).map(tier => <div key={tier.nativeWindow || tier.id} className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+      <span className="font-medium">{tier.id === "custom" ? copy("cloud_plans.window.custom", { count: tier.count, unit: copy(`cloud_plans.period.${tier.periodUnit}`) }) : copy(`cloud_plans.window.${tier.id}`)}</span>
       <span className={`tabular-nums ${tier.usedPercent >= 100 ? "text-red-700 dark:text-red-300" : tier.usedPercent >= 80 ? "text-amber-800 dark:text-amber-300" : "text-oai-gray-700 dark:text-oai-gray-200"}`}>
         {tier.remaining != null && tier.total != null ? copy("cloud_plans.remaining_amount", { remaining: amount(tier.remaining), total: amount(tier.total), unit: tier.unit }) : copy("cloud_plans.remaining_percent", { value: amount(100 - tier.usedPercent) })}
       </span>
@@ -34,11 +35,13 @@ export function CloudPlanPanel() {
   const [editing, setEditing] = useState(null), [confirm, setConfirm] = useState(null);
   const [phase, setPhase] = useState(null), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [results, setResults] = useState({});
+  const [loginBusy, setLoginBusy] = useState(false);
+  const loginPending = useRef(false);
   const mounted = useRef(false), pending = useRef(false), generation = useRef(0), controller = useRef(null);
-  const busy = Boolean(phase), dirty = Boolean(editing && (editing.label !== editing.initialLabel || editing.credential));
+  const busy = Boolean(phase || loginBusy), dirty = Boolean(editing && (editing.label !== editing.initialLabel || editing.credential || editing.kind !== editing.initialKind));
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++; controller.current?.abort(); }; }, []);
   const run = async (kind, id, action, mutation = false) => {
-    if (pending.current) return;
+    if (pending.current || loginPending.current) return;
     pending.current = true; const own = ++generation.current, abort = new AbortController(); controller.current = abort;
     setPhase({ kind, id }); setError(""); setNotice("");
     const timeout = setTimeout(() => abort.abort(), 25000), valid = () => mounted.current && own === generation.current;
@@ -53,7 +56,7 @@ export function CloudPlanPanel() {
   const load = () => run("loading", null, async (signal, valid) => { const value = await cloudPlanApi.list(signal); if (valid()) accept(value); });
   useEffect(() => { if (open && !inventory) void load(); }, [open]);
   const guarded = action => { if (dirty) setConfirm({ kind: "discard", action }); else action(); };
-  const edit = row => guarded(() => { setEditing({ id: row?.id, kind: "ollama", label: row?.label || "", initialLabel: row?.label || "", credential: "", inventory }); setError(""); setNotice(""); });
+  const edit = row => guarded(() => { setEditing({ id: row?.id, kind: row?.kind || "ollama", initialKind: row?.kind || "ollama", label: row?.label || "", initialLabel: row?.label || "", credential: "", inventory }); setError(""); setNotice(""); });
   const connect = () => run("connecting", editing.id, async (signal, valid) => {
     const value = await cloudPlanApi.connect({ id: editing.id, kind: editing.kind, label: editing.label, credential: editing.credential }, editing.inventory, signal);
     if (valid()) { accept(value); setEditing(null); setResults(previous => { const next = { ...previous }; delete next[editing.id]; return next; }); setNotice(copy("cloud_plans.saved")); }
@@ -81,12 +84,14 @@ export function CloudPlanPanel() {
         {notice ? <p role="status" className="text-sm leading-6">{notice}</p> : null}
         {editing ? <form className="space-y-3 border-t border-oai-gray-200 pt-4 dark:border-oai-gray-800" onSubmit={event => { event.preventDefault(); void connect(); }}>
           <fieldset disabled={busy} className="space-y-3">
-            <legend className="mb-3 text-sm font-semibold">{copy("cloud_plans.ollama")}</legend>
+            <legend className="mb-3 text-sm font-semibold">{copy(`cloud_plans.${editing.kind}`)}</legend>
+            {!editing.id ? <Select value={editing.kind} onValueChange={kind => setEditing(previous => ({ ...previous, kind, credential: "" }))} options={["ollama", "qianwen"].map(value => ({ value, label: copy(`cloud_plans.${value}`) }))} ariaLabel={copy("cloud_plans.kind")} disabled={busy} className="w-full sm:w-auto" /> : null}
             <label className="block text-sm font-medium">{copy("cloud_plans.label")}<Input className="mt-1 w-full" value={editing.label} maxLength={120} onChange={event => setEditing(previous => ({ ...previous, label: event.target.value }))} /></label>
-            <label className="block text-sm font-medium">{copy("cloud_plans.key")}<Input type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="mt-1 w-full" value={editing.credential} onChange={event => setEditing(previous => ({ ...previous, credential: event.target.value }))} /></label>
-            <p className="text-xs leading-5 text-oai-gray-600 dark:text-oai-gray-300">{copy(editing.id ? "cloud_plans.key_keep" : "cloud_plans.key_hint")}</p>
+            <label className="block text-sm font-medium">{copy(editing.kind === "qianwen" ? "cloud_plans.qianwen_token" : "cloud_plans.key")}<Input type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="mt-1 w-full" value={editing.credential} onChange={event => setEditing(previous => ({ ...previous, credential: event.target.value }))} /></label>
+            <p className="text-xs leading-5 text-oai-gray-600 dark:text-oai-gray-300">{copy(editing.kind === "qianwen" ? "cloud_plans.qianwen_token_hint" : editing.id ? "cloud_plans.key_keep" : "cloud_plans.key_hint")}</p>
             <div className="flex flex-wrap gap-2"><Button type="submit" disabled={!editing.label.trim() || !editing.id && !editing.credential.trim()}>{copy("cloud_plans.connect")}</Button><Button type="button" variant="secondary" onClick={() => guarded(() => setEditing(null))}>{copy("shared.cancel")}</Button></div>
           </fieldset>
+          {editing.kind === "qianwen" ? <QianwenPlanLogin key={editing.id || "new"} account={editing} disabled={Boolean(phase)} canStart={() => !pending.current} onBusy={value => { loginPending.current = value; setLoginBusy(value); }} onSaved={value => { accept(value); setEditing(null); setNotice(copy("cloud_plans.login_saved")); }} /> : null}
         </form> : null}
         {inventory?.accounts.length === 0 && !editing ? <p className="text-sm text-oai-gray-600 dark:text-oai-gray-300">{copy("cloud_plans.empty")}</p> : null}
         <ul className="max-h-[32rem] divide-y divide-oai-gray-200 overflow-y-auto dark:divide-oai-gray-800">
@@ -96,7 +101,8 @@ export function CloudPlanPanel() {
             const stale = result?.stale || !result && row.stale;
             const queriedAt = result?.queriedAt || row.queriedAt;
             return <li key={row.id} className="space-y-3 py-4">
-              <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><div className="min-w-0"><h3 className="break-words text-sm font-semibold">{row.label}</h3><p className="text-xs text-oai-gray-600 dark:text-oai-gray-300">{copy("cloud_plans.ollama")}</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={() => void query(row)}>{copy("cloud_plans.query")}</Button><Button variant="secondary" disabled={busy} onClick={() => edit(row)}>{copy("cloud_plans.edit")}</Button><Button variant="secondary" disabled={busy} onClick={() => remove(row)}>{copy("cloud_plans.remove")}</Button></div></div>
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><div className="min-w-0"><h3 className="break-words text-sm font-semibold">{row.label}</h3><p className="text-xs text-oai-gray-600 dark:text-oai-gray-300">{copy(`cloud_plans.${row.kind}`)}</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy} onClick={() => void query(row)}>{copy("cloud_plans.query")}</Button><Button variant="secondary" disabled={busy} onClick={() => edit(row)}>{copy("cloud_plans.edit")}</Button><Button variant="secondary" disabled={busy} onClick={() => remove(row)}>{copy("cloud_plans.remove")}</Button></div></div>
+              {row.kind === "qianwen" ? <><p className="break-words text-xs leading-5 text-oai-gray-600 dark:text-oai-gray-300">{copy("cloud_plans.account_identity", { value: row.email || row.userId || copy("cloud_plans.unknown") })}</p><p className={`break-words text-xs leading-5 ${row.expired ? "text-amber-800 dark:text-amber-300" : "text-oai-gray-600 dark:text-oai-gray-300"}`}>{copy("cloud_plans.access_expiry", { date: stamp(row.expiresAt) })}</p></> : null}
               {failure ? <p role="alert" className="break-words text-sm leading-6 text-amber-800 dark:text-amber-300">{cloudPlanError({ code: failure })}</p> : null}
               {stale && quota ? <p className="text-xs leading-5 text-amber-800 dark:text-amber-300">{copy("cloud_plans.stale", { date: stamp(queriedAt) })}</p> : null}
               <CloudQuotaFacts quota={quota} />

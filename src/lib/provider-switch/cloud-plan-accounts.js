@@ -8,6 +8,8 @@ const { withFileLock, writeFileAtomic } = require("../fs");
 const paths = require("./paths");
 const environments = require("./config-environments");
 const ollama = require("../ollama-cloud-quota");
+const qianwen = require("../qianwen-plan");
+const { createLogin } = require("./qianwen-login");
 const fail = code => Object.assign(new Error(code), { code });
 const hash = value => crypto.createHash("sha256").update(value).digest("hex");
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -35,8 +37,9 @@ function createService(options = {}) {
     if (!value || value.version !== 1 || !Array.isArray(value.accounts) || value.accounts.length > 32) throw fail("CLOUD_PLAN_STORE");
     const ids = new Set();
     for (const row of value.accounts) {
-      if (!uuid.test(row.id) || ids.has(row.id) || row.kind !== "ollama" || typeof row.label !== "string" || !row.label.trim() || row.label.length > 120 || /[\x00-\x1f\x7f]/.test(row.label)) throw fail("CLOUD_PLAN_STORE");
+      if (!uuid.test(row.id) || ids.has(row.id) || !["ollama", "qianwen"].includes(row.kind) || typeof row.label !== "string" || !row.label.trim() || row.label.length > 120 || /[\x00-\x1f\x7f]/.test(row.label)) throw fail("CLOUD_PLAN_STORE");
       if (typeof row.credential !== "string" || !row.credential || row.credential.length > 4096 || /[\s\x00-\x1f\x7f]/.test(row.credential)) throw fail("CLOUD_PLAN_CREDENTIAL");
+      if (row.kind === "qianwen" && (row.expiresAt != null && (typeof row.expiresAt !== "string" || !Number.isFinite(Date.parse(row.expiresAt))) || ["email", "userId"].some(key => row[key] != null && (typeof row[key] !== "string" || row[key].length > 320 || /[\x00-\x1f\x7f]/.test(row[key]))))) throw fail("CLOUD_PLAN_STORE");
       ids.add(row.id);
     }
     return value;
@@ -61,7 +64,8 @@ function createService(options = {}) {
   const fingerprint = row => hash(JSON.stringify(row));
   function metadata(row) {
     const previous = cache.get(root() + "/" + row.id);
-    return { id: row.id, kind: row.kind, label: row.label, revision: fingerprint(row), configured: true, ...(previous?.fingerprint === fingerprint(row) ? { lastResult: previous.result || undefined, queriedAt: previous.at, ...(previous.error ? { lastError: previous.error, stale: true } : {}) } : {}) };
+    const expired = row.kind === "qianwen" && Boolean(row.expiresAt && Date.parse(row.expiresAt) <= Date.now());
+    return { id: row.id, kind: row.kind, label: row.label, revision: fingerprint(row), configured: true, ...(row.kind === "qianwen" ? { expiresAt: row.expiresAt || null, email: row.email || "", userId: row.userId || "", expired } : {}), ...(previous?.fingerprint === fingerprint(row) ? { lastResult: previous.result || undefined, queriedAt: previous.at, ...(previous.error || expired ? { lastError: expired ? "AUTH_EXPIRED" : previous.error, stale: true } : {}) } : {}) };
   }
   async function list() { const loaded = await load(); return { revision: loaded.revision, scope: loaded.scope, accounts: loaded.state.accounts.map(metadata) }; }
   async function locked(expected, expectedScope, action) {
@@ -80,30 +84,47 @@ function createService(options = {}) {
   }
   async function write(loaded) {
     validate(loaded.state); await boundary(file()); await current(loaded.root);
-    await writeFileAtomic(file(), JSON.stringify(loaded.state, null, 2) + "\n", { mode: 0o600, expectedContent: loaded.raw });
+    const text = JSON.stringify(loaded.state, null, 2) + "\n";
+    if (Buffer.byteLength(text) > 512 * 1024) throw fail("CLOUD_PLAN_LIMIT");
+    await writeFileAtomic(file(), text, { mode: 0o600, expectedContent: loaded.raw });
     await fs.chmod(file(), 0o600);
   }
-  function cancel(id) { const key = root() + "/" + id; active.get(key)?.controller.abort(); cache.delete(key); }
+  function cancel(id) { const key = root() + "/" + id; active.get(key)?.controller.abort(); cache.delete(key); login.cancelAccount(root(), id); }
+  function queryRow(row, signal) {
+    return row.kind === "qianwen" ? (options.qianwenQuery || qianwen.query)({ accessToken: row.credential, expiresAt: row.expiresAt, signal }) : (options.query || ollama.query)({ apiKey: row.credential, signal });
+  }
+  async function saveRow(row, revision, expectedScope, signal) {
+    return locked(revision, expectedScope, async loaded => {
+      signal?.throwIfAborted();
+      if (!loaded.state.accounts.some(value => value.id === row.id) && loaded.state.accounts.length >= 32) throw fail("CLOUD_PLAN_LIMIT");
+      loaded.state.accounts = [...loaded.state.accounts.filter(value => value.id !== row.id), row];
+      await write(loaded); cancel(row.id); return list();
+    });
+  }
+  const login = createLogin({ load, current, start: options.loginStart, poll: options.loginPoll, save: async (input, result, initial, signal) => {
+    const row = { id: input.id || crypto.randomUUID(), kind: "qianwen", label: input.label, credential: result.credential, expiresAt: result.expiresAt, email: result.email, userId: result.userId };
+    validate({ version: 1, accounts: [row] });
+    // Approval is the native credential grant; quota remains an explicit action.
+    return saveRow(row, initial.revision, initial.scope, signal);
+  } });
   async function connect(input, revision, expectedScope, signal) {
     if (connecting >= 2) throw fail("CLOUD_PLAN_LIMIT");
     connecting++;
     try {
-    if (input.kind !== undefined && input.kind !== "ollama") throw fail("CLOUD_PLAN_KIND");
+    if (input.kind !== undefined && !["ollama", "qianwen"].includes(input.kind)) throw fail("CLOUD_PLAN_KIND");
     if (typeof input.label !== "string") throw fail("CLOUD_PLAN_LABEL");
     const initial = await load();
     if (revision !== initial.revision || expectedScope !== initial.scope) throw fail("CLOUD_PLAN_STORE_CHANGED");
     const old = input.id ? initial.state.accounts.find(row => row.id === input.id) : null;
     if (input.id && !old) throw fail("CLOUD_PLAN_NOT_FOUND");
-    const row = { id: old?.id || crypto.randomUUID(), kind: "ollama", label: input.label?.trim(), credential: input.credential || old?.credential };
+    const kind = input.kind || old?.kind || "ollama";
+    if (old && kind !== old.kind) throw fail("CLOUD_PLAN_KIND");
+    const row = { ...(old || {}), id: old?.id || crypto.randomUUID(), kind, label: input.label?.trim(), credential: input.credential || old?.credential };
+    if (kind === "qianwen" && input.credential) { row.expiresAt = null; row.email = ""; row.userId = ""; }
     validate({ version: 1, accounts: [row] });
-    await (options.query || ollama.query)({ apiKey: row.credential, signal });
+    await queryRow(row, signal);
     signal?.throwIfAborted();
-    return await locked(revision, expectedScope, async loaded => {
-      signal?.throwIfAborted();
-      if (!old && loaded.state.accounts.length >= 32) throw fail("CLOUD_PLAN_LIMIT");
-      loaded.state.accounts = [...loaded.state.accounts.filter(value => value.id !== row.id), row];
-      await write(loaded); cancel(row.id); return list();
-    });
+    return await saveRow(row, revision, expectedScope, signal);
     } finally { connecting--; }
   }
   async function remove(id, revision, expectedScope) {
@@ -126,7 +147,7 @@ function createService(options = {}) {
     const controller = new AbortController(), requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     active.set(key, { controller });
     try {
-      const result = await (options.query || ollama.query)({ apiKey: row.credential, signal: requestSignal });
+      const result = await queryRow(row, requestSignal);
       requestSignal.throwIfAborted(); await current(loaded.root);
       const fresh = await load();
       if (fresh.revision !== loaded.revision) throw fail("CLOUD_PLAN_STORE_CHANGED");
@@ -143,7 +164,8 @@ function createService(options = {}) {
       return { ok: false, error: code, ...(last ? { lastGood: last.result, queriedAt: last.at, stale: true } : {}) };
     } finally { active.delete(key); }
   }
-  return { list, connect, remove, query, scope, load };
+  async function close() { for (const value of active.values()) value.controller.abort(); cache.clear(); await login.close(); }
+  return { list, connect, remove, query, scope, load, login, close };
 }
 let service;
-module.exports = { createService, getService: () => service ||= createService() };
+module.exports = { createService, getService: () => service ||= createService(), currentService: () => service };

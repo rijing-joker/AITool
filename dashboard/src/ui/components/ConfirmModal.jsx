@@ -17,6 +17,7 @@ export function ConfirmModal({
   cancelLabel,
   destructive = false,
   busy = false,
+  cancelWhileBusy = false,
   onConfirm,
   onCancel,
 }) {
@@ -24,7 +25,7 @@ export function ConfirmModal({
     <Dialog.Root
       open={open}
       onOpenChange={(next) => {
-        if (!next && !busy) onCancel?.();
+        if (!next && (!busy || cancelWhileBusy)) onCancel?.();
       }}
     >
       <Dialog.Portal>
@@ -49,7 +50,7 @@ export function ConfirmModal({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={busy}
+                disabled={busy && !cancelWhileBusy}
                 onClick={() => onCancel?.()}
               >
                 {cancelLabel}

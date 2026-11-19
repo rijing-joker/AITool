@@ -26,6 +26,7 @@ export function UnsavedChangesGuard({ dirty, busy = false }) {
       confirmLabel={copy("shared.unsaved.discard")}
       cancelLabel={copy("shared.unsaved.keep_editing")}
       busy={busy}
+      cancelWhileBusy
       onConfirm={() => blocker.proceed?.()}
       onCancel={() => blocker.reset?.()}
     />

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CloudPlanPanel, CloudQuotaFacts } from "./cloud-plan-panel";
 import { cloudPlanApi } from "../lib/cloud-plan-api";
 import { copy } from "../lib/copy";
-vi.mock("../lib/cloud-plan-api", () => ({ cloudPlanApi: { list: vi.fn(), connect: vi.fn(), query: vi.fn(), remove: vi.fn() } }));
+vi.mock("../lib/cloud-plan-api", () => ({ cloudPlanApi: { list: vi.fn(), connect: vi.fn(), query: vi.fn(), remove: vi.fn(), loginStart: vi.fn(), loginStatus: vi.fn(), loginCancel: vi.fn() } }));
 const routeFixture = "Other route fixture";
 const empty = { revision: "initial", scope: "scope", accounts: [] };
 const account = { id: "account", kind: "ollama", label: "Cloud fixture", revision: "credential-one", configured: true };
@@ -54,4 +54,17 @@ it("reopening cached failed accounts shows stale facts until a fresh successful 
   cloudPlanApi.list.mockResolvedValue({ ...saved, accounts: [{ ...account, lastResult: quota, queriedAt: 1795057200000, lastError: "AUTH_EXPIRED", stale: true }] });
   mount(); await open(); expect(await screen.findByRole("alert")).toHaveTextContent(copy("cloud_plans.error.expired")); expect(cloudPlanApi.query).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: copy("cloud_plans.query") })); await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+});
+it("keeps editing available when navigation is blocked by a pending Qwen approval", async () => {
+  cloudPlanApi.list.mockResolvedValue({ ...saved, accounts: [{ ...account, kind: "qianwen" }] });
+  const flow = { id: "fixture-login", status: "pending", url: "https://account.qianwenai.com/fixture", expiresAt: Date.now() + 300000 };
+  cloudPlanApi.loginStart.mockResolvedValue({ flow }); cloudPlanApi.loginCancel.mockResolvedValue({ flow: { ...flow, status: "canceled" } });
+  const router = mount(); await open(); await userEvent.click(screen.getByRole("button", { name: copy("cloud_plans.edit") }));
+  await userEvent.click(screen.getByRole("button", { name: copy("cloud_plans.login_start") })); await screen.findByRole("link", { name: copy("cloud_plans.login_open") });
+  await act(async () => router.navigate("/other")); const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: copy("shared.unsaved.discard") })).toBeDisabled();
+  await userEvent.click(within(dialog).getByRole("button", { name: copy("shared.unsaved.keep_editing") }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await userEvent.click(screen.getByRole("button", { name: copy("cloud_plans.login_cancel") })); await screen.findByText(copy("cloud_plans.login_canceled"));
+  expect(screen.getByRole("button", { name: copy("cloud_plans.connect") })).toBeEnabled();
 });

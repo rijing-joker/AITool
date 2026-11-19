@@ -23,8 +23,10 @@
 | U1 | 完成，`b8442f2` | 原生来源/旧记录分组、同快照详情、112 张实际 API 界面证据；来源修复评分 resolved/ship，文档比对完成 |
 | U2 | 完成，`66af872` | 独立核心/后台任务、真实 8.0.76 选路/工具/未知计量/退出清理；两项预览修复 resolved/ship，文档比对完成 |
 | L1 | 完成，`4a2999c` | scoped 命令库/API/界面、原生参数与事务回归；184 张最终截图，完整独立复核 ship，文档比对完成 |
-| O1 | 实现与本机验收完成，待普通提交 | 正式解析、scoped 账号/API、条目 Key；192 张最终图、完整独立复核 ship 与文档比对，真实云账号待验收 |
-| Q2、B1、D1、W1、X1 | 待实施 | 控制台额度、AGY 删除/Windows/ACP 专项 |
+| O1 | 实现与本机验收完成，`37af440` | 正式解析、scoped 账号/API、条目 Key；192 张最终图、完整独立复核 ship 与文档比对，真实云账号待验收 |
+| Q2 | 实现与本机验收完成，待普通提交 | 千问官方设备 PKCE 登录、独立私有账号/API、0–1 套餐窗口；184 图与完整独立复核 ship，真实账号待验收 |
+| B1 | 协议草稿，待接入 | 原生月配额与各额度包分别解析、控制台 Cookie/续期；4 项 fixtures 通过，账号/API/界面未接入 |
+| D1、W1、X1 | 待实施 | AGY 原生删除/Windows/ACP 专项 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
 
@@ -333,3 +335,15 @@ Node 24.22.0 最终全量 **5,177 通过、12 条件跳过、0 失败/取消**�
 最终生产 Dashboard + 实际鉴权 HTTP handlers + 隔离私有账号 + loopback 正式响应 fixtures 的 **192 张截图、128 次真实本地 API 请求、88 次模拟上游请求、0 浏览器错误**（`/tmp/aitool-continue-o1-final-browser.log`），覆盖简/繁 × 明/暗 × 1440/390 的 24 状态，包括重新打开过期账号不发云查询。正常/旧窗口/零/无套餐/过期/未知/dirty/保存/冲突/移除/键盘及供应商 own-key 状态都有检查。第一次 184 图矩阵之后补齐 cache failure 的跨页面状态；供应商照片改为完整名称加自然滚动偏移，移除完成等待内容和 paint 稳定，旧图/构建记录留 before-final/。最终强 stale 时间断言拒绝只有泛化段落的替代证据；主代理已查看首轮 12 图板和最终全部 8 reopened 原图、供应商聚焦/移除图片，PNG/SHA/解码与源码/构建快照保留本地 `.impeccable/review/20261118/cloud-plans/`。
 
 机械 detector 对四个 UI 目标仅运行一次，结果 `[]`（`/tmp/aitool-continue-o1-detector.json`）。新鲜上下文完整独立复核 disposition 为 **ship**，material_fixes 无；独立核验 192 PNG 的 SHA/CRC/完整解码/尺寸、16 个源文件和 537 个生产 build 文件，并查看全部 24 图板与代表性原图。独立文档比对发现 guide 对周期开始时间的展示描述不准确，现明确开始/结束都保留、界面只显示结束/重置时间；没有修改源代码。报告留本地 `finish-review.md` 与 `documentation-check.md`。没有 Ollama 真实账号/账单/余额、物理设备、屏幕阅读器或其他平台的凭据权限验收；本机 fixtures 不替代这些证据。普通 dev 提交不推送或发布。
+
+## Q2：千问控制台 Token Plan
+
+`qianwen-plan.js` / `cloud-plan-http.js` 按固定 Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` 实现正式设备 PKCE 授权、console token mint 和 QIANWENAI usage query。随机 client ID、S256 verifier 和固定 HTTPS issuer/审批 host 防止串用登录；回归直接比较发出的 challenge 与 verifier 哈希，兼容原生大/小写凭据及 HTTP 400 登录状态文本。Native access 没有 refresh token；缺身份/expiry 保持未知，月窗口不制造 30 天周期，原生 0–1 used fraction 只转换一次。详见 [指南](qianwen-token-plan.md)。
+
+账号与 O1 共用兼容 v1 的 scoped 私有 store，Qwen 凭据、设备授权与 API/模型/RAM Key 分开，不扫描或覆盖现有 Qwen CLI 登录。Device polling 在显式启动之后由服务端进行，status 只读本机；待授权取消、logout、scope/store 改变与 shutdown 阻止旧 grant 写回。锁内保存开始后返回 busy；已完成 flow 的旧 inventory 也要重验当前 store revision。官方 grant 保存后仍需显式查询额度，手工 console token 则在保存前验证。过期与失败保留带时间的 last-good，轮换/删除取消旧查询。所有新接口 local auth/no-store，凭据不进便携备份、analytics 或上传。
+
+界面沿用 Cloud plan accounts disclosure、共享 Select/Input/Button；按服务编辑并保留原始 revision。官方授权页、等待/取消/已授权保存、未知结果重查、denied/expired、身份与 expiry、不同原生窗口就近显示。首次浏览器验证发现 busy 导航确认连“继续编辑”也被禁用；共享 ConfirmModal 增加可选 `cancelWhileBusy`，仅草稿导航保护开启，让用户返回取消登录而不能提前放弃正在执行的 mutation。新增实际 data-router 交互回归验证此路径。
+
+当前 Node 24.22.0 全量 **5,191 通过、12 条件跳过、0 失败/取消**（`/tmp/aitool-q2-solo-two-node.log`），其中含独立未接入 B1 的 4 项 protocol fixtures。前端 **180 文件、1,336 项通过**（`/tmp/aitool-q2-final-full-ui.log`），最新相关 14 项与 backend 38 项也通过。类型、copy/locale/UI-hardcode/guardrails 与 production build 均通过；简/繁各 4,419 key 完整覆盖。初轮全量中的两个文件重写断言依赖同 tick 更新时间，现显式跨过文件系统时间粒度；notify marker 曾在子进程写入前被读成空文件，等待 helper 现等待内容并保留超时空文件以继续拒绝非预期执行。原断言未放宽，三文件独立提交 `d03225a`，专项 4 项通过。并行全量另出现既有 FTS worker 时序失败，独立两个 worker 全量通过；不把失败日志当绿色结果。
+
+最终生产 Dashboard + 真实鉴权 HTTP handlers + 隔离账号/正式响应 fixtures 完成 **184 张截图、223 次鉴权本地请求、168 次 loopback 上游调用、0 浏览器错误**（`/tmp/aitool-q2-browser-final.log`），23 状态全部覆盖简/繁 × 明/暗 × 1440/390，包括 pending 导航保护、键盘焦点、锁内 saving、取消/denied/expired、grant 保存、显式 query、原生窗口/零/未知、跨页面 stale 与 CAS draft 保留。最初 focus/导航弹窗调试失败未算通过；最终同名捕获全部重跑。主代理已查看全部 23 图板；全部 PNG 的 SHA/CRC/完整解码/尺寸及 15 源文件、537 production build 指纹匹配。机械 detector 对四个改动目标仅运行一次，结果 `[]`。新鲜独立完整界面复核 disposition 为 **ship**，material_fixes 无；独立文档比对核对 guide/PRODUCT/CLAUDE/index/notices、四图板与六原图，并直接验证最终状态修正，**比对完成，无剩余实质文档遗漏**。此文档代理使用 degraded 角色合同进行独立委派比对，没有重复完整图像审计或测试，既有 DESIGN/sidecar 漂移留存。证据留本地 `.impeccable/review/20261118/qianwen-plans/`，不进入提交。没有真实 Qwen 授权、套餐余额/账单、物理设备或屏幕阅读器证据；控制台响应 fixtures 不替代这些待验收项。本包普通 dev 提交不推送或发布。

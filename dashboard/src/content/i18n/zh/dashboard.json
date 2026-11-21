@@ -3208,5 +3208,18 @@
   "cloud_plans.qianfan_unnamed_plan": "名称未知的套餐",
   "cloud_plans.qianfan_unnamed_pack": "名称未知的额度包",
   "cloud_plans.qianfan_expired": "百度控制台登录已到期或被拒绝。重新登录百度控制台，使用新的 Cookie 请求头值更新此账号，然后再次查询。",
-  "cloud_plans.qianfan_credential_error": "检查账号名称和百度控制台 Cookie 请求头值。模型 Key 无法查询此额度。"
+  "cloud_plans.qianfan_credential_error": "检查账号名称和百度控制台 Cookie 请求头值。模型 Key 无法查询此额度。",
+  "clisessions.agy_recovery_title": "待恢复的原生会话",
+  "clisessions.agy_recovery_hint": "中断的删除保留了本机恢复资料。先恢复会话，再决定是否重新删除。",
+  "clisessions.agy_recovery_reload": "重新读取恢复记录",
+  "clisessions.agy_restore": "恢复会话",
+  "clisessions.agy_restored": "原生会话已恢复。再次删除前，请重新确认其当前状态。",
+  "clisessions.agy_error.busy": "此会话或其数据目录仍由本机客户端使用。关闭该客户端后再试。",
+  "clisessions.agy_error.changed": "原生数据或恢复记录已变化。重新读取后再确认。",
+  "clisessions.agy_error.conflict": "恢复目标已被外部修改。请保留这些改动，解决冲突后再重试。",
+  "clisessions.agy_error.schema": "原生会话索引不完整或格式尚未识别。请在 Antigravity 中处理此会话。",
+  "clisessions.agy_error.scope": "原生目录或恢复资料已变化。重新读取记录后再继续。",
+  "clisessions.agy_error.limit": "原生数据超出了本次操作可验证的范围。请在 Antigravity 中处理此会话。",
+  "clisessions.agy_error.pending": "删除未完成，已保留本机恢复记录。请先恢复会话再继续。",
+  "clisessions.agy_error.unavailable": "此平台的原生删除尚未验收。请在 Antigravity 中处理此会话。"
 }

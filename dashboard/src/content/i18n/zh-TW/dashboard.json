@@ -3267,5 +3267,18 @@
   "cloud_plans.qianfan_unnamed_plan": "名稱未知的套餐",
   "cloud_plans.qianfan_unnamed_pack": "名稱未知的額度包",
   "cloud_plans.qianfan_expired": "百度控制台登入已到期或被拒絕。重新登入百度控制台，使用新的 Cookie 請求標頭值更新此帳號，然後再次查詢。",
-  "cloud_plans.qianfan_credential_error": "檢查帳號名稱和百度控制台 Cookie 請求標頭值。模型 Key 無法查詢此額度。"
+  "cloud_plans.qianfan_credential_error": "檢查帳號名稱和百度控制台 Cookie 請求標頭值。模型 Key 無法查詢此額度。",
+  "clisessions.agy_recovery_title": "待恢復的原生會話",
+  "clisessions.agy_recovery_hint": "中斷的刪除保留了本機恢復資料。先恢復會話，再決定是否重新刪除。",
+  "clisessions.agy_recovery_reload": "重新讀取恢復記錄",
+  "clisessions.agy_restore": "恢復會話",
+  "clisessions.agy_restored": "原生會話已恢復。再次刪除前，請重新確認其目前狀態。",
+  "clisessions.agy_error.busy": "此會話或其資料目錄仍由本機客戶端使用。關閉該客戶端後再試。",
+  "clisessions.agy_error.changed": "原生資料或恢復記錄已變更。重新讀取後再確認。",
+  "clisessions.agy_error.conflict": "恢復目標已被外部修改。請保留這些改動，解決衝突後再重試。",
+  "clisessions.agy_error.schema": "原生會話索引不完整或格式尚未識別。請在 Antigravity 中處理此會話。",
+  "clisessions.agy_error.scope": "原生目錄或恢復資料已變更。重新讀取記錄後再繼續。",
+  "clisessions.agy_error.limit": "原生資料超出了本次操作可驗證的範圍。請在 Antigravity 中處理此會話。",
+  "clisessions.agy_error.pending": "刪除未完成，已保留本機恢復記錄。請先恢復會話再繼續。",
+  "clisessions.agy_error.unavailable": "此平台的原生刪除尚未驗收。請在 Antigravity 中處理此會話。"
 }

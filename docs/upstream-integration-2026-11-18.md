@@ -25,8 +25,9 @@
 | L1 | 完成，`4a2999c` | scoped 命令库/API/界面、原生参数与事务回归；184 张最终截图，完整独立复核 ship，文档比对完成 |
 | O1 | 实现与本机验收完成，`37af440` | 正式解析、scoped 账号/API、条目 Key；192 张最终图、完整独立复核 ship 与文档比对，真实云账号待验收 |
 | Q2 | 实现与本机验收完成，`a9545b2` | 千问官方设备 PKCE 登录、独立私有账号/API、0–1 套餐窗口；184 图与完整独立复核 ship，真实账号待验收 |
-| B1 | 实现与本机验收完成，待普通提交 | 独立 Cookie 账号、月配额与各额度包、续期/CAS/失效恢复；224 张最终图，三项复评分 resolved/ship，文档比对完成；真实账号待验收 |
-| D1、W1、X1 | 待实施 | AGY 原生删除/Windows/ACP 专项 |
+| B1 | 实现与本机验收完成，`ce11d71` | 独立 Cookie 账号、月配额与各额度包、续期/CAS/失效恢复；224 张最终图，三项复评分 resolved/ship，文档比对完成；真实账号待验收 |
+| D1 | 实现与 Linux 验收完成 | 原生锁/事务/私有恢复，官方 CLI 重开证据；104 图与完整独立复核 ship、文档比对；其他平台待验收 |
+| W1、X1 | 待实施 | Windows AGY 默认账号与独立 ACP 上游专项 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
 
@@ -359,3 +360,17 @@ Node 24.22.0 最终全量 **5,177 通过、12 条件跳过、0 失败/取消**�
 `scripts/acceptance/qianfan-plan-ui.mjs` 使用生产 Dashboard、真实本地鉴权 HTTP API 和隔离的官方响应 fixtures：最终 224 张截图、160 次鉴权请求、192 次隔离上游响应，零浏览器错误，覆盖简/繁、明/暗、1440/390 的八种组合及 28 个状态。源码 12 个、构建 537 个资产与最终截图指纹一致。复核发现末尾包的上下文丢失、Cookie 错误文案和浅色焦点对比三项；修正后完整矩阵重跑。原始完整独立复审覆盖 28 个八图板与 16 张原图；后续复评分因 50 图上下文上限改由新的独立上下文执行，只评分三项修正，全部 resolved/ship。最终浅/深焦点实测 5.254:1 / 7.068:1；文档比对完成，保留现有设计系统。证据在本地 `.impeccable/review/20261118/qianfan-plans/`，不提交截图。
 
 没有真实百度账号、真实登录/计费/跨实际会话续期、物理设备或屏幕阅读器证据；这些继续待验收，fixtures 不替代真实额度正确性。D1、W1、X1 独立继续实施。
+
+## D1：Linux 原生 AGY 会话删除与恢复
+
+`agy-session-delete.js` 只开放 Linux native-cli/managed-cli UUID transcript。系统 flock 的继承描述符保持原生 presence 锁；同用户原生进程/打开文件检查补足官方 ACP 不持有旧 lease 的情况。确认包含 brain、独立 DB/伴随文件、annotations、summary DB/WAL/SHM、legacy index 和根范围，文件/SQLite 写入前重验。按 protobuf map key 与 SQLite conversation_id 删除，trajectory/root/fork-parent 都作为引用保留；较新 SQLite raw_summary、没有 legacy protobuf 的原生变体已支持。
+
+先 flush 私有备份、目录和 manifest，再原子移入所选原生文件、更新 index、提交 SQL。多阶段失败恢复原数据；外部冲突保留 journal。恢复读取在分配前限制尺寸、拒绝重定向/特殊文件，并重新验证配置范围、目录和共享 DB 的 inode。事务完成后的清理失败不触发回滚；worker 超时先确认 worker 停止，再释放父进程的原生 lease。恢复 GET/POST 都要求本地鉴权且 no-store，GET 不返回正文或 SQL 行。界面在空历史列表仍可恢复，失败保留记录、显式重新载入强版本，重复点击只启动一次操作。共享 summary/index 变化使同根批量后续项的旧确认失效；逐项报告后重新预览，不自动替换用户确认的版本。详见 [原生删除合同](agy-session-delete.md)。
+
+北京时间 2026-11-22 验证：Node 24.22.0 全量 **5,216 通过、12 条件跳过、0 失败/取消**；前端全量 **181 文件、1,346 项全部通过**。新增批量边界和最终 journal/worker 加固后的相关 **51 项通过**；会话页 **38 项通过**。typecheck、copy/locale/UI-hardcode/guardrails、生产构建与 diff 检查均通过。最初全量有一项既有 Command Code 等长重写测试落在同一文件系统 tick，显式更新时间后原有 69 项断言通过，独立提交 `3b227aa`；后续全量通过。日志 `/tmp/aitool-d1-full-node-final.log`、`/tmp/aitool-d1-full-ui-final.log`、`/tmp/aitool-d1-final-related.log`。
+
+`agy-session-delete-native.cjs` 以绝对路径调用已校验官方 Linux **1.5.14**，使用明确的临时原生目录、合成 API key 和 loopback Gemini 响应，真实生成两会话的 DB/transcript。活跃客户端拒绝删除、关闭后删除一项、重新启动官方 ACP session/list 未复活该 ID，其他原生行字节保持不变。最终复跑 `/tmp/aitool-d1-official-final.log` 与本地 `official-native-report.json`。这是原生 ACP 的存储/重开证据，没有真实账号/账单或交互 CLI 首次条款接受。
+
+生产 Dashboard 和真实鉴权 handlers 的最终隔离验收 **104 张有效截图、144 次本地请求、0 浏览器错误**，覆盖 13 状态与简/繁 × 明/暗 × 1440/390。测试注入真实提交后中断、外部替换和过期 manifest，确认空历史恢复、冲突字节不变和单次重试；初期 harness 的语言键/hover/禁用 FTS fixture 修正不计入通过证据，最终矩阵全部重跑。17 源文件、537 构建资产、104 PNG 完整解码和摘要匹配；主代理查看全部 13 八图板。机械 detector 只运行一次，结果 `[]`。新鲜独立复核依据 generated finish-reviewer fallback contract 完成五节审查，disposition 为 ship、material_fixes 无；独立文档比对完成，既有设计系统保持不变。证据保留本地 `.impeccable/review/20261118/agy-delete/`，不提交截图。
+
+macOS/Windows 的真实删除锁/存储、物理设备和屏幕阅读器保持待验收，相关删除能力关闭。W1 与 X1 继续独立实施，D1 不向 T3 ACP 根传播删除能力。

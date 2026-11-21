@@ -60,6 +60,10 @@ const identity = (session) => ({
   sessionId: session.sessionId,
   sourcePath: session.sourcePath,
 });
+function nativeOperationMessage(message) {
+  const key = /AGY_DELETE_BUSY|NATIVE_LOCK_BUSY/.test(message) ? "busy" : /AGY_DELETE_CHANGED|RECOVERY_CHANGED/.test(message) ? "changed" : /RECOVERY_CONFLICT/.test(message) ? "conflict" : /UNKNOWN_INDEX|UNKNOWN_SCHEMA|AGY_DELETE_IDENTITY/.test(message) ? "schema" : /PATH_CHANGED|RECOVERY_INVALID/.test(message) ? "scope" : /AGY_DELETE_LIMIT/.test(message) ? "limit" : /RECOVERY_REQUIRED/.test(message) ? "pending" : /NATIVE_LOCK_|PLATFORM_UNVERIFIED/.test(message) ? "unavailable" : null;
+  return key ? copy(`clisessions.agy_error.${key}`) : message;
+}
 
 function LocalCliSessionsPage() {
   const location = useLocation(),
@@ -97,6 +101,8 @@ function LocalCliSessionsPage() {
     sessionsController = useRef(null),
     transcriptController = useRef(null),
     opener = useRef(null);
+  const operationPending = useRef(false), recoveryController = useRef(null);
+  const [recoveries, setRecoveries] = useState([]), [recoveryError, setRecoveryError] = useState(null), [recoveryLoading, setRecoveryLoading] = useState(false);
   const availableApps = useMemo(
     () => (apps ?? []).filter((app) => app.available),
     [apps],
@@ -112,6 +118,20 @@ function LocalCliSessionsPage() {
       ? requestedApp
       : defaultApp;
   const contentSearch = useSessionContentSearch(query, activeApp);
+  const loadRecovery = useCallback(async () => {
+    recoveryController.current?.abort();
+    const controller = new AbortController(); recoveryController.current = controller;
+    setRecoveryLoading(true);
+    try {
+      const data = await sessionRequest("/recovery", undefined, "GET", controller.signal);
+      if (!controller.signal.aborted) { setRecoveries(data.records || []); setRecoveryError(null); }
+    } catch (error) { if (!controller.signal.aborted) setRecoveryError(nativeOperationMessage(error.message)); }
+    finally { if (!controller.signal.aborted) setRecoveryLoading(false); }
+  }, []);
+  useEffect(() => {
+    if (operationAvailable && ["agy", "all"].includes(activeApp)) void loadRecovery();
+    return () => recoveryController.current?.abort();
+  }, [operationAvailable, activeApp, loadRecovery]);
   const selectedId = routeParams.get("session"),
     selectedApp = routeParams.get("sessionApp") || activeApp;
   const selected =
@@ -516,6 +536,7 @@ function LocalCliSessionsPage() {
     (row) => selectedKeys.has(sessionKey(row)) && canDelete(row),
   );
   const askDelete = async (targets) => {
+    if (operationPending.current) return; operationPending.current = true;
     setDeletion({ items: [], errors: [] });
     setOperationBusy(true);
     setOperationError(null);
@@ -530,10 +551,12 @@ function LocalCliSessionsPage() {
     } catch (error) {
       setDeletion({ items: [], errors: [{ error: error.message }] });
     } finally {
+      operationPending.current = false;
       setOperationBusy(false);
     }
   };
   const confirmDelete = async () => {
+    if (operationPending.current) return; operationPending.current = true;
     setOperationBusy(true);
     try {
       const data = await sessionRequest("/delete", {
@@ -564,14 +587,27 @@ function LocalCliSessionsPage() {
         setDeletion(null);
         setNotice(copy("clisessions.deleted", { count: removed.size }));
       }
+      if (data.outcomes.some(row => row.app === "agy")) await loadRecovery();
     } catch (error) {
       setDeletion((current) => ({
         ...current,
         errors: [{ error: error.message }],
       }));
     } finally {
+      operationPending.current = false;
       setOperationBusy(false);
     }
+  };
+  const restoreSession = async record => {
+    if (operationPending.current) return; operationPending.current = true; setOperationBusy(true);
+    try {
+      await sessionRequest("/recover", record);
+      setDeletion(null); setNotice(copy("clisessions.agy_restored"));
+      await loadRecovery(); await loadSessions();
+    } catch (error) {
+      setRecoveryError(nativeOperationMessage(error.message));
+      setDeletion(current => current ? { ...current, errors: [{ ...record, error: error.message, recovery: { id: record.recoveryId, revision: record.recoveryRevision, sourcePath: record.sourcePath, sessionId: record.sessionId } }] } : current);
+    } finally { operationPending.current = false; setOperationBusy(false); }
   };
   const sourceOptions = [
     {
@@ -612,6 +648,13 @@ function LocalCliSessionsPage() {
           {notice}
         </div>
       ) : null}
+      {operationAvailable && ["agy", "all"].includes(activeApp) && (recoveries.length || recoveryError) ? <section aria-labelledby="agy-recovery-title" aria-busy={recoveryLoading || operationBusy} className="shrink-0 border-b border-oai-gray-200 px-4 py-3 dark:border-oai-gray-800">
+        <h2 id="agy-recovery-title" className="text-sm font-semibold">{copy("clisessions.agy_recovery_title")}</h2>
+        <p className="mt-1 text-xs cs-muted">{copy("clisessions.agy_recovery_hint")}</p>
+        {recoveryError ? <div className="mt-2 flex flex-wrap items-center gap-2"><p role="alert" className="min-w-0 break-words text-sm cs-danger-text">{recoveryError}</p><button type="button" className="cs-button min-h-10" disabled={operationBusy || recoveryLoading} onClick={() => void loadRecovery()}>{copy("clisessions.agy_recovery_reload")}</button></div> : null}
+        {recoveryLoading ? <p role="status" className="mt-2 text-sm cs-muted">{copy("clisessions.loading")}</p> : null}
+        <ul className="mt-2 max-h-40 overflow-y-auto">{recoveries.map(record => <li key={record.recoveryId} className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2"><span className="min-w-0 break-all text-sm">{record.sessionId}</span><button type="button" className="cs-button min-h-10" disabled={operationBusy || recoveryLoading} onClick={() => void restoreSession(record)}>{copy("clisessions.agy_restore")}</button></li>)}</ul>
+      </section> : null}
       <div
         hidden={Boolean(selected)}
         className={selected ? "hidden" : "flex min-h-0 flex-1 flex-col"}
@@ -1000,14 +1043,17 @@ function LocalCliSessionsPage() {
           </p>
         ))}
         {deletion?.errors.map((item, index) => (
+          <div key={index}>
           <p
             role="alert"
             key={index}
             className="mb-2 break-words text-sm cs-danger-text"
           >
             {item.sessionId ? `${item.sessionId}: ` : ""}
-            {item.error}
+            {nativeOperationMessage(item.error)}
           </p>
+          {item.recovery ? <button type="button" className="cs-button mb-2 min-h-10" disabled={operationBusy} onClick={() => void restoreSession({ app: "agy", sessionId: item.recovery.sessionId || item.sessionId, sourcePath: item.recovery.sourcePath || item.sourcePath, recoveryId: item.recovery.id, recoveryRevision: item.recovery.revision })}>{copy("clisessions.agy_restore")}</button> : null}
+          </div>
         ))}
       </SessionDialog>
       <SessionDialog

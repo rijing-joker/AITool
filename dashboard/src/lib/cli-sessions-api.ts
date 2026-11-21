@@ -53,13 +53,15 @@ export async function sessionRequest(
   path: string,
   body?: unknown,
   method = "POST",
+  signal?: AbortSignal,
 ) {
   const response = await fetch(
     `/api/cli-sessions${path}`,
     body === undefined
-      ? { cache: "no-store" }
+      ? { cache: "no-store", signal, ...(method === "GET" ? { headers: await getLocalApiAuthHeaders() } : {}) }
       : {
           method,
+          signal,
           headers: {
             ...(await getLocalApiAuthHeaders()),
             "content-type": "application/json",

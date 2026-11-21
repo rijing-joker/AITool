@@ -27,6 +27,8 @@ Settings/history mutations and native launches require existing local authentica
 
 AGY/MCode/DSH/Copilot deletion remains in native apps. Codex removes only the selected thread's pages/compressed siblings and refuses parent sources needed by children. SQLite deletion uses native keys and a transaction. OMP artifacts are removed with their parent. File staging is outside registered transcript roots, so temporary/recovery copies do not become new usage sessions; conflicts retain recovery files. History removal never clears analytics buckets. Local FTS stays opt-in, capped at 256 MiB, rebuilt on schema changes and erased on opt-out.
 
+The later [D1 extension](agy-session-delete.md) enables closed Linux native-cli/managed-cli AGY histories after OS-lock and exact-key checks, with durable private recovery. Other AGY roots/platforms remain blocked. Authenticated `GET /recovery` lists pending native records without bodies, even with no history rows; `POST /recover` requires the manifest's fresh strong revision.
+
 Deletion previews include OMP artifact directories and backups; their recursive file inventory participates in the confirmation revision. Batch selections sharing a SQLite database are validated together and deleted in one transaction, with the whole database group rolled back on failure. OpenClaw batches stage the selected transcripts and update their shared agent index once. Native writes after a preview still require fresh confirmation. Pi-format inline images (`data` / `mimeType`) use the same bounded, revision-checked image references as other raster attachments.
 
 ## Verification and remaining platform limits

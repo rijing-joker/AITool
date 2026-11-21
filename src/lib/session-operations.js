@@ -8,10 +8,13 @@ const { withFileLock, writeFileAtomic } = require("./fs");
 const sources = require("./session-sources");
 const BLOCKED_DELETE = new Set(["agy", "mcode", "dsh", "copilot"]);
 function capabilities(session) {
+  const agy = session.appId === "agy" && process.platform === "linux" &&
+    ["native-cli", "managed-cli"].includes(session.nativeRootKind) &&
+    /[/\\]antigravity-cli[/\\]brain[/\\][a-f0-9-]{36}[/\\]\.system_generated[/\\]logs[/\\]transcript(?:_full)?\.jsonl$/i.test(session.sourcePath || "");
   return {
     canDelete:
-      Boolean(session.sourcePath) && !BLOCKED_DELETE.has(session.appId),
-    deleteReason: BLOCKED_DELETE.has(session.appId)
+      Boolean(session.sourcePath) && (agy || !BLOCKED_DELETE.has(session.appId)),
+    deleteReason: !agy && BLOCKED_DELETE.has(session.appId)
       ? `native_${session.appId}`
       : session.sourcePath
         ? null
@@ -152,6 +155,14 @@ async function deletionFiles(options, row) {
   return [...new Set(files)];
 }
 async function previewDelete(options) {
+  if (options.app === "agy") {
+    const row = await selected(options);
+    if (!row.canDelete) throw new Error("Delete this session in its native agy application");
+    return withAgyLease(options, async ctx => {
+      const value = await require("./session-worker").run({ type: "agyInspect", context: ctx });
+      return { app: "agy", sourcePath: ctx.source, sessionId: ctx.id, title: row.title, revision: value.revision, files: value.entries.filter(row => !row.directory && !row.missing).length };
+    });
+  }
   const row = await selected(options, { deleting: true });
   if (!row.canDelete)
     throw new Error(
@@ -347,15 +358,45 @@ async function deleteGroup(items, store) {
   });
 }
 async function deleteSession(options) {
+  if (options.app === "agy") {
+    if (typeof options.revision !== "string" || !options.revision) throw Object.assign(new Error("Confirm deletion before removing a session"), { status: 409 });
+    return withAgyLease(options, async ctx => {
+      await require("./session-worker").run({ type: "agyDelete", context: ctx, revision: options.revision });
+      require("./sessions").invalidateSession("agy", ctx.source); return true;
+    });
+  }
   return deleteGroup([options], await deletionStore(options));
+}
+async function withAgyLease(options, action) {
+  if (process.platform !== "linux") throw Object.assign(new Error("AGY_DELETE_PLATFORM_UNVERIFIED"), { status: 409 });
+  const ctx = await require("./agy-session-delete").context(options);
+  const directory = path.dirname(ctx.presence);
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  if ((await fs.lstat(directory)).isSymbolicLink() || await fs.realpath(directory) !== directory) throw new Error("AGY_DELETE_PATH_CHANGED");
+  await require("./provider-switch/agy-fs").privateDirectory(ctx.journalRoot, ctx.journalRoot);
+  return withFileLock(path.join(ctx.journalRoot, "lifecycle"), () => require("./native-advisory-lock").withLock(ctx.presence, async lease => {
+    await lease.assertHeld(); await require("./agy-session-occupancy").assertClosed(ctx);
+    const result = await action(ctx); await lease.assertHeld(); return result;
+  }));
+}
+async function restoreAgySession(options) {
+  if (!require("./agy-summary-index").uuid.test(options.recoveryId) || typeof options.recoveryRevision !== "string") throw new Error("AGY_DELETE_RECOVERY_INVALID");
+  return withAgyLease(options, async ctx => {
+    const result = await require("./session-worker").run({ type: "agyRestore", context: ctx, id: options.recoveryId, revision: options.recoveryRevision });
+    require("./sessions").invalidateSession("agy", ctx.source); return result;
+  });
 }
 async function deleteSessions(items) {
   const groups = new Map(), outcomes = new Array(items.length);
   const outcome = (item, error) => ({
     app: item.app, sessionId: item.sessionId, sourcePath: item.sourcePath,
-    ok: !error, ...(error ? { error: error.message, status: error.status || 400 } : {}),
+    ok: !error, ...(error ? { error: error.message, status: error.status || 400, ...(error.recovery ? { recovery: error.recovery } : {}) } : {}),
   });
   for (const [index, item] of items.entries()) {
+    if (item.app === "agy") {
+      try { await deleteSession(item); outcomes[index] = outcome(item); } catch (error) { outcomes[index] = outcome(item, error); }
+      continue;
+    }
     try {
       const store = await deletionStore(item);
       if (!groups.has(store.key)) groups.set(store.key, { store, entries: [] });
@@ -673,6 +714,7 @@ module.exports = {
   previewDelete,
   deleteSession,
   deleteSessions,
+  restoreAgySession,
   terminalSettings,
   saveSettings,
   launch,

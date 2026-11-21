@@ -234,10 +234,10 @@ async function list(app, home, env, validate) {
         if (app === "kimi") id = path.basename(path.dirname(path.dirname(path.dirname(file))));
         if (result.some(row => row.sessionId === sessionIdentity(id))) continue;
         const summary = summaries.get(sessionIdentity(id)); summaries.delete(sessionIdentity(id));
-        result.push(summary ? { ...summary, sourcePath: file, ...(app === "agy" ? { resumeDirectory: dir, resumeCommand: resume(id, file) } : {}) } : meta(app, sessionIdentity(id), file, read, { projectDir: read.cwd || null, ...(read.title ? {title:read.title} : {}),
+        result.push({ ...(summary ? { ...summary, sourcePath: file, ...(app === "agy" ? { resumeDirectory: dir, resumeCommand: resume(id, file) } : {}) } : meta(app, sessionIdentity(id), file, read, { projectDir: read.cwd || null, ...(read.title ? {title:read.title} : {}),
           createdAt: cached.times.length ? cached.times.reduce((a,b) => Math.min(a,b)) : null,
           lastActiveAt: cached.times.length ? cached.times.reduce((a,b) => Math.max(a,b)) : null,
-          resumeCommand: app === "pi" ? `pi --session '${file.replaceAll("'", "'\\''")}'` : app === "opencode" ? `opencode -s ${id}` : resume(id, file) }));
+          resumeCommand: app === "pi" ? `pi --session '${file.replaceAll("'", "'\\''")}'` : app === "opencode" ? `opencode -s ${id}` : resume(id, file) })), ...(app === "agy" ? { nativeRootKind: nativeRoot.kind } : {}) });
       } catch { /* Corrupt/unreadable sessions are not fabricated. */ }
     }
     if (app !== "agy") for (const summary of summaries.values()) if (!result.some(row => row.sessionId === summary.sessionId)) result.push(summary);

@@ -4454,3 +4454,16 @@ cloud_plans.qianfan_unnamed_plan,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan
 cloud_plans.qianfan_unnamed_pack,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_unnamed_pack,Unnamed pack,,active
 cloud_plans.qianfan_expired,cloud_plans,LimitsPage,CloudPlanPanel,qianfan_expired,"The Baidu console session expired or was rejected. Sign in to the Baidu console, update this account with its new Cookie header value, then query again.",,active
 cloud_plans.qianfan_credential_error,cloud_plans,LimitsPage,CloudPlanPanel,qianfan_credential_error,Check the account name and Baidu console Cookie header value. Model keys cannot query this quota.,,active
+clisessions.agy_recovery_title,clisessions,CliSessionsPage,CliSessionsPage,agy_recovery_title,Native sessions awaiting recovery,,active
+clisessions.agy_recovery_hint,clisessions,CliSessionsPage,CliSessionsPage,agy_recovery_hint,An interrupted deletion retained local recovery data. Restore the session before trying to delete it again.,,active
+clisessions.agy_recovery_reload,clisessions,CliSessionsPage,CliSessionsPage,agy_recovery_reload,Reload recovery records,,active
+clisessions.agy_restore,clisessions,CliSessionsPage,CliSessionsPage,agy_restore,Restore session,,active
+clisessions.agy_restored,clisessions,CliSessionsPage,CliSessionsPage,agy_restored,The native session was restored. Confirm its current state before deleting it again.,,active
+clisessions.agy_error.busy,clisessions,CliSessionsPage,CliSessionsPage,busy,The session or its data directory is still used by a local client. Close that client and try again.,,active
+clisessions.agy_error.changed,clisessions,CliSessionsPage,CliSessionsPage,changed,Native data or the recovery record changed. Reload and confirm again.,,active
+clisessions.agy_error.conflict,clisessions,CliSessionsPage,CliSessionsPage,conflict,The restore destination changed outside AiTool. Preserve those changes and resolve the conflict before retrying.,,active
+clisessions.agy_error.schema,clisessions,CliSessionsPage,CliSessionsPage,schema,The native session index is incomplete or its format is not recognized. Handle this session in Antigravity.,,active
+clisessions.agy_error.scope,clisessions,CliSessionsPage,CliSessionsPage,scope,The native directory or recovery data changed. Reload records before continuing.,,active
+clisessions.agy_error.limit,clisessions,CliSessionsPage,CliSessionsPage,limit,The native data exceeds the verified limits for this operation. Handle this session in Antigravity.,,active
+clisessions.agy_error.pending,clisessions,CliSessionsPage,CliSessionsPage,pending,Deletion did not finish. Local recovery records were retained; restore the session before continuing.,,active
+clisessions.agy_error.unavailable,clisessions,CliSessionsPage,CliSessionsPage,unavailable,Native deletion is not verified on this platform. Handle this session in Antigravity.,,active

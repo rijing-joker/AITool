@@ -1111,6 +1111,80 @@ it("requires a fresh deletion preview and sends its revision only after confirma
   expect(JSON.parse(request[1].body).items[0]).toEqual({ app: "claude", sessionId: session.sessionId, sourcePath: session.sourcePath, revision: "confirmed-v1" });
 });
 
+const recoveryRecord = { app: "agy", sessionId: "11111111-1111-4111-8111-111111111111", sourcePath: "/fixture/brain/11111111-1111-4111-8111-111111111111/.system_generated/logs/transcript_full.jsonl", recoveryId: "22222222-2222-4222-8222-222222222222", recoveryRevision: "recovery-v1" };
+function recoveryFetch(handler, rows = []) {
+  return vi.fn(async (url, options) => {
+    if (url === "/api/cli-sessions") return { json: async () => ({ ok: true, schemaVersion: 2, apps: [{ id: "agy", available: true }] }) };
+    if (String(url).startsWith("/api/cli-sessions/list")) return { json: async () => ({ ok: true, sessions: rows }) };
+    if (url === "/api/cli-sessions/recovery" || url === "/api/cli-sessions/recover") return { ok: true, ...await handler(url, options) };
+    return { json: async () => ({ ok: true, enabled: false, terminals: [] }) };
+  });
+}
+it("restores a pending native record after restart even with no history rows, and rejects duplicate clicks", async () => {
+  let resolveRestore, restored = false;
+  const ready = new Promise(resolve => { resolveRestore = resolve; });
+  const fetchMock = recoveryFetch(async url => {
+    if (url.endsWith("/recovery")) return { json: async () => ({ ok: true, records: restored ? [] : [recoveryRecord] }) };
+    await ready; restored = true; return { json: async () => ({ ok: true, restored: true }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<CliSessionsPage />, ["/cli-sessions?app=agy"]);
+  await screen.findByText("clisessions.empty");
+  const button = await screen.findByRole("button", { name: "clisessions.agy_restore" });
+  fireEvent.click(button); fireEvent.click(button);
+  await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/recover"))).toHaveLength(1));
+  expect(button).toBeDisabled();
+  const request = fetchMock.mock.calls.find(([url]) => url.endsWith("/recover"));
+  expect(JSON.parse(request[1].body)).toEqual(recoveryRecord);
+  await act(async () => { resolveRestore(); await ready; });
+  await screen.findByText("clisessions.agy_restored");
+  expect(screen.queryByText(recoveryRecord.sessionId)).not.toBeInTheDocument();
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith("/api/cli-sessions/list"))).toHaveLength(2);
+});
+it("keeps a failed recovery for explicit retry and reloads its revision after a conflict", async () => {
+  let revision = "recovery-v1", attempts = 0;
+  const fetchMock = recoveryFetch(async (url, options) => {
+    if (url.endsWith("/recovery")) return { json: async () => ({ ok: true, records: [{ ...recoveryRecord, recoveryRevision: revision }] }) };
+    attempts++;
+    if (attempts === 1) return { ok: false, json: async () => ({ ok: false, error: "AGY_DELETE_RECOVERY_CONFLICT" }) };
+    expect(JSON.parse(options.body).recoveryRevision).toBe("recovery-v2");
+    return { json: async () => ({ ok: true, restored: true }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<CliSessionsPage />, ["/cli-sessions?app=agy"]);
+  fireEvent.click(await screen.findByRole("button", { name: "clisessions.agy_restore" }));
+  await screen.findByRole("alert");
+  expect(screen.getByRole("alert")).toHaveTextContent("clisessions.agy_error.conflict");
+  expect(screen.getByText(recoveryRecord.sessionId)).toBeInTheDocument();
+  revision = "recovery-v2";
+  fireEvent.click(screen.getByRole("button", { name: "clisessions.agy_recovery_reload" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole("button", { name: "clisessions.agy_restore" }));
+  await screen.findByText("clisessions.agy_restored");
+  expect(attempts).toBe(2);
+});
+it.each([["AGY_DELETE_BUSY", "busy"], ["AGY_DELETE_RECOVERY_CHANGED", "changed"], ["AGY_DELETE_UNKNOWN_SCHEMA", "schema"], ["AGY_DELETE_PATH_CHANGED", "scope"]])("localizes native recovery failure %s and preserves the record", async (error, key) => {
+  const fetchMock = recoveryFetch(async url => ({ ok: !url.endsWith("/recover"), json: async () => url.endsWith("/recovery") ? { ok: true, records: [recoveryRecord] } : { ok: false, error } }));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<CliSessionsPage />, ["/cli-sessions?app=agy"]);
+  fireEvent.click(await screen.findByRole("button", { name: "clisessions.agy_restore" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(`clisessions.agy_error.${key}`);
+  expect(screen.getByText(recoveryRecord.sessionId)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "clisessions.agy_restore" })).not.toBeDisabled();
+});
+it("aborts stale recovery inventory reads when leaving the native source", async () => {
+  let signal;
+  const fetchMock = recoveryFetch(async (url, options) => {
+    signal = options.signal;
+    return new Promise(() => {});
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const view = render(<CliSessionsPage />, ["/cli-sessions?app=agy"]);
+  await waitFor(() => expect(signal).toBeInstanceOf(AbortSignal));
+  view.unmount();
+  expect(signal.aborted).toBe(true);
+});
+
 it("copies all lazy text blocks from a single message without losing the earlier block", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });

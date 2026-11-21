@@ -17,14 +17,15 @@ function drain() {
     });
     let settled = false;
     const timer = setTimeout(() => {
-      void worker.terminate();
-      reject(new Error("Session operation timed out"));
+      // Native callers retain their advisory lease until the worker has
+      // actually stopped, including an interrupted recovery transaction.
+      void worker.terminate().then(() => reject(new Error("Session operation timed out")), reject);
     }, 60000);
     worker.once("message", (value) => {
       settled = true;
       value.error
         ? reject(
-            Object.assign(new Error(value.error), { status: value.status }),
+            Object.assign(new Error(value.error), { status: value.status, code: value.code, recovery: value.recovery }),
           )
         : resolve(value.result);
     });
@@ -49,6 +50,17 @@ function run(job) {
 }
 async function execute(job) {
   if (job.type === "parse") return require("./sessions").parseTranscript(job);
+  if (job.type === "agyInspect") return require("./agy-session-delete").inspect(job.context);
+  if (job.type === "agyDelete") return require("./agy-session-delete").execute(job.context, job.revision);
+  if (job.type === "agyRestore") {
+    const fs = require("node:fs/promises"), path = require("node:path"), native = require("./agy-session-delete");
+    const dir = path.join(job.context.journalRoot, job.id), file = path.join(dir, "manifest.json");
+    const directory = await fs.lstat(dir);
+    if (!directory.isDirectory() || directory.isSymbolicLink() || await fs.realpath(dir) !== dir) throw new Error("AGY_DELETE_RECOVERY_INVALID");
+    const { bytes, manifest } = await native.readManifest(dir);
+    if (native.hash(bytes) !== job.revision) throw Object.assign(new Error("AGY_DELETE_RECOVERY_CHANGED"), { status: 409 });
+    await native.restore(job.context, dir, manifest); return { restored: true };
+  }
   const { DatabaseSync } = require("node:sqlite");
   if (job.type === "indexVersion") {
     const db = new DatabaseSync(job.file, { readOnly: true });
@@ -171,6 +183,6 @@ if (!isMainThread && workerData?.sessionWorker === true)
   execute(workerData).then(
     (result) => parentPort.postMessage({ result }),
     (error) =>
-      parentPort.postMessage({ error: error.message, status: error.status }),
+      parentPort.postMessage({ error: error.message, status: error.status, code: error.code, recovery: error.recovery }),
   );
 module.exports = { run };

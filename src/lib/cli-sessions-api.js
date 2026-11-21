@@ -52,6 +52,7 @@ const identity = (body) => ({
 async function handle(req, res, url, ctx) {
   const p = url.pathname;
   if (!p.startsWith("/api/cli-sessions")) return false;
+  if (["/api/cli-sessions/recovery", "/api/cli-sessions/recover"].includes(p)) res.setHeader("Cache-Control", "no-store");
   const options = {
     app: url.searchParams.get("app") || "claude",
     sourcePath: url.searchParams.get("path") || "",
@@ -62,6 +63,8 @@ async function handle(req, res, url, ctx) {
     "/api/cli-sessions/reveal",
     "/api/cli-sessions/delete-preview",
     "/api/cli-sessions/delete",
+    "/api/cli-sessions/recover",
+    "/api/cli-sessions/recovery",
     "/api/cli-sessions/settings",
   ];
   const owned =
@@ -199,6 +202,10 @@ async function handle(req, res, url, ctx) {
       ctx.json(res, { ok: false, error: "Unauthorized" }, 401);
       return true;
     }
+    if (p === "/api/cli-sessions/recovery" && req.method === "GET") {
+      res.setHeader("Cache-Control", "no-store");
+      ctx.json(res, { ok: true, ...await require("./agy-session-delete").recoveryList() }); return true;
+    }
     const body = await ctx.readJsonBody(req);
     if (p === "/api/cli-sessions/settings" && req.method === "PUT") {
       ctx.json(res, {
@@ -213,6 +220,10 @@ async function handle(req, res, url, ctx) {
     }
     if (p === "/api/cli-sessions/launch" && req.method === "POST") {
       ctx.json(res, { ok: true, ...(await operations.launch(identity(body))) });
+      return true;
+    }
+    if (p === "/api/cli-sessions/recover" && req.method === "POST") {
+      ctx.json(res, { ok: true, ...await operations.restoreAgySession({ ...identity(body), recoveryId: body.recoveryId, recoveryRevision: body.recoveryRevision }) });
       return true;
     }
     if (
@@ -254,6 +265,7 @@ async function handle(req, res, url, ctx) {
             ok: false,
             error: error.message,
             status: error.status || 400,
+            ...(error.recovery ? { recovery: error.recovery } : {}),
           });
         }
       }

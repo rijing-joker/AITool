@@ -658,6 +658,10 @@ test("parseCommandCodeIncremental reconciles a rewritten transcript (resume/comp
       ].join("\n") + "\n",
       "utf8",
     );
+    // Equal-size writes can share one filesystem clock tick. Give this
+    // rewrite a distinct native revision without weakening the assertions.
+    const rewrittenAt = new Date(fs.statSync(filePath).mtimeMs + 2000);
+    fs.utimesSync(filePath, rewrittenAt, rewrittenAt);
     await parseCommandCodeIncremental({ sessionFiles: [filePath], cursors, queuePath });
 
     const buckets = latestCommandCodeRows(queuePath);

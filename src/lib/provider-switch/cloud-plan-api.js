@@ -7,7 +7,7 @@ function json(res, body, status = 200) {
 }
 async function body(req) {
   let size = 0; const chunks = [];
-  for await (const chunk of req) { size += chunk.length; if (size > 16384) throw fail("CLOUD_PLAN_BODY_LIMIT"); chunks.push(chunk); }
+  for await (const chunk of req) { size += chunk.length; if (size > 32768) throw fail("CLOUD_PLAN_BODY_LIMIT"); chunks.push(chunk); }
   try { const value = JSON.parse(Buffer.concat(chunks).toString("utf8")); if (!value || typeof value !== "object" || Array.isArray(value)) throw Error(); return value; }
   catch { throw fail("CLOUD_PLAN_BODY"); }
 }

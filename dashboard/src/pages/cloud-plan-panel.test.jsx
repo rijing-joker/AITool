@@ -68,3 +68,10 @@ it("keeps editing available when navigation is blocked by a pending Qwen approva
   await userEvent.click(screen.getByRole("button", { name: copy("cloud_plans.login_cancel") })); await screen.findByText(copy("cloud_plans.login_canceled"));
   expect(screen.getByRole("button", { name: copy("cloud_plans.connect") })).toBeEnabled();
 });
+it("uses the new inventory revision after a Qianfan Cookie query renews private credentials", async () => {
+  const qianfan = { ...account, kind: "qianfan" }, current = { ...saved, accounts: [qianfan] }, renewed = { ...current, revision: "renewed", accounts: [{ ...qianfan, revision: "renewed-cookie" }] };
+  cloudPlanApi.list.mockResolvedValue(current); cloudPlanApi.query.mockResolvedValue({ result: { ok: true, quota: { status: "no_plan", resources: [], packs: [], tiers: [] }, inventory: renewed } });
+  mount(); await open(); await userEvent.click(screen.getByRole("button", { name: copy("cloud_plans.query") })); await screen.findByText(copy("cloud_plans.qianfan_no_plan"));
+  await userEvent.click(screen.getByRole("button", { name: copy("cloud_plans.remove") })); const dialog = await screen.findByRole("dialog"); await userEvent.click(within(dialog).getByRole("button", { name: copy("cloud_plans.remove") }));
+  await screen.findByText(copy("cloud_plans.removed")); expect(cloudPlanApi.remove).toHaveBeenCalledWith(account.id, renewed, expect.any(AbortSignal));
+});

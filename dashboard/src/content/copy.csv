@@ -4360,7 +4360,7 @@ cloud_plans.key_keep,cloud_plans,LimitsPage,CloudPlanPanel,key_keep,Leave the ke
 cloud_plans.connect,cloud_plans,LimitsPage,CloudPlanPanel,connect,Validate and save,,active
 cloud_plans.saved,cloud_plans,LimitsPage,CloudPlanPanel,saved,Cloud account saved. Query its quota to read the latest windows.,,active
 cloud_plans.query,cloud_plans,LimitsPage,CloudPlanPanel,query,Query quota,,active
-cloud_plans.query_hint,cloud_plans,LimitsPage,CloudPlanPanel,query_hint,Quota has not been queried.,,active
+cloud_plans.query_hint,cloud_plans,LimitsPage,CloudPlanPanel,query_hint,No cached quota is available. Query this account explicitly.,,active
 cloud_plans.edit,cloud_plans,LimitsPage,CloudPlanPanel,edit,Update account,,active
 cloud_plans.remove,cloud_plans,LimitsPage,CloudPlanPanel,remove,Remove local login,,active
 cloud_plans.removed,cloud_plans,LimitsPage,CloudPlanPanel,removed,Local login removed.,,active
@@ -4425,3 +4425,32 @@ cloud_plans.period.hour,cloud_plans,LimitsPage,CloudPlanPanel,period.hour,hours,
 cloud_plans.period.day,cloud_plans,LimitsPage,CloudPlanPanel,period.day,days,,active
 cloud_plans.period.week,cloud_plans,LimitsPage,CloudPlanPanel,period.week,weeks,,active
 cloud_plans.period.month,cloud_plans,LimitsPage,CloudPlanPanel,period.month,months,,active
+cloud_plans.qianfan,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan,Baidu Qianfan Token Plan,,active
+cloud_plans.qianfan_cookie,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_cookie,Baidu console Cookie header value,,active
+cloud_plans.qianfan_cookie_hint,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_cookie_hint,Sign in to console.bce.baidu.com and copy only the Cookie value from its tokenPlanPersonal/resource request in browser Network tools. No browser cookies are scanned. Model keys and RAM credentials cannot read this quota; an empty update retains your saved Cookie.,,active
+cloud_plans.qianfan_console,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_console,Open Baidu console,,active
+cloud_plans.qianfan_pools_hint,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_pools_hint,Monthly plan and each gift or purchased pack are shown separately. Expiry and availability belong to each pool; missing amounts stay unknown.,,active
+cloud_plans.qianfan_month,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_month,Monthly plan,,active
+cloud_plans.qianfan_no_plan,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_no_plan,No active personal Token Plan is reported.,,active
+cloud_plans.qianfan_no_packs,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_no_packs,No credit packs are reported.,,active
+cloud_plans.pool_expiry,cloud_plans,LimitsPage,QianfanPlanFacts,pool_expiry,Expires: {{date}},,active
+cloud_plans.pool_renew,cloud_plans,LimitsPage,QianfanPlanFacts,pool_renew,Auto-renew: {{value}},,active
+cloud_plans.pool_usable,cloud_plans,LimitsPage,QianfanPlanFacts,pool_usable,Available now: {{value}},,active
+cloud_plans.pack_kind.gift,cloud_plans,LimitsPage,QianfanPlanFacts,pack_kind.gift,Gift credit packs,,active
+cloud_plans.pack_kind.purchased,cloud_plans,LimitsPage,QianfanPlanFacts,pack_kind.purchased,Purchased credit packs,,active
+cloud_plans.pack_kind.promotional,cloud_plans,LimitsPage,QianfanPlanFacts,pack_kind.promotional,Promotional credit packs,,active
+cloud_plans.pack_kind.unknown,cloud_plans,LimitsPage,QianfanPlanFacts,pack_kind.unknown,Credit packs with unknown type,,active
+cloud_plans.pool_status.active,cloud_plans,LimitsPage,QianfanPlanFacts,pool_status.active,Active,,active
+cloud_plans.pool_status.expired,cloud_plans,LimitsPage,QianfanPlanFacts,pool_status.expired,Expired,,active
+cloud_plans.pool_status.released,cloud_plans,LimitsPage,QianfanPlanFacts,pool_status.released,Released,,active
+cloud_plans.pool_status.inactive,cloud_plans,LimitsPage,QianfanPlanFacts,pool_status.inactive,Unavailable,,active
+cloud_plans.pool_status.unknown,cloud_plans,LimitsPage,QianfanPlanFacts,pool_status.unknown,Status unknown,,active
+cloud_plans.unit.credits,cloud_plans,LimitsPage,QianfanPlanFacts,unit.credits,credits,,active
+cloud_plans.unit.tokens,cloud_plans,LimitsPage,QianfanPlanFacts,unit.tokens,tokens,,active
+cloud_plans.flag.yes,cloud_plans,LimitsPage,QianfanPlanFacts,flag.yes,Yes,,active
+cloud_plans.flag.no,cloud_plans,LimitsPage,QianfanPlanFacts,flag.no,No,,active
+cloud_plans.flag.unknown,cloud_plans,LimitsPage,QianfanPlanFacts,flag.unknown,Unknown,,active
+cloud_plans.qianfan_unnamed_plan,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_unnamed_plan,Unnamed plan,,active
+cloud_plans.qianfan_unnamed_pack,cloud_plans,LimitsPage,QianfanPlanFacts,qianfan_unnamed_pack,Unnamed pack,,active
+cloud_plans.qianfan_expired,cloud_plans,LimitsPage,CloudPlanPanel,qianfan_expired,"The Baidu console session expired or was rejected. Sign in to the Baidu console, update this account with its new Cookie header value, then query again.",,active
+cloud_plans.qianfan_credential_error,cloud_plans,LimitsPage,CloudPlanPanel,qianfan_credential_error,Check the account name and Baidu console Cookie header value. Model keys cannot query this quota.,,active

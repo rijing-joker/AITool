@@ -24,6 +24,8 @@ Usage Limits can explicitly query Ollama Cloud accounts for included allowances,
 
 Cloud plan accounts also support Qwen console Token Plan login through the official device approval page or an explicitly supplied console access token. Account identity, native access expiry and separate plan windows retain unknown values. Querying usage is explicit; expired access requires signing in again, and existing Qwen CLI accounts and Alibaba RAM credentials remain independent.
 
+Baidu Qianfan personal Token Plan accounts use a console Cookie supplied explicitly by the user. Monthly resources and individual gifts, purchased packs and promotional packs retain their own balances, expiries and availability. No browser cookies are scanned; ended sessions retain a visible local marker, and only explicit validation/querying contacts the console.
+
 ## Users
 
 Developers and AI-power-users who run multiple agent CLIs daily — often against relays, pooled accounts, and provider plans they switch between — and want a single, trustworthy view of consumption and cost. They are fluent in tools like Linear, Raycast, Vercel, and GitHub. They check usage both at a desk (deep review) and on a phone (quick glance: "how much did I burn today / where am I on the leaderboard"). They distrust inflated numbers, so accuracy and legible key metrics matter more than decoration.

@@ -27,6 +27,8 @@ Ollama Cloud balance/window conventions were checked against cc-switch `09678477
 
 Qwen console device-login and Token Plan usage contracts adapt Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` (`internal/provider/qianwen_plan.go` and `alibaba_usage.go`), under its retained MIT license, checked against the official QianWen CLI 1.10.0 behavior described in that fixed source. Scoped storage, bounded HTTP, login lifecycle and authenticated management UI/API are AiTool implementations; the official CLI is not vendored.
 
+Qianfan console resource/pack, Cookie and renewal conventions adapt Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` (`internal/provider/qianfan_plan.go`) under its retained MIT license. Independent native-pool parsing, scoped authenticated storage and management UI are AiTool implementations; no browser-cookie scanner or upstream client is vendored.
+
 ## RunCat menu bar cat frames
 
 The running-cat animation frames used by the macOS menu bar icon

@@ -3247,7 +3247,7 @@ pswitch.agy.account.current,ui,*,*,current,Current,,active
 pswitch.agy.account.switch,ui,*,*,switch,Switch,,active
 pswitch.agy.account.quota,ui,*,*,quota,Query quota,,active
 pswitch.agy.account.remove,ui,*,*,remove,Remove,,active
-pswitch.agy.account.removeHint,ui,*,*,removeHint,Remove the saved copy from AiTool? The CLI stays signed in.,,active
+pswitch.agy.account.removeHint,ui,*,*,removeHint,Remove the saved copy for {{account}} from AiTool? The CLI stays signed in.,,active
 pswitch.agy.account.remaining,ui,*,*,remaining,{{value}}% left,,active
 limits.grok.sharedProducts,ui,*,*,sharedProducts,Used share of the shared pool,,active
 limits.key.manage,ui,*,*,manage,Manage quota API key,,active
@@ -3494,7 +3494,7 @@ pswitch.claude.account.current,dashboard,*,*,label,Current,,active
 pswitch.claude.account.switch,dashboard,*,*,label,Switch,,active
 pswitch.claude.account.quota,dashboard,*,*,label,Query quota,,active
 pswitch.claude.account.remove,dashboard,*,*,label,Remove,,active
-pswitch.claude.account.removeHint,dashboard,*,*,label,Remove the saved copy from AiTool? The CLI stays signed in.,,active
+pswitch.claude.account.removeHint,dashboard,*,*,label,Remove the saved copy for {{account}} from AiTool? The CLI stays signed in.,,active
 pswitch.claude.account.binding,dashboard,*,*,label,Account,,active
 pswitch.claude.account.follow,dashboard,*,*,label,Follow current Claude login,,active
 pswitch.claude.account.missing,dashboard,*,*,label,Account unavailable on this computer,,active
@@ -4467,3 +4467,29 @@ clisessions.agy_error.scope,clisessions,CliSessionsPage,CliSessionsPage,scope,Th
 clisessions.agy_error.limit,clisessions,CliSessionsPage,CliSessionsPage,limit,The native data exceeds the verified limits for this operation. Handle this session in Antigravity.,,active
 clisessions.agy_error.pending,clisessions,CliSessionsPage,CliSessionsPage,pending,Deletion did not finish. Local recovery records were retained; restore the session before continuing.,,active
 clisessions.agy_error.unavailable,clisessions,CliSessionsPage,CliSessionsPage,unavailable,Native deletion is not verified on this platform. Handle this session in Antigravity.,,active
+pswitch.agy.account.reload,pswitch,ProviderSwitchPage,ProviderAgyAccounts,reload,Reload accounts,,active
+pswitch.agy.account.unknown,pswitch,ProviderSwitchPage,ProviderAgyAccounts,unknown,The native login is not identified yet. Save current login to verify it explicitly.,,active
+pswitch.agy.account.empty,pswitch,ProviderSwitchPage,ProviderAgyAccounts,empty,No accounts are saved in this configuration environment.,,active
+pswitch.agy.account.windows_pending,pswitch,ProviderSwitchPage,ProviderAgyAccounts,windows_pending,Windows native credential switching awaits Windows verification. Saved-account quota and removal remain available.,,active
+pswitch.agy.account.unsupported,pswitch,ProviderSwitchPage,ProviderAgyAccounts,unsupported,Native account switching is unavailable on this platform. You can query or remove saved accounts.,,active
+pswitch.agy.account.scope_pending,pswitch,ProviderSwitchPage,ProviderAgyAccounts,scope_pending,This configuration environment cannot manage the default native login. Select the default Gemini directory.,,active
+pswitch.agy.account.recovery_title,pswitch,ProviderSwitchPage,ProviderAgyAccounts,recovery_title,Finish the interrupted account switch,,active
+pswitch.agy.account.recovery_hint,pswitch,ProviderSwitchPage,ProviderAgyAccounts,recovery_hint,AiTool kept a private recovery record. Finish the verified login state before switching again. Outside login changes are preserved.,,active
+pswitch.agy.account.recovery_other_scope,pswitch,ProviderSwitchPage,ProviderAgyAccounts,recovery_other_scope,The interrupted switch belongs to another configuration environment. Return to that environment to finish it.,,active
+pswitch.agy.account.recover,pswitch,ProviderSwitchPage,ProviderAgyAccounts,recover,Finish login recovery,,active
+pswitch.agy.account.keep_current,pswitch,ProviderSwitchPage,ProviderAgyAccounts,keep_current,Keep current login and end recovery,,active
+pswitch.agy.account.keep_hint,pswitch,ProviderSwitchPage,ProviderAgyAccounts,keep_hint,Keep the current native login and remove this recovery record? Its previous-login recovery copy will be removed; saved accounts remain available.,,active
+pswitch.agy.account.error.scope,pswitch,ProviderSwitchPage,ProviderAgyAccounts,error.scope,The configuration environment changed. Reload accounts before trying again.,,active
+pswitch.agy.account.error.changed,pswitch,ProviderSwitchPage,ProviderAgyAccounts,error.changed,Saved accounts or the native login changed. Reload and confirm the current state.,,active
+pswitch.agy.account.error.recovery,pswitch,ProviderSwitchPage,ProviderAgyAccounts,error.recovery,The account switch needs recovery. Reload accounts to inspect the saved record.,,active
+pswitch.agy.account.error.conflict,pswitch,ProviderSwitchPage,ProviderAgyAccounts,error.conflict,"The native login changed outside AiTool and was kept. Reload to inspect it, then finish recovery or explicitly keep the current login.",,active
+pswitch.agy.account.error.format,pswitch,ProviderSwitchPage,ProviderAgyAccounts,error.format,The native credential or account store has an unsupported format. Keep the current login and inspect it in the native client.,,active
+pswitch.agy.account.error.size,pswitch,ProviderSwitchPage,ProviderAgyAccounts,error.size,This sign-in exceeds the native credential size limit. The current native login was kept.,,active
+pswitch.agy.account.error.unavailable,pswitch,ProviderSwitchPage,ProviderAgyAccounts,error.unavailable,The native credential backend is unavailable or unverified. Reload accounts and check platform support.,,active
+pswitch.agy.account.error.failed,pswitch,ProviderSwitchPage,ProviderAgyAccounts,error.failed,The account operation did not complete. Reload accounts and try again.,,active
+pswitch.agy.account.error.expired,pswitch,ProviderSwitchPage,ProviderAgyAccounts,error.expired,This sign-in needs authorization again. Add the account again before switching.,,active
+pswitch.agy.account.switching,pswitch,ProviderSwitchPage,ProviderAgyAccounts,switching,Switching native login…,,active
+pswitch.agy.account.recovering,pswitch,ProviderSwitchPage,ProviderAgyAccounts,recovering,Finishing login recovery…,,active
+pswitch.agy.account.querying,pswitch,ProviderSwitchPage,ProviderAgyAccounts,querying,Reading saved-account quota…,,active
+pswitch.agy.account.waiting,pswitch,ProviderSwitchPage,ProviderAgyAccounts,waiting,Waiting for browser approval…,,active
+pswitch.agy.account.saving,pswitch,ProviderSwitchPage,ProviderAgyAccounts,saving,Saving the authorized account…,,active

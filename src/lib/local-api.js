@@ -3653,6 +3653,7 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
   };
   handler.close = () => Promise.allSettled([
     syncTasks.close(),
+    require("./provider-switch/agy-accounts").closeAll(),
     require("./proxy/fixed-tasks").currentService()?.close(),
     require("./provider-switch/cloud-plan-accounts").currentService()?.close(),
   ]);

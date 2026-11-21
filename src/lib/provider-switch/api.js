@@ -704,6 +704,7 @@ async function handleProviderSwitchApiRequest(req, res, url, ctx) {
   return require("./config-environments").withSelected(() => handleScopedProviderSwitchApiRequest(req, res, url, ctx));
 }
 async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
+  if (url.pathname === "/api/provider-switch/agy/accounts" || url.pathname.startsWith("/api/provider-switch/agy/accounts/")) return require("./agy-account-api").handle(req, res, url, ctx);
   if (url.pathname === "/api/provider-switch/commands" || url.pathname.startsWith("/api/provider-switch/commands/")) return require("./command-api").handle(req, res, url, ctx);
   if (url.pathname === "/api/provider-switch/ollama-quota") return require("./ollama-provider-api").handle(req, res, url, ctx);
   const p = url.pathname;
@@ -857,22 +858,6 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
         json(res, { ok: true, ...await require("./claude-accounts").manager().launch(provider.meta.claudeAccountId) }); return true;
       }
       json(res, { ok: true, ...await require("./terminal").launchNative(body.app) }); return true;
-    }
-    if (p.startsWith(`${prefix}/agy/accounts`)) {
-      if (!requireMutation()) return true;
-      if (p === `${prefix}/agy/accounts/capture` && method === "POST") {
-        json(res, { ok: true, ...await require("./agy-accounts").manager().captureCurrent() }); return true;
-      }
-      const accounts = require("./agy-accounts").manager();
-      if (p === `${prefix}/agy/accounts` && method === "GET") json(res, { ok: true, ...await accounts.status() });
-      else if (p === `${prefix}/agy/accounts/login` && method === "POST") json(res, { ok: true, ...await accounts.startLogin() });
-      else if (p === `${prefix}/agy/accounts/login` && method === "GET") json(res, { ok: true, ...accounts.pollLogin(url.searchParams.get("flowId")) });
-      else if (p === `${prefix}/agy/accounts/login` && method === "DELETE") { accounts.cancel(); json(res, { ok: true }); }
-      else if (p === `${prefix}/agy/accounts/quota` && method === "GET") json(res, { ok: true, quota: await accounts.quota(url.searchParams.get("id")) });
-      else if (p === `${prefix}/agy/accounts/switch` && method === "POST") { const body = await readJsonBody(req); json(res, { ok: true, ...await accounts.switchAccount(body.id) }); }
-      else if (p === `${prefix}/agy/accounts` && method === "DELETE") { const body = await readJsonBody(req); await accounts.remove(body.id); json(res, { ok: true }); }
-      else return false;
-      return true;
     }
     if (p === `${prefix}/codex/catalog/refresh` && method === "POST") {
       if (!requireMutation()) return true;

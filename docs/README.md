@@ -29,6 +29,7 @@
 | [antigravity-limits.md](antigravity-limits.md) | Antigravity 限额来源与保守处理 |
 | [antigravity-session-performance.md](antigravity-session-performance.md) | 原生会话 timing、样本门槛、日期范围、私有 SQLite 读取与缓存 |
 | [agy-session-delete.md](agy-session-delete.md) | Linux 原生会话删除、OS 锁、明确身份、私有恢复及官方 CLI 验收 |
+| [agy-accounts.md](agy-accounts.md) | 默认登录与 scoped 保存账号、Windows 凭据后端、指纹恢复和平台门禁 |
 | [fixed-task-checks.md](fixed-task-checks.md) | 显式固定任务、确切原生密钥、隔离核心、后台取消与未知计量 |
 | [command-library.md](command-library.md) | 原生命令发现、全文导入、参数边界、显式分发与私有恢复 |
 | [ollama-cloud-quota.md](ollama-cloud-quota.md) | 正式云端额度、独立账号、条目 Key、显式查询与过期缓存 |

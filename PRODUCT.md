@@ -26,6 +26,8 @@ Cloud plan accounts also support Qwen console Token Plan login through the offic
 
 Baidu Qianfan personal Token Plan accounts use a console Cookie supplied explicitly by the user. Monthly resources and individual gifts, purchased packs and promotional packs retain their own balances, expiries and availability. No browser cookies are scanned; ended sessions retain a visible local marker, and only explicit validation/querying contacts the console.
 
+Antigravity saved accounts belong to the selected configuration environment. Quota reads and saved-copy removal keep the native login; switching checks fresh identity and retains private recovery for interrupted writes. The account panel explains unknown native identity, stale versions and outside edits, and can finish a proven state or explicitly keep the current login. Windows credential-manager integration is implemented behind a native verification gate and remains unavailable until real Windows evidence is obtained; existing macOS compatibility remains.
+
 ## Users
 
 Developers and AI-power-users who run multiple agent CLIs daily — often against relays, pooled accounts, and provider plans they switch between — and want a single, trustworthy view of consumption and cost. They are fluent in tools like Linear, Raycast, Vercel, and GitHub. They check usage both at a desk (deep review) and on a phone (quick glance: "how much did I burn today / where am I on the leaderboard"). They distrust inflated numbers, so accuracy and legible key metrics matter more than decoration.

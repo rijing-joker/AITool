@@ -26,8 +26,9 @@
 | O1 | 实现与本机验收完成，`37af440` | 正式解析、scoped 账号/API、条目 Key；192 张最终图、完整独立复核 ship 与文档比对，真实云账号待验收 |
 | Q2 | 实现与本机验收完成，`a9545b2` | 千问官方设备 PKCE 登录、独立私有账号/API、0–1 套餐窗口；184 图与完整独立复核 ship，真实账号待验收 |
 | B1 | 实现与本机验收完成，`ce11d71` | 独立 Cookie 账号、月配额与各额度包、续期/CAS/失效恢复；224 张最终图，三项复评分 resolved/ship，文档比对完成；真实账号待验收 |
-| D1 | 实现与 Linux 验收完成 | 原生锁/事务/私有恢复，官方 CLI 重开证据；104 图与完整独立复核 ship、文档比对；其他平台待验收 |
-| W1、X1 | 待实施 | Windows AGY 默认账号与独立 ACP 上游专项 |
+| D1 | 实现与 Linux 验收完成，`6ae2f41`、`c911e4e` | 原生锁/事务/私有恢复，官方 CLI 重开证据；104 图与完整独立复核 ship、文档比对；退出进程 ESRCH 回归通过，其他平台待验收 |
+| W1 | 实现与隔离验收完成 | 平台编码、scoped/CAS、指纹 journal、关闭/恢复/API/界面；216 图与移除身份修复评分 ship；Windows 实机门禁维持关闭 |
+| X1 | 待实施 | 独立 ACP 上游、工具往返与默认关闭的完整生命周期 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
 
@@ -374,3 +375,15 @@ Node 24.22.0 最终全量 **5,177 通过、12 条件跳过、0 失败/取消**�
 生产 Dashboard 和真实鉴权 handlers 的最终隔离验收 **104 张有效截图、144 次本地请求、0 浏览器错误**，覆盖 13 状态与简/繁 × 明/暗 × 1440/390。测试注入真实提交后中断、外部替换和过期 manifest，确认空历史恢复、冲突字节不变和单次重试；初期 harness 的语言键/hover/禁用 FTS fixture 修正不计入通过证据，最终矩阵全部重跑。17 源文件、537 构建资产、104 PNG 完整解码和摘要匹配；主代理查看全部 13 八图板。机械 detector 只运行一次，结果 `[]`。新鲜独立复核依据 generated finish-reviewer fallback contract 完成五节审查，disposition 为 ship、material_fixes 无；独立文档比对完成，既有设计系统保持不变。证据保留本地 `.impeccable/review/20261118/agy-delete/`，不提交截图。
 
 macOS/Windows 的真实删除锁/存储、物理设备和屏幕阅读器保持待验收，相关删除能力关闭。W1 与 X1 继续独立实施，D1 不向 T3 ACP 根传播删除能力。
+
+## W1：保存 AGY 账号与受控原生切换
+
+模块指南：[AGY 账号](agy-accounts.md)。Windows backend 对齐固定 cc-switch `09678477ec19947f1ea67966a49271a1dddd308c` 的正式 generic credential `gemini:antigravity`：裸 UTF-8 JSON、2,560 字节上限、超大 JWT 精简与实际编码后指纹核对。完整 JWT 留在私有保存副本。没有 Windows 实机证据，生产门禁维持关闭，管理 API 不能开启 verified 标记；named mutex 只证明 AiTool bridge 写入串行，不宣称原生 CLI 参与。
+
+保存库/manager 跟随配置环境，私有 4 MiB/64 账号上限与 inode/时间/内容 CAS；默认原生登录共用跨环境事务锁。写前 durable journal、未知身份拒绝、结果不确定保留、重启核对与显式保留外部登录，关闭或环境切换取消在途登录/查询并阻止排队写入。helper 超时/越界与关闭等待进程 close，强制终止升级不提前释放事务锁。额度/保存副本删除只返回本地 inventory，不读写实时凭据；状态不触发 CLI/网络/登录/原生写入，原生读取失败仍显示保存账号与恢复记录。
+
+稳定快照 Node 24 全量后端 5,231 通过、12 条件跳过、0 失败，前端 182 文件/1,353 通过。最后 helper 加固的 20 项 Windows/账号/API/进程回归与 30 项 Keychain/启动兼容均通过，包含本机强制终止后 PID 消失。类型、copy/locale（4,487 keys）、UI-hardcode、guardrails、生产构建和 diff 通过。日志：`/tmp/aitool-w1-final-full-{node,ui}.log`、`/tmp/aitool-w1-helper-final.log`、`/tmp/aitool-w1-native-compat.log`、`/tmp/aitool-w1-browser-review-fix2.log`。
+
+生产 Dashboard、真实鉴权 handlers、私有 roots、注入 Windows 格式后端及 loopback Google 取得 27 状态/216 图、312 次本地 API 请求、40 次 Google fixture 请求、零运行时浏览器错误。八种组合为简/繁、明/暗、1440/390；含门禁、未知身份/保存、过期、外部变化、单次切换、pending recovery/焦点/冲突/保留确认、登录保存/取消、其他 scope、凭据上限、原生读取失败、64 行长列表与长账号移除确认。所有原图通过尺寸/PNG/hash 校验并生成 27 boards，当前源码与生产 bundle 指纹留本地证据目录。检测一次无 findings；首次完整独立复核要求移除确认显示所选账号，修正后同一复核者将该项评分为 resolved / ship，结论限于这项修正。长账号确认与真正 Tab 焦点证据随最终矩阵补齐。复核使用新独立 agent 和生成角色合同；文档比对记录在同一目录。
+
+没有真实 Windows/macOS 设备、Google 账号/原生切换/额度、Windows ACL/CLI 并发锁/崩溃/PID 或屏幕阅读器证据；这些仍待验收。W1 实现与隔离行为证据不等于 Windows 平台验收，X1 的独立 ACP 目录继续另行实施。

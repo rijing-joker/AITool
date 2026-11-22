@@ -35,6 +35,7 @@ function specification({ home = os.homedir(), env = process.env, geminiHomes, pl
   const t3Override = trimmed(env.TOKENTRACKER_T3_HOME), t3Homes = t3Override ? [t3Override] : profileHomes.map(hostHome => path.join(hostHome, ".t3"));
   return { roots, scopes: profileHomes.map(hostHome => path.join(hostHome, ".aitool", "provider-switch", "environments")), profiles: [
     ...profileHomes.map(hostHome => ({ path: path.join(hostHome, ".aitool", "provider-switch", "agy"), boundary: path.join(hostHome, ".aitool", "provider-switch"), leaf: "antigravity-cli", kind: "managed-cli" })),
+    ...profileHomes.map(hostHome => ({ path: path.join(hostHome, ".aitool", "proxy", "antigravity-acp", "accounts"), boundary: path.join(hostHome, ".aitool", "proxy", "antigravity-acp"), leaf: path.join(".gemini", "antigravity-cli"), kind: "aitool-acp" })),
     ...t3Homes.map(t3Home => ({ path: path.join(t3Home, "userdata", "providers", "antigravity"), boundary: t3Home, leaf: "antigravity-acp", kind: "t3-acp" })),
   ] };
 }
@@ -46,6 +47,7 @@ function addProfiles(spec, base, entries, report) {
   if (entries.length > MAX_PROFILES) report.complete = false;
   for (const entry of entries.slice(0, MAX_PROFILES).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory() || /[\\/\x00-\x1f]/.test(entry.name)) continue;
+    if (base.kind === "aitool-acp" && !/^[a-f0-9]{32}$/.test(entry.name)) continue;
     if (spec.roots.length > MAX_ROOTS) { report.complete = false; break; }
     spec.roots.push({ path: path.join(base.path, entry.name, base.leaf), kind: base.kind, scope: base.path, boundary: base.boundary, profile: entry.name, ...(base.environment ? { environment: base.environment } : {}), source: "antigravity", derived: true });
   }
@@ -63,6 +65,7 @@ function finish(spec, report) {
     const prior = unique.get(key);
     if (prior) {
       prior.aliases.push(row.path);
+      if (row.kind === "aitool-acp") { prior.kind = row.kind; prior.readOnly = true; prior.profile = row.profile; }
       if (prior.kind === "explicit-native" && row.kind.startsWith("native-")) {
         prior.kind = row.kind; prior.readOnly = row.kind !== "native-cli";
       }

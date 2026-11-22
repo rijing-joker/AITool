@@ -289,12 +289,16 @@ async function startImpl() {
   }
   try { await require("./extensions/runtime").startEnabled(); }
   catch (error) { warnOptionalUpstream("start", error, "Optional integrations"); }
+  try { await require("./extensions/acp").service().startEnabled(); }
+  catch (error) { warnOptionalUpstream("start", error, "Antigravity ACP"); }
   try { await require("./tls-proxy").startEnabled(); }
   catch (error) { warnOptionalUpstream("start", error, "TLS reverse proxy"); }
   return result;
 }
 
 async function stopImpl() {
+  try { await require("./extensions/acp").currentService()?.pause(); }
+  catch (error) { warnOptionalUpstream("stop", error, "Antigravity ACP"); }
   require("./tls-proxy").disarm();
   try { await require("./tls-proxy").stop(); } catch (error) { warnOptionalUpstream("stop", error, "TLS reverse proxy"); }
   const result = await stopCore();

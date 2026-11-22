@@ -433,6 +433,7 @@ function setLogsDirOpenerForTests(fn) {
 // ---------------------------------------------------------------------------
 
 async function handleProxyApiRequest(req, res, url, ctx) {
+  if (url.pathname === "/api/proxy/antigravity-acp" || url.pathname.startsWith("/api/proxy/antigravity-acp/")) return require("./extensions/acp/api").handle(req, res, url, ctx);
   const p = url.pathname;
   if (!p.startsWith("/api/proxy/") && p !== "/api/proxy") return false;
   const method = String(req.method || "GET").toUpperCase();

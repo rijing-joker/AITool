@@ -176,7 +176,7 @@ async function list(app, home, env, validate) {
     const sessionIdentity = id => insiders ? `insiders-${id}` : id;
     const resume = (id, file) => {
       if (insiders) return null;
-      if (app === "agy" && ["t3-acp", "native-ide"].includes(nativeRoot.kind)) return null;
+      if (app === "agy" && ["t3-acp", "aitool-acp", "native-ide"].includes(nativeRoot.kind)) return null;
       if (!/^[\w-]+$/.test(id)) return null;
       const profile = app === "agy" && dir.includes(`${path.sep}provider-switch${path.sep}agy${path.sep}`) ? path.dirname(dir) : null;
       const quote = value => `'${value.replaceAll("'", "'\\''")}'`;

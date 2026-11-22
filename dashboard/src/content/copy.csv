@@ -4493,3 +4493,53 @@ pswitch.agy.account.recovering,pswitch,ProviderSwitchPage,ProviderAgyAccounts,re
 pswitch.agy.account.querying,pswitch,ProviderSwitchPage,ProviderAgyAccounts,querying,Reading saved-account quota…,,active
 pswitch.agy.account.waiting,pswitch,ProviderSwitchPage,ProviderAgyAccounts,waiting,Waiting for browser approval…,,active
 pswitch.agy.account.saving,pswitch,ProviderSwitchPage,ProviderAgyAccounts,saving,Saving the authorized account…,,active
+proxy.acp.title,ui,AntigravityAcpPanel,AntigravityAcpPanel,title,Antigravity ACP,,active
+proxy.acp.hint,ui,AntigravityAcpPanel,AntigravityAcpPanel,hint,Off by default. Accounts use separate native directories. Signing in or refreshing models does not enable the API.,,active
+proxy.acp.enable,ui,AntigravityAcpPanel,AntigravityAcpPanel,enable,Enable API,,active
+proxy.acp.retry,ui,AntigravityAcpPanel,AntigravityAcpPanel,retry,Retry startup,,active
+proxy.acp.disable,ui,AntigravityAcpPanel,AntigravityAcpPanel,disable,Disable API,,active
+proxy.acp.reload,ui,AntigravityAcpPanel,AntigravityAcpPanel,reload,Reload local status,,active
+proxy.acp.cli,ui,AntigravityAcpPanel,AntigravityAcpPanel,cli,Official CLI executable,,active
+proxy.acp.cli_hint,ui,AntigravityAcpPanel,AntigravityAcpPanel,cli_hint,Leave empty to find agy or antigravity in PATH.,,active
+proxy.acp.account,ui,AntigravityAcpPanel,AntigravityAcpPanel,account,Native account directory,,active
+proxy.acp.empty,ui,AntigravityAcpPanel,AntigravityAcpPanel,empty,Create an account directory first.,,active
+proxy.acp.label,ui,AntigravityAcpPanel,AntigravityAcpPanel,label,Account label,,active
+proxy.acp.add,ui,AntigravityAcpPanel,AntigravityAcpPanel,add,Create account directory,,active
+proxy.acp.signed_in,ui,AntigravityAcpPanel,AntigravityAcpPanel,signed_in,Native sign-in was checked; the identity may be unknown.,,active
+proxy.acp.signed_out,ui,AntigravityAcpPanel,AntigravityAcpPanel,signed_out,Sign in or refresh this account directory to load models.,,active
+proxy.acp.login,ui,AntigravityAcpPanel,AntigravityAcpPanel,login,Sign in with Google,,active
+proxy.acp.refresh,ui,AntigravityAcpPanel,AntigravityAcpPanel,refresh,Refresh native models,,active
+proxy.acp.logout,ui,AntigravityAcpPanel,AntigravityAcpPanel,logout,Sign out this account,,active
+proxy.acp.logout_hint,ui,AntigravityAcpPanel,AntigravityAcpPanel,logout_hint,Sign out {{account}} and disable its API? Only this separate native directory is affected.,,active
+proxy.acp.models,ui,AntigravityAcpPanel,AntigravityAcpPanel,models,Advertised native models,,active
+proxy.acp.no_models,ui,AntigravityAcpPanel,AntigravityAcpPanel,no_models,No model directory has been loaded yet.,,active
+proxy.acp.pending,ui,AntigravityAcpPanel,AntigravityAcpPanel,pending,{{count}} client tool calls are waiting for results. Disable API to cancel them.,,active
+proxy.acp.usage_known,ui,AntigravityAcpPanel,AntigravityAcpPanel,usage_known,The last native execution reported exact usage.,,active
+proxy.acp.usage_unknown,ui,AntigravityAcpPanel,AntigravityAcpPanel,usage_unknown,Usage is unknown for the last execution or pending tool step.,,active
+proxy.acp.last_failed,ui,AntigravityAcpPanel,AntigravityAcpPanel,last_failed,The last native execution failed or was canceled.,,active
+proxy.acp.limits,ui,AntigravityAcpPanel,AntigravityAcpPanel,limits,Text and declared client tools only. Sampling and token limits are not applied by the native CLI. Up to 16 tool calls can wait for ten minutes.,,active
+proxy.acp.test,ui,AntigravityAcpPanel,AntigravityAcpPanel,test,Run text check through proxy,,active
+proxy.acp.test_hint,ui,AntigravityAcpPanel,AntigravityAcpPanel,test_hint,Send “Reply with OK.” once using an existing proxy client key.,,active
+proxy.acp.phase.off,ui,AntigravityAcpPanel,AntigravityAcpPanel,phase.off,API stopped,,active
+proxy.acp.phase.starting,ui,AntigravityAcpPanel,AntigravityAcpPanel,phase.starting,Starting API,,active
+proxy.acp.phase.running,ui,AntigravityAcpPanel,AntigravityAcpPanel,phase.running,API running,,active
+proxy.acp.phase.waiting,ui,AntigravityAcpPanel,AntigravityAcpPanel,phase.waiting,Waiting for client tool results,,active
+proxy.acp.phase.stopping,ui,AntigravityAcpPanel,AntigravityAcpPanel,phase.stopping,Stopping API,,active
+proxy.acp.phase.recovery-required,ui,AntigravityAcpPanel,AntigravityAcpPanel,phase.recovery-required,API needs recovery; disable remains available,,active
+proxy.acp.operation.login,ui,AntigravityAcpPanel,AntigravityAcpPanel,operation.login,Waiting for official Google sign-in,,active
+proxy.acp.operation.refresh,ui,AntigravityAcpPanel,AntigravityAcpPanel,operation.refresh,Reading native models,,active
+proxy.acp.operation.logout,ui,AntigravityAcpPanel,AntigravityAcpPanel,operation.logout,Signing out the separate native account,,active
+proxy.acp.operation.test,ui,AntigravityAcpPanel,AntigravityAcpPanel,operation.test,Running the proxy text check,,active
+proxy.acp.error.changed,ui,AntigravityAcpPanel,AntigravityAcpPanel,error.changed,Saved state changed. Reload and review before retrying.,,active
+proxy.acp.error.group,ui,AntigravityAcpPanel,AntigravityAcpPanel,error.group,Core configuration needs recovery. Outside edits are kept; disable API and review the managed upstream.,,active
+proxy.acp.error.busy,ui,AntigravityAcpPanel,AntigravityAcpPanel,error.busy,"Another native operation is running. Wait, cancel it, or disable API.",,active
+proxy.acp.error.platform,ui,AntigravityAcpPanel,AntigravityAcpPanel,error.platform,Native account isolation is not verified on this platform. API startup stays unavailable.,,active
+proxy.acp.error.cli,ui,AntigravityAcpPanel,AntigravityAcpPanel,error.cli,The official CLI could not be started. Check its installed executable path.,,active
+proxy.acp.error.auth,ui,AntigravityAcpPanel,AntigravityAcpPanel,error.auth,This native directory needs sign-in. Choose the account and sign in again.,,active
+proxy.acp.error.timeout,ui,AntigravityAcpPanel,AntigravityAcpPanel,error.timeout,The native operation timed out. Retry after it has stopped.,,active
+proxy.acp.error.canceled,ui,AntigravityAcpPanel,AntigravityAcpPanel,error.canceled,The operation was canceled or replaced. Reload its current status.,,active
+proxy.acp.error.failed,ui,AntigravityAcpPanel,AntigravityAcpPanel,error.failed,"The operation failed. Check the proxy and native account, then reload or disable API.",,active
+proxy.acp.reload_draft,ui,AntigravityAcpPanel,AntigravityAcpPanel,reload_draft,Reload and discard draft,,active
+proxy.acp.test_result,ui,AntigravityAcpPanel,AntigravityAcpPanel,test_result,Text check · {{model}} · {{time}},,active
+proxy.acp.test_usage_known,ui,AntigravityAcpPanel,AntigravityAcpPanel,test_usage_known,This text check reported exact usage.,,active
+proxy.acp.test_usage_unknown,ui,AntigravityAcpPanel,AntigravityAcpPanel,test_usage_unknown,Usage for this text check is unknown.,,active

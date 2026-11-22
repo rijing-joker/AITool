@@ -21834,6 +21834,9 @@ async function parseAntigravityIncremental({
     const entry = files[idx];
     const filePath = typeof entry === "string" ? entry : entry?.path;
     if (!filePath) continue;
+    // An authenticated owned ACP turn is still awaiting its native report.
+    // Keep its cursor unchanged until proxy/native accounting is settled.
+    if (require("./proxy/extensions/acp/accounting").readMarker(readPathOf(filePath))?.phase === "pending") continue;
     const fileSource =
       typeof entry === "string"
         ? defaultSource
@@ -22386,6 +22389,7 @@ async function parseAntigravityFile({
   const contributions = {};
   const dbPath = resolveAntigravityDbPath(filePath);
   const stepMap = dbPath ? readAntigravityConversationDb(dbPath) : null;
+  const acpAccounting = require("./proxy/extensions/acp/accounting").readMarker(filePath);
   // Resume cached context-token total + model so historical lines (i < lastLine)
   // don't need to be re-tokenized on every sync. Falls back to a full re-walk
   // when the cached state is missing (legacy cursor) or the file rotated.
@@ -22395,7 +22399,7 @@ async function parseAntigravityFile({
   const cachedPrev = Number.isFinite(initialPrevContext) ? initialPrevContext : 0;
   const cachedModel = typeof initialModel === "string" ? initialModel : null;
   const dbReadFailed = Boolean(dbPath) && stepMap === null;
-  if (dbReadFailed && initialUsageSource === "sqlite") {
+  if (acpAccounting?.phase === "pending" || dbReadFailed && (initialUsageSource === "sqlite" || acpAccounting?.phase === "known")) {
     return {
       lastLine: Math.min(Number.isFinite(lastLine) ? lastLine : 0, lines.length),
       eventsAggregated: 0,
@@ -22463,6 +22467,14 @@ async function parseAntigravityFile({
     if (dbTurn && dbTurn.model) {
       const norm = /\s/.test(dbTurn.model) ? require("./antigravity-native").modelIdOf(dbTurn.model) : dbTurn.model.trim();
       if (norm) currentModel = norm;
+    }
+
+    // Exclude only generations proven to belong to this exact ACP execution.
+    // A later native resume of the same UUID can add new generation indices.
+    if (acpAccounting?.phase === "known" && dbTurn && Number.isSafeInteger(dbTurn.generationIndex) && dbTurn.generationIndex <= acpAccounting.maxGeneration) {
+      contextTokens = dbContextTokens || (dbTurn.uncachedInput || 0) + (dbTurn.cachedInput || 0);
+      previousContextTokens = contextTokens; lastPlannerModel = currentModel;
+      lastCompletedLine = i + 1; continue;
     }
 
     if (!isNewEvent) {

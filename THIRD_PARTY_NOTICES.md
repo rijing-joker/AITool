@@ -29,6 +29,8 @@ Qwen console device-login and Token Plan usage contracts adapt Magpie `81c666e1c
 
 Qianfan console resource/pack, Cookie and renewal conventions adapt Magpie `81c666e1c23ec2ca550bd404a0d7891a862569c6` (`internal/provider/qianfan_plan.go`) under its retained MIT license. Independent native-pool parsing, scoped authenticated storage and management UI are AiTool implementations; no browser-cookie scanner or upstream client is vendored.
 
+Antigravity ACP account/RPC/system-prompt/tool/history/parameter conventions adapt EasyCLIProxyAPI v0.3.110 `2a00436913c3d38e10f99b32b82f2f0f08767f2d` (`src-tauri/src/acp/`) under its [retained MIT license](./src/lib/proxy/extensions/acp/LICENSE.easy). The Node worker ownership, authenticated management UI, durable opt-out and signed accounting integration are AiTool implementations. Official Antigravity and CLIProxyAPI binaries are external and are not vendored by this feature.
+
 ## RunCat menu bar cat frames
 
 The running-cat animation frames used by the macOS menu bar icon

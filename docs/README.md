@@ -1,13 +1,13 @@
 # 文档索引
 
-当前使用与实现说明按 2026-10-29 的工作区代码核对。项目规则只维护在 [CLAUDE.md](../CLAUDE.md)，[AGENTS.md](../AGENTS.md) 保持入口指针。
+当前功能以源码与模块指南为准，实施记录保留各阶段的验收范围。项目规则只维护在 [CLAUDE.md](../CLAUDE.md)，[AGENTS.md](../AGENTS.md) 保持入口指针。
 
 ## 入门与项目全貌
 
 | 文档 | 内容 |
 | --- | --- |
 | [README](../README.md) / [简体中文](../README.zh-CN.md) | 产品功能、快速启动与入口 |
-| [architecture.md](architecture.md) | 技术栈、数据流、45/13/12 支持边界（统计/配置/正文）、代码/API/存储定位 |
+| [architecture.md](architecture.md) | 技术栈、数据流、统计/配置/正文支持边界、代码/API/存储定位 |
 | [running.md](running.md) | CLI、开发服务器、桌面壳、平台应用、Docker 与排错 |
 | [PRODUCT.md](../PRODUCT.md) / [DESIGN.md](../DESIGN.md) | 产品原则、设计 token、主题与组件约定 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 本地验证、修改入口和个人 fork 工作流 |
@@ -30,6 +30,7 @@
 | [antigravity-session-performance.md](antigravity-session-performance.md) | 原生会话 timing、样本门槛、日期范围、私有 SQLite 读取与缓存 |
 | [agy-session-delete.md](agy-session-delete.md) | Linux 原生会话删除、OS 锁、明确身份、私有恢复及官方 CLI 验收 |
 | [agy-accounts.md](agy-accounts.md) | 默认登录与 scoped 保存账号、Windows 凭据后端、指纹恢复和平台门禁 |
+| [antigravity-acp.md](antigravity-acp.md) | 独立原生账号、可选文本/工具 API、显式启停、核心计量与平台边界 |
 | [fixed-task-checks.md](fixed-task-checks.md) | 显式固定任务、确切原生密钥、隔离核心、后台取消与未知计量 |
 | [command-library.md](command-library.md) | 原生命令发现、全文导入、参数边界、显式分发与私有恢复 |
 | [ollama-cloud-quota.md](ollama-cloud-quota.md) | 正式云端额度、独立账号、条目 Key、显式查询与过期缓存 |

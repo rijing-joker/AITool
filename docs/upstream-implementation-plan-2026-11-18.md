@@ -319,9 +319,9 @@ node scripts/acceptance/proxy-core-drain.cjs "$AITOOL_TEST_CORE" manager
 
 - [x] A：K1、Q1、G1、H1、M1 均有合同证据（实机与复核范围见 implementation 记录）。
 - [x] B：A1、P1、P2、C1、R1 均通过对应适用 fixture、原生、核心和价格验收；平台/能力限制见 implementation 记录。
-- [ ] C：T1、S1、K2、A2、U1、U2、L1、O1 均完成 API、UI、迁移与恢复。
+- [x] C：T1、S1、K2、A2、U1、U2、L1、O1 均完成 API、UI、迁移与恢复；O1 真实云账号验收单独待办。
 - [ ] D：Q2、B1、D1、W1、X1 分别有原生/平台与启停证据。
-- [ ] 全量适用校验、UI/文档复核、integration 记录与普通 dev 提交完成。
+- [x] 全量适用校验、UI/文档复核、integration 记录与普通 dev 提交完成；原生/真实账号待验收保持独立。
 
 之前的 WorkBuddy 原生账号/models.json、每 Key 倍率、Alibaba RAM 额度、MCP 多账号/本机覆盖仍保留原评估中的独立候选；已实现的 Skill 暂存更新、Command Code 路径边界、FTS、项目分发、Codex profile / context 不重复移植。上游发布、npm/Homebrew、共享云部署不属于个人 fork 的实施路径。
 
@@ -333,4 +333,8 @@ node scripts/acceptance/proxy-core-drain.cjs "$AITOOL_TEST_CORE" manager
 - [x] 优先顺序、实施测试命令、普通 dev 提交和文档交付已定义。
 - [x] 续接收尾：23 个工作包的覆盖、依赖、文档链接、npm scripts 与核心/插件命令核对通过；修正插件路径、ABI 缓存和八种界面验收组合。
 
-本次续接更新实施计划与文档索引，执行文档结构、链接、命令语法和 diff 检查；未重跑运行时测试。原代码的全量测试和构建结果保留在评估文档。上述未勾选实施清单保持待实施。
+规划收尾当时只更新实施计划与文档索引，执行文档结构、链接、命令语法和 diff 检查，未重跑运行时测试。后续各包的实现与新运行时证据分别保存在实施记录；不改写原评估的历史测试结果。
+
+## 实施续接的验收边界
+
+所有 23 个工作包的代码已实现；D 包的原生/平台清单仍保持未勾选，原因是用户没有真实云账号和 Windows 实机。O1/Q2/B1 真实账号只读额度、W1 Windows 默认凭据/原生并发/重启/崩溃、D1 非 Linux 删除与 X1 真实 OAuth/非 Linux 隔离均未通过实机验收。可用平台与可运行隔离证据见实施记录，合成 fixtures 不替代这些待验收项。X1 的界面修正评分、独立文档比对及普通提交收尾完成，仍不取消此平台边界。

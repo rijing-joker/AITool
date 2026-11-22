@@ -4,6 +4,7 @@ import { ConnectionPoolEditor } from "./connection-pool-editor";
 import { validConnectionPool } from "../lib/easy-providers";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OpenCodeFreePanel } from "./opencode-free-panel";
+import { AntigravityAcpPanel } from "./antigravity-acp-panel";
 import { IntegrationsPanel } from "./integrations-panel";
 import { Dialog } from "@base-ui/react/dialog";
 import {
@@ -779,6 +780,7 @@ export function UpstreamsTab({ onEditorStateChange } = {}) {
       <RoutingLadder key={activeSection} section={activeSection} groups={records[activeSection] || []} onEditorStateChange={setLadderState} onSaved={() => loadProviders(false)} onReloaded={latest => setRecords(current => ({ ...current, [activeSection]: latest }))} />
       <p className="text-sm text-oai-gray-500 dark:text-oai-gray-400">{copy("proxy.upstreams.subtitle")}</p>
       <OpenCodeFreePanel onChanged={() => loadProviders(false)} />
+      <AntigravityAcpPanel onChanged={() => loadProviders(false)} />
       <IntegrationsPanel onChanged={() => loadProviders(false)} />
 
       <Card className="p-4 sm:p-5">

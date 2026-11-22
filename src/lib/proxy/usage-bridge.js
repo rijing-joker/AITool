@@ -255,7 +255,7 @@ function handleUsagePayload(payloadText) {
 
   // 2) Tracker-queue fusion (successful requests only; failures carry no
   //    reliable token totals).
-  if (record.failed || record.canceled) return;
+  if (record.failed || record.canceled || record.usage_known === false) return;
   loadBuckets();
   const tokens = record.tokens || {};
   const hourStart = toUtcHalfHourStart(record.timestamp || now);

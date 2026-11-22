@@ -20,7 +20,7 @@ function identity(file) {
 function dependencies(files) {
   return [...new Set(files.flatMap(file => {
     const db = native.resolveDatabasePath(file), root = discovery.transcriptRoot(file);
-    return [file, root, ...[db, root && path.join(root, "conversation_summaries.db")].filter(Boolean).flatMap(db => [db, `${db}-wal`, `${db}-shm`, `${db}-journal`])].filter(Boolean);
+    return [file, root, require("./proxy/extensions/acp/accounting").markerPath(file), ...[db, root && path.join(root, "conversation_summaries.db")].filter(Boolean).flatMap(db => [db, `${db}-wal`, `${db}-shm`, `${db}-journal`])].filter(Boolean);
   }))].sort();
 }
 function revision(files) {
@@ -156,6 +156,7 @@ async function snapshot(file, root, read) {
   finally { await fsp.rm(temp, { recursive: true, force: true }); }
 }
 function buildRow(file, snapshot) {
+  const acpAccounting = require("./proxy/extensions/acp/accounting").readMarker(file);
   const { rows, generations, calls, title, cwd } = snapshot, totals = emptyTokens(), models = new Map(), buckets = new Map(), times = new Set();
   let turns = 0, missingUsage = false;
   for (const row of rows) {
@@ -193,6 +194,7 @@ function buildRow(file, snapshot) {
     byModel.set(id, mergePerformance(byModel.get(id), value));
   }
   return {
+    ...(acpAccounting ? { proxy_usage_identity: { execution_id: acpAccounting.executionId, native_session_id: acpAccounting.nativeSessionId, phase: acpAccounting.phase, through_generation: acpAccounting.maxGeneration } } : {}),
     identity: identity(file), files: [file], session_id: sessionId(file), title, project_ref: cwd,
     tokens: totals, model_usage: [...models.values()].map(row => ({ ...row, performance: byModel.get(row.model) || normalizePerformance() })),
     usage_buckets: [...buckets.values()], turns, edit_turns: 0, retry_turns: 0, subagent_calls: 0, usage_events: [...models.values()].reduce((sum, row) => sum + row.usage_events, 0),

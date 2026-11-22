@@ -27,8 +27,8 @@
 | Q2 | 实现与本机验收完成，`a9545b2` | 千问官方设备 PKCE 登录、独立私有账号/API、0–1 套餐窗口；184 图与完整独立复核 ship，真实账号待验收 |
 | B1 | 实现与本机验收完成，`ce11d71` | 独立 Cookie 账号、月配额与各额度包、续期/CAS/失效恢复；224 张最终图，三项复评分 resolved/ship，文档比对完成；真实账号待验收 |
 | D1 | 实现与 Linux 验收完成，`6ae2f41`、`c911e4e` | 原生锁/事务/私有恢复，官方 CLI 重开证据；104 图与完整独立复核 ship、文档比对；退出进程 ESRCH 回归通过，其他平台待验收 |
-| W1 | 实现与隔离验收完成 | 平台编码、scoped/CAS、指纹 journal、关闭/恢复/API/界面；216 图与移除身份修复评分 ship；Windows 实机门禁维持关闭 |
-| X1 | 待实施 | 独立 ACP 上游、工具往返与默认关闭的完整生命周期 |
+| W1 | 实现与隔离验收完成，`235804d` | 平台编码、scoped/CAS、指纹 journal、关闭/恢复/API/界面；216 图与移除身份修复评分 ship；Windows 实机门禁维持关闭 |
+| X1 | 实现与 Linux 隔离验收完成，本包提交 | 四个里程碑、184 图、三项修正 resolved/ship、独立文档比对；官方 CLI 1.5.14 / 核心 8.0.76 的 12 请求/8 执行与两轮同步通过，真实 OAuth/其他平台待验收 |
 
 用户明确说明目前没有可用于 Ollama/Qwen/千帆的真实云账号或 Windows 实机，要求完成实现并记录待验收项。O1/Q2/B1/W1 的实现及可运行验证继续推进；真实只读账号查询与 Windows 凭据/锁/重启等实机证据保持待验收，合成 fixtures 不替代这些证据。
 
@@ -386,4 +386,26 @@ macOS/Windows 的真实删除锁/存储、物理设备和屏幕阅读器保持�
 
 生产 Dashboard、真实鉴权 handlers、私有 roots、注入 Windows 格式后端及 loopback Google 取得 27 状态/216 图、312 次本地 API 请求、40 次 Google fixture 请求、零运行时浏览器错误。八种组合为简/繁、明/暗、1440/390；含门禁、未知身份/保存、过期、外部变化、单次切换、pending recovery/焦点/冲突/保留确认、登录保存/取消、其他 scope、凭据上限、原生读取失败、64 行长列表与长账号移除确认。所有原图通过尺寸/PNG/hash 校验并生成 27 boards，当前源码与生产 bundle 指纹留本地证据目录。检测一次无 findings；首次完整独立复核要求移除确认显示所选账号，修正后同一复核者将该项评分为 resolved / ship，结论限于这项修正。长账号确认与真正 Tab 焦点证据随最终矩阵补齐。复核使用新独立 agent 和生成角色合同；文档比对记录在同一目录。
 
-没有真实 Windows/macOS 设备、Google 账号/原生切换/额度、Windows ACL/CLI 并发锁/崩溃/PID 或屏幕阅读器证据；这些仍待验收。W1 实现与隔离行为证据不等于 Windows 平台验收，X1 的独立 ACP 目录继续另行实施。
+没有真实 Windows/macOS 设备、Google 账号/原生切换/额度、Windows ACL/CLI 并发锁/崩溃/PID 或屏幕阅读器证据；这些仍待验收。W1 实现与隔离行为证据不等于 Windows 平台验收，X1 的独立 ACP 目录在下一节单独验收。
+
+## X1：官方 ACP 作为可选 API 上游
+
+四个实现里程碑均已落实在 `src/lib/proxy/extensions/acp/`：独立私有账号/官方 RPC、真实核心文本 JSON/SSE、客户端 MCP 工具续接、默认关闭的 API/UI 与完整生命周期。模块使用 Easy v0.3.110 固定正式提交 `2a00436913c3d38e10f99b32b82f2f0f08767f2d` 的最终协议；保留 MIT license，核心与官方 CLI 都是外部二进制。使用入口、参数合同、启停/恢复与平台限制见 [ACP 指南](antigravity-acp.md)。
+
+账号 store 不复制默认登录；Linux 官方 1.5.14 的 `UserConfigDir` 路径通过每账号 `XDG_CONFIG_HOME` 隔离，argv 明确独立 gemini-dir，剥离推理 endpoint/key 但沿用户网络 proxy。实测只给 gemini-dir 会读默认 credential-user-scope；修正后的 strace 路径记录在 `/tmp/aitool-x1-native-isolation2.log`。真实 OAuth/keyring 仍未验证，非 Linux 生产启动保持门禁。
+
+工具等待保留原生 prompt、语义历史/工具身份和模型/账号代次；ordinary slot 释放、16 pending cap、十分钟 expiry。长函数名内部缩短后返回原名；工具 presentation `toolSummary` 不污染未声明的客户端参数。有效 sampling/token 限制明确未应用，不改变核心全局头策略。Responses 转换出的 assistant 工具消息可省略 content；等价 JSON 格式可续接，变更/重复/旧 ID 拒绝。关闭意图独立持久化并锁住启停，旧启动和 restored metadata 都不能覆盖 opt-out；损坏主状态仍可关闭。ETag write-ahead 保留结果不确定的提交，外部 group edit 阻止覆盖/删除，API 保持关闭。
+
+IPC worker 拥有所启动的原生进程组。实际父进程 SIGKILL 和原生 leader 提前退出的测试确认 native/helper 均不再运行，SIGTERM 挂起会升级清理；不把 fixture PID 证据当作 Windows 验收。原生正常关闭等待落盘后 session close/EOF，默认 1.5 秒持久化窗口；进程 close 之后才提交 settled ownership。核心 pause/restart 与 serve close 均接入取消与清理。
+
+私有 response receipts 从 raw RESP header 关联实际 execution/native UUID，normalize 后只保留有界安全身份，原始客户端 Key/上游 source/headers 不进入记录。未知精确 usage 只保留请求事实、不入桶。官方 output 已含 thoughts；签名原生 generation coverage 排除本次执行，pending 保持 cursor，unknown 不丢原生日志，后续独立 generation 继续可计。ACP native roots 在 transcript 页只读；保留原生性能指标与来源注解。
+
+本包全量检查（末次 receipt 缺失保护之前）：Node 24.22.0 后端 **5,255 通过、12 条件跳过、0 失败/取消**（`/tmp/aitool-x1-full-node.log`）；前端 **183 文件、1,357 项通过**（`/tmp/aitool-x1-full-ui.log`）。21 项 ACP 合同测试涵盖 API 鉴权/no-store/上限、语义续接/长名/账号切换、opt-out/start 竞态/旧状态恢复、未知 usage、真实 PID、ETag 外改和结果不确定的写入。末次 receipt 缺失保护再通过 ACP/usage/session 相关后端 **54 项**（`/tmp/aitool-x1-related-final.log`）；登出取消标签修正再通过相关前端 **23 项**；类型、copy/locale（简繁各 4,534 keys）、hardcode、guardrails、production build/diff 均通过。动态 copy key 的 unused 提示和既有 bundle-size 提示不影响检查退出。
+
+实际核心 8.0.76 二进制 SHA-256 `120fe02acee5e338b634057ea420088d17748b2461a23dd2ab77c7bc84ae17ea`。验收脚本 `scripts/acceptance/antigravity-acp-core.cjs` 完成 Chat/Responses JSON/SSE 文本和四种工具往返，使用真实子进程 fixture 时 12 records/8 execution IDs/8 known usage responses，已通过的原始输出为 `/tmp/aitool-x1-core-final-fixture3.log`。最终官方 Linux CLI 1.5.14 使用显式合成 Gemini Key、loopback Google，**12 请求/8 执行/28 fixture 请求/300 tokens**，8 个已 settled 原生日志连续两轮 sync 不重复；默认凭据/配置文件字节未变，HOME 未覆盖。最终输出 `/tmp/aitool-x1-core-final-official3.log`，隔离 root `/tmp/aitool-acp-core-DnH8Li`。原生 usage 与本地 prompt 估计不同，去重证明来自签名 UUID/generation 成员关系，不要求计数相等。中间参数/目录/持久化/捕获失败仅作为修正过程，不当作通过证据。
+
+首次完整独立复核检查 176 原图/22 boards、28 source 与 537 build hashes，并查验 raw receipts 和八个签名 native markers，disposition 为 fix。三个 material findings 是折叠解释、新操作/确认的错误归属、独立文本检查的模型/时间/usage 出处；已在一次集中修正中补齐，并将启动前取消归一为 canceled。相关后端 55 项、前端 25 项通过，本地化增加三条检查结果文案（简繁各 4,537 keys）。修正后的同名矩阵加结果出处视图完成：23 状态/184 图、360 次鉴权 ACP 请求、64 个真实 stdio 子进程、零运行时浏览器错误；全部 PNG/CRC/完整解码/尺寸/hash 与当前 29 source、537 build 指纹通过，旧初审 boards/指纹保留在 before-review-fix。最终全量后端 **5,257 通过、12 条件跳过**（`/tmp/aitool-x1-final-full-node.log`），前端 **183 文件/1,359 项通过**（`/tmp/aitool-x1-final-full-ui.log`）；类型、copy/locale、hardcode、guardrails、最终构建通过。后续仅做三项修正评分和独立文档比对，不将修正评分称为新完整复核；评分上下文的替换和最终结论见下文。真实 Google OAuth/额度、macOS/Windows 原生目录/keyring/锁/PID、物理设备和屏幕阅读器仍待验收。普通 dev 提交，不推送、发布、部署或更改版本。
+
+X1 最终修正评分为 **三项全部 resolved / disposition: ship**，结论仅覆盖初次完整复核的三个 material findings，不是新的整页完整复核。原复评分上下文长时间无输出、恢复后仍停滞，已换用新独立上下文按相同发现列表评分；新评分者只查看七个对应 boards 和八张原图（15 images），独立核对全部 184 PNG/23 boards、29 source/537 build 指纹。报告 `finish-verdict-recovery-20261122.md`，原完整复核保留为 `finish-review-20261122.md`。复核和文档比对均使用新独立 generic agent 与生成角色合同，未继承实施者上下文；此替代方式已披露。
+
+独立文档比对核对 ACP guide、CLAUDE/PRODUCT/index/notices/plan/integration、最终日志与 source/build/capture hashes，并额外核验官方完整 CLI 归档 SHA-512、提取二进制字节、真实 core SHA-256、raw receipts/签名 markers/buckets；X1 文档与实现一致。索引旧日期和旧数量已改为以源码/模块指南为准，未改写旧 architecture 记录；DESIGN/sidecar 保持原字节，既有漂移仅记录。报告 `document-comparison-20261122.md`。普通本地 dev 提交包含代码、文本测试/验收脚本、许可证与文档；截图、私有验证数据和审查材料仍留本地，不推送、发布、部署或改版本。

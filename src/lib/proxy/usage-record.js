@@ -101,6 +101,7 @@ function normalizeRecord(record) {
   const id = pickString(record, "id", "request_id") || pickString(record, "requestId", "request_id");
   const row = {
     ...record,
+    ...require("./extensions/acp/accounting").proxyMetadata(record),
     id,
     request_id: pickString(record, "request_id", "requestId") || id,
     timestamp: pickString(record, "timestamp", "timestamp"),

@@ -210,7 +210,8 @@ function computeSwitchPlan(app, prev, target, lives, stash, originalLives = live
     const next = additive.projectAdditive(app, { prev, target, live });
     if (app === "dsh") {
       writes.push(...require("./dsh").stageProfiles(files, lives, prev, target));
-    } else writes.push({ file: configFile, content: additive.serializeLive(app, next, lives.config.content || ""), skipBackupIfMissing: true });
+    } else writes.push({ file: configFile, content: additive.serializeLive(app, next, lives.config.content || ""), skipBackupIfMissing: true,
+      ...(require("./qoder").isQoder(app) ? { before: originalLives.config.content } : {}) });
   } else if (app === "kimi") {
     // Kimi Code: linked providers+models tables. Switching a regular provider
     // rewrites its node and selects one of its models; switching an official
@@ -256,7 +257,7 @@ function kimiWrapperOf(row) {
 // Backup each existing live file, persist the auth stash, then publish all
 // file writes atomically (tmp+rename) and handle the catalog sidecar.
 async function persistSwitchPlan(app, plan) {
-  if (app === "dsh") return require("./native-transaction").apply("dsh", plan.writes);
+  if (app === "dsh" || require("./qoder").isQoder(app)) return require("./native-transaction").apply(app, plan.writes);
   if (app === "codex") await codexClient.noteCodexState();
   const backups = [];
   for (const write of plan.writes) {
@@ -325,6 +326,56 @@ function withProjectionLock(app, action) {
   return withFileLock(path.join(paths.providerSwitchRoot(), `${app}.projection`), () => app === "codex"
     ? withFileLock(paths.targetFiles("codex").find(file => file.id === "auth").path, action) : action());
 }
+
+async function changeQoder({ app, action, id }) {
+  const qoder = require("./qoder");
+  if (!qoder.isQoder(app) || !["import", "add", "remove", "auto"].includes(action)) throw new Error("Unsupported Qoder operation");
+  return withProjectionLock(app, async () => {
+    const file = paths.targetFiles(app)[0];
+    await require("./agy-fs").privateFile(file.path);
+    const live = await readLiveFile(file);
+    const parsed = qoder.parse(live.content || "");
+    const result = await store.listProviders(app);
+    if (action === "import") {
+      const occupied = new Set(result.providers.map(row => row.settingsConfig.slotKey));
+      let imported = 0, skipped = 0;
+      for (const [slotKey, provider] of Object.entries(parsed.providers || {})) {
+        if (occupied.has(slotKey)) continue;
+        try { qoder.validateProvider(slotKey, provider); } catch { skipped++; continue; }
+        const name = typeof provider.displayName === "string" && provider.displayName.trim() ? provider.displayName : slotKey;
+        await store.createProvider(app, { name, category: "custom", settingsConfig: { slotKey, provider } });
+        imported++;
+      }
+      return { imported, skipped };
+    }
+    if (action === "auto") parsed.model = { ...parsed.model, name: "auto" };
+    else {
+      const row = result.providers.find(item => item.id === id);
+      if (!row) throw new Error("Qoder provider not found");
+      const { slotKey, provider } = additive.wrapperOf(row);
+      const existing = parsed.providers?.[slotKey];
+      checkQoderSlot(existing, provider);
+      if (action === "remove") {
+        if (String(parsed.model?.name || "").startsWith(`${slotKey}/`)) throw new Error("Select another default model or Qoder Auto before removing this provider");
+        if (existing === undefined) return {};
+        delete parsed.providers[slotKey];
+      } else {
+        qoder.validateProvider(slotKey, provider);
+        qoder.putProvider(parsed, slotKey, provider);
+      }
+    }
+    const content = qoder.serialize(live.content || "", parsed);
+    if (content !== live.content) await require("./native-transaction").apply(app, [{ file, before: live.content, content }]);
+    if (action === "auto") await store.setCurrentProvider(app, null);
+    return {};
+  });
+}
+
+function checkQoderSlot(native, saved) {
+  if (native !== undefined && !additive.stableEqual(native, saved)) {
+    throw Object.assign(new Error("The native Qoder provider differs from the saved card. Review settings.json before replacing it"), { status: 409 });
+  }
+}
 async function recordProjection(app, provider, writes) {
   try { await diagnostics.record(app, provider, writes); }
   catch { return ["Configuration applied, but its diagnostic receipt could not be saved; preview and repair to retry."]; }
@@ -350,6 +401,11 @@ async function switchProviderUnlocked({ app, id }) {
     : null;
 
   const lives = await readLives(app);
+  if (require("./qoder").isQoder(app)) {
+    const { slotKey, provider } = additive.wrapperOf(target);
+    const native = require("./qoder").parse(lives.config.content || "");
+    checkQoderSlot(native.providers?.[slotKey], provider);
+  }
   const stash =
     app === "codex"
       ? await readCodexStash(await officialCodexRowAuths(), lives.auth.exists ? JSON.parse(lives.auth.content) : {})
@@ -439,7 +495,7 @@ async function disconnectProvider(app) {
         content = kimi.serializeDocument(kimi.disconnectDocument(kimi.parseDocument(lives[file.id].content), kimiWrapperOf(prev).slotKey, kimiWrapperOf(prev)));
       }
       else content = additive.serializeLive(app, additive.disconnectAdditive(app, { prev, live: additive.parseLive(app, lives[file.id].content) }), lives[file.id].content);
-      writes.push({ file, content });
+      writes.push({ file, content, ...(require("./qoder").isQoder(app) ? { before: lives[file.id].content } : {}) });
     }
     const applied = await persistSwitchPlan(app, { writes, catalogAction: { action: "keep" }, stashNext: null });
     await store.setCurrentProvider(app, null); return applied;
@@ -473,6 +529,46 @@ async function diagnosticRepairPlan(app) {
 // ---------------------------------------------------------------------------
 
 const CONFLICT_POLICIES = ["keepMine", "keepTheirs"];
+
+async function saveQoderProvider(app, existing, body, lives, patchedLives = lives) {
+  const qoder = require("./qoder");
+  const file = paths.targetFiles(app)[0];
+  const before = lives.config.content;
+  const original = qoder.parse(before || "");
+  const patched = patchedLives.config.content;
+  const nextDoc = qoder.parse(patched || "");
+  const clean = store.sanitizeProviderFields(app, { ...existing, ...body });
+  if (!existing) {
+    const { providers } = await store.listProviders(app);
+    const occupied = new Set([...Object.keys(original.providers || {}), ...providers.map(row => row.settingsConfig.slotKey)]);
+    if (body.editor && clean.settingsConfig.slotKey === "custom") {
+      const base = `byok-${additive.normalizeSlotKey(clean.name, app)}`;
+      let slotKey = base;
+      for (let index = 2; occupied.has(slotKey); index++) slotKey = `${base}-${index}`;
+      clean.settingsConfig.slotKey = slotKey;
+    } else if (occupied.has(clean.settingsConfig.slotKey)) {
+      throw Object.assign(new Error("Qoder provider ID already exists; import the native entry or choose another ID"), { status: 409 });
+    }
+  }
+  const next = additive.wrapperOf(clean);
+  const previous = additive.wrapperOf(existing);
+  if (existing && next.slotKey !== previous.slotKey) throw new Error("Qoder provider ID is immutable; create another card");
+  if (original.providers?.[next.slotKey] !== undefined && !additive.stableEqual(next.provider, previous.provider)) {
+    checkQoderSlot(original.providers[next.slotKey], previous.provider);
+    qoder.putProvider(nextDoc, next.slotKey, next.provider);
+  }
+  const content = patched === null ? null : qoder.serialize(patched, nextDoc);
+  const writes = content === before ? [] : [{ file, before, content }];
+  const transaction = require("./native-transaction");
+  const applied = writes.length ? await transaction.apply(app, writes) : null;
+  try {
+    const provider = existing ? await store.updateProvider(app, existing.id, clean) : await store.createProvider(app, clean);
+    return { ok: true, provider, applied, wrote: applied?.wrote || [], backups: applied?.backups || [] };
+  } catch (error) {
+    if (applied) await transaction.apply(app, [{ file, before: content, content: before }]);
+    throw error;
+  }
+}
 
 async function saveProvider(payload) {
   return withProjectionLock(payload.app, () => saveProviderUnlocked(payload));
@@ -578,8 +674,12 @@ async function saveProviderUnlocked({ app, id, body }) {
     return { ok: true, provider, applied };
   }
   const editorInput = body.editor && body.editor.base ? body.editor : null;
+  const isQoder = require("./qoder").isQoder(app);
+  const existing = id && (editorInput || isQoder) ? await store.getProvider(app, id) : null;
+  if (id && isQoder && !existing) throw new Error("Qoder provider not found");
 
   if (!editorInput) {
+    if (isQoder) return saveQoderProvider(app, existing, body, await readLives(app));
     // Legacy payload (fragment-shaped settingsConfig, no editor base).
     const provider = id
       ? await store.updateProvider(app, id, body)
@@ -597,7 +697,6 @@ async function saveProviderUnlocked({ app, id, body }) {
   }
 
   const policy = CONFLICT_POLICIES.includes(body.editor.onConflict) ? body.editor.onConflict : "refuse";
-  const existing = id ? await store.getProvider(app, id) : null;
   const plan = editor.planSave(
     app,
     existing ? existing.settingsConfig : null,
@@ -613,8 +712,8 @@ async function saveProviderUnlocked({ app, id, body }) {
   );
 
   const state = await store.listProviders(app);
-  const isCurrent = !!id && state.current === id;
   const lives = await readLives(app);
+  const isCurrent = !!id && state.current === id;
 
   const marked = editor.resolveConflicts(app, plan.changes, lives);
   const conflicts = marked.filter((entry) => entry.conflict).map((entry) => editor.pathKey(entry.change.path));
@@ -626,6 +725,7 @@ async function saveProviderUnlocked({ app, id, body }) {
   // Patch the live contents in memory first; the floor projection below
   // reads the patched files so both land as one write per file.
   const patchedLives = editor.applyChanges(app, lives, accepted);
+  if (isQoder) return saveQoderProvider(app, existing, { ...body, settingsConfig: plan.rowSettings }, lives, patchedLives);
 
   let wrote = [];
   let backups = [];
@@ -720,6 +820,11 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
   };
 
   try {
+    if (p === `${prefix}/qoder/action` && method === "POST") {
+      if (!requireMutation()) return true;
+      json(res, { ok: true, ...await changeQoder(await readJsonBody(req)) });
+      return true;
+    }
     if (p === `${prefix}/zcode/native`) {
       if (!requireMutation()) return true;
       const native = require("./zcode-native");
@@ -1277,13 +1382,24 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
     // Provider quota (cc-switch's coding_plan + balance services): detects a
     // supported plan or balance provider from the row's base URL and queries
     // it with the row's own key. Read-only, so no mutation guard.
-    if (p === `${prefix}/quota` && method === "GET") {
+    if (p === `${prefix}/quota` && (method === "GET" || method === "POST")) {
       const app = url.searchParams.get("app") || "claude";
       const id = url.searchParams.get("id") || "";
       if (!store.isSupportedApp(app)) throw new Error(`Unsupported app: ${app}`);
       const provider = await store.getProvider(app, id);
       if (!provider) throw new Error(`Unknown provider: ${id}`);
       const bypassCache = url.searchParams.get("nocache") === "1";
+      if (provider.meta?.balanceGroups) {
+        if (method !== "POST") {
+          json(res, { ok: false, error: "Quota groups require an authenticated request" }, 405);
+          return true;
+        }
+        if (!requireMutation()) return true;
+        const quotaResult = await quota.queryProviderBalance({ app, provider, bypassCache });
+        json(res, { ok: true, app, id, quota: quotaResult });
+        return true;
+      }
+      if (method === "POST" && !requireMutation()) return true;
       let quotaResult = await quota.queryProviderQuota({ app, provider, bypassCache });
       if (!quotaResult.ok && !quotaResult.provider) {
         // No plan provider on this base URL: try the generic balance probes
@@ -1926,8 +2042,9 @@ async function fetchModelList({ app, baseUrl, apiKey, modelsUrl, isFullUrl, requ
 function annotateQuotaProviders(app, providers) {
   return (Array.isArray(providers) ? providers : []).map((provider) => {
     const credential = quota.resolveProviderCredential(app, provider);
-    const plan = quota.detectQuotaProvider(credential?.baseUrl, app)?.id ?? null;
-    const balance = plan ? null : quota.detectBalanceProvider(credential?.baseUrl)?.id ?? null;
+    const grouped = Boolean(credential && provider.meta?.balanceGroups);
+    const plan = grouped ? null : quota.detectQuotaProvider(credential?.baseUrl, app)?.id ?? null;
+    const balance = grouped ? "balance_groups" : plan ? null : quota.detectBalanceProvider(credential?.baseUrl)?.id ?? null;
     return {
       ...provider,
       quotaProvider: plan ?? balance,
@@ -1944,13 +2061,22 @@ async function buildStatus() {
   for (const app of store.SUPPORTED_APPS) {
     const appState = state.apps[app];
     const files = [];
+    let qoderLive;
     for (const file of paths.targetFiles(app)) {
       const live = await readLiveFile(file);
       files.push(fileMeta(file, live));
+      if (require("./qoder").isQoder(app)) {
+        try {
+          const doc = require("./qoder").parse(live.content || "");
+          qoderLive = { model: typeof doc.model?.name === "string" ? doc.model.name : "auto", entries: Object.keys(doc.providers || {}) };
+        } catch { qoderLive = { model: null, entries: [], invalid: true }; }
+      }
     }
+    const qoderSlot = qoderLive?.model?.includes("/") ? qoderLive.model.split("/", 1)[0] : null;
     apps.push({
       app,
-      current: appState.current,
+      current: qoderLive ? appState.providers.find(row => row.settingsConfig.slotKey === qoderSlot && qoderLive.entries.includes(qoderSlot))?.id ?? null : appState.current,
+      ...(qoderLive ? { qoder: qoderLive } : {}),
       providers: annotateQuotaProviders(app, appState.providers).map(row => ({ ...row,
         ...(app === "hermes" && require("./hermes-builtins").conflicts(row.settingsConfig?.slotKey) ? { builtinIdConflict: true } : {}) })),
       files,

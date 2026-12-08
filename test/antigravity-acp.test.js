@@ -33,6 +33,45 @@ test("declared client tools traverse an actual stdio MCP child, release the slot
  const result=await f.service.forward(follow(first));assert.match(result.message.content,/RESULT lookup/);assert.match(result.message.content,/RESULT calculate/);assert.equal(result.usage.total_tokens,25);assert.equal(f.clients.length,spawned+1);assert.equal(result.sessionId,first.sessionId);
  await assert.rejects(f.service.forward(follow(first)),{code:"ACP_CONTINUATION_CHANGED"});assert.equal((await f.service.status()).pendingCalls,0);
 });
+test("native Responses isolates callers and continues text and tool results on the live ACP session", async t => {
+ const f = await fixture(t);
+ await f.add(); await f.enable();
+ const relay = JSON.parse(await fs.readFile(path.join(f.root, "responses-relay.json"), "utf8"));
+ const send = (body, scope = "a".repeat(64)) => fetch(`http://127.0.0.1:${relay.port}/v1/responses`, {
+  method: "POST", headers: { authorization: `Bearer ${relay.key}`, "content-type": "application/json", "x-aitool-acp-caller-scope": scope },
+  body: JSON.stringify({ model: "acp/native-a", ...body }),
+ });
+ const first = await send({ input: "First turn" });
+ assert.equal(first.status, 200);
+ const firstResult = await first.json();
+ const after = f.clients.length;
+ assert.match(firstResult.output[0].content[0].text, /Fixture text answer/);
+ assert.equal(firstResult.usage.total_tokens, 25);
+ assert.equal((await send({ previous_response_id: firstResult.id, input: "Other caller" }, "b".repeat(64))).status, 409);
+ const continued = await send({ previous_response_id: firstResult.id, input: "Second turn", stream: true });
+ assert.equal(continued.status, 200);
+ assert.match(await continued.text(), /event: response.completed/);
+ assert.equal(continued.headers.get("x-aitool-acp-session-id"), first.headers.get("x-aitool-acp-session-id"));
+ assert.notEqual(continued.headers.get("x-aitool-acp-execution-id"), first.headers.get("x-aitool-acp-execution-id"));
+ assert.equal(f.clients.length, after);
+
+ const toolReply = await (await send({
+  input: "Use client tools.",
+  tools: clientTools.map(tool => ({ type: "function", ...tool.function })),
+ })).json();
+ const outputs = toolReply.output.filter(item => item.type === "function_call")
+  .map(item => ({ type: "function_call_output", call_id: item.call_id, output: "RESULT " + item.name }));
+ assert.equal(outputs.length, 2);
+ assert.equal(toolReply.usage, null);
+ const beforeToolResume = f.clients.length;
+ const resumed = await (await send({ previous_response_id: toolReply.id, input: outputs })).json();
+ assert.match(resumed.output[0].content[0].text, /RESULT lookup/);
+ assert.equal(resumed.usage.total_tokens, 25);
+ assert.equal(f.clients.length, beforeToolResume);
+ await f.service.disable();
+ await assert.rejects(fs.stat(path.join(f.root, "responses-relay.json")), { code: "ENOENT" });
+});
+
 test("disable persists off intent, cancels pending native calls and removes only the owned group",async t=>{
  const f=await fixture(t);await f.add();await f.enable();await f.service.forward({model:"native-a",tools:clientTools,messages});
  const live=f.clients.at(-1).pid;assert.doesNotThrow(()=>process.kill(live,0));await f.service.disable();

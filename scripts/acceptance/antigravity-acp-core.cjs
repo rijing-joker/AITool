@@ -15,7 +15,11 @@ function collector(port,key,records){
  socket.on("data",chunk=>{data=Buffer.concat([data,chunk]);for(;;){const frame=parse();if(!frame)break;data=data.subarray(frame.next);if(frame.value==="OK"&&!ready){ready=true;socket.write("*2\r\n$9\r\nSUBSCRIBE\r\n$5\r\nusage\r\n");}else if(Array.isArray(frame.value)&&frame.value[0]==="message")records.push(JSON.parse(frame.value[2]));}});socket.on("error",()=>{});return socket;
 }
 (async()=>{
- const core=process.argv[2],native=process.argv[3];assert.ok(path.isAbsolute(core||""));assert.equal(crypto.createHash("sha256").update(await fs.readFile(core)).digest("hex"),"120fe02acee5e338b634057ea420088d17748b2461a23dd2ab77c7bc84ae17ea");
+ const [, , core, mode, library] = process.argv;
+ const relay = mode === "--responses-relay", native = relay ? null : mode;
+ const version = relay ? "8.1.18" : "8.0.76";
+ const sha = relay ? "7caaa1fba32059e9f892cedfb27e9a12ca911018be3ed2bdd1b25b03d86100f4" : "120fe02acee5e338b634057ea420088d17748b2461a23dd2ab77c7bc84ae17ea";
+ assert.ok(path.isAbsolute(core||""));assert.equal(crypto.createHash("sha256").update(await fs.readFile(core)).digest("hex"),sha);
  const root=await fs.mkdtemp(path.join(os.tmpdir(),"aitool-acp-core-")),clientKey=crypto.randomBytes(24).toString("hex"),managementKey=crypto.randomBytes(24).toString("hex"),records=[],clients=[],googleCalls=[];
  const protocol=require("../../src/lib/proxy/extensions/acp/protocol"),parse=protocol.parse;protocol.parse=(body,models)=>{try{return parse(body,models);}catch(error){require("node:fs").writeFileSync(path.join(root,"rejected-synthetic-request.json"),JSON.stringify(body,null,2));console.error("Rejected synthetic request evidence:",path.join(root,"rejected-synthetic-request.json"));throw error;}};
  const defaultFiles=[".config/antigravity/credential-user-scope",".gemini/antigravity-cli/antigravity-oauth-token",".gemini/antigravity-cli/settings.json",".gemini/config/mcp_config.json"].map(file=>path.join(os.homedir(),file));
@@ -40,6 +44,15 @@ function collector(port,key,records){
   const reservation=http.createServer();await listen(reservation);const port=reservation.address().port;await close(reservation);
   await fs.mkdir(path.join(root,"auths"));await fs.mkdir(path.join(root,"launch"));
   const config={"config-version":8,server:{host:"127.0.0.1",port},management:{"secret-key":managementKey,"allow-remote":false,"disable-control-panel":true},access:{"api-keys":[clientKey]},oauth:{"auth-dir":path.join(root,"auths")},observability:{logs:{"request-log":false,"error-logs-max-files":0},usage:{"usage-statistics-enabled":true,"redis-usage-queue-retention-seconds":3600}},routing:{retry:{"request-retry":0}},"api-keys":{"openai-compatibility":[]}};
+  const otherKey=crypto.randomBytes(24).toString("hex");
+  if (relay) {
+   assert.equal(process.platform, "linux");assert.equal(process.arch, "x64");assert.ok(path.isAbsolute(library||""));
+   const dir = path.join(root, "plugins"), bin = path.join(dir, "linux", "amd64");
+   await fs.mkdir(bin, { recursive: true });
+   await fs.copyFile(library, path.join(bin, "aitool-acp-responses.so"));
+   config.access["api-keys"].push(otherKey);
+   config.plugins = { enabled: true, dir, configs: { "aitool-acp-responses": { enabled: true, bridge_profile: path.join(root, "acp") } } };
+  }
   await fs.writeFile(path.join(root,"config.yaml"),YAML.stringify(config),{mode:0o600});const output=require("node:fs").openSync(path.join(root,"core.log"),"a");child=spawn(core,["-config",path.join(root,"config.yaml"),"-local-model"],{cwd:path.join(root,"launch"),stdio:["ignore",output,output]});require("node:fs").closeSync(output);
   const base=`http://127.0.0.1:${port}`,headers={authorization:`Bearer ${clientKey}`,"content-type":"application/json"};
   for(let i=0;i<80;i++){try{if((await direct.request(base+"/v1/models",{headers,timeout:500})).status===200)break;}catch{}if(i===79)throw new Error("Core not ready");await delay(100);}
@@ -53,7 +66,7 @@ function collector(port,key,records){
   assert.equal((await service.status()).enabled,false);await service.configure({action:"add-account",label:"Synthetic account",revision:(await service.status()).revision});await service.enable((await service.status()).revision);
   const model=(await service.status()).accounts[0].models.find(row=>native?row.id.includes("gemini-2.5-flash"):row.id==="native-a")?.id||(await service.status()).accounts[0].models[0].id;
   for(let i=0;i<100;i++){const result=await direct.request(base+"/v1/models",{headers});const list=JSON.parse(result.body);if(list.data?.some(row=>row.id===`acp/${model}`))break;if(i===99)throw new Error("Managed model not ready");await delay(100);}
-  const request=async(route,body)=>{const result=await direct.request(base+route,{method:"POST",headers,body:JSON.stringify(body),timeout:120000});let parsed;try{parsed=JSON.parse(result.body);}catch{}return{...result,parsed,text:result.body.toString()};};
+  const request=async(route,body,key=clientKey)=>{const result=await direct.request(base+route,{method:"POST",headers:{...headers,authorization:`Bearer ${key}`},body:JSON.stringify(body),timeout:relay?20000:120000});let parsed;try{parsed=JSON.parse(result.body);}catch{}return{...result,parsed,text:result.body.toString()};};
   for(const stream of [false,true])for(const format of ["chat","responses"]){const body=format==="chat"?{model:`acp/${model}`,messages:[{role:"system",content:"Exact fixture system instructions"},{role:"user",content:"Fixture text"}],stream}:{model:`acp/${model}`,instructions:"Exact fixture system instructions",input:"Fixture text",stream};const result=await request(format==="chat"?"/v1/chat/completions":"/v1/responses",body);assert.equal(result.status,200,result.text);assert.match(result.text,/fixture.*(?:answer|text)/i);checks.push(`${format}:${stream?"SSE":"JSON"}`);}
   const tools=[{type:"function",function:{name:"lookup",parameters:{type:"object",properties:{key:{type:"string"}}}}}],messages=[{role:"user",content:"Use client tools."}];
   const first=await request("/v1/chat/completions",{model:`acp/${model}`,messages,tools});assert.equal(first.status,200,first.text);const message=first.parsed.choices[0].message;await fs.writeFile(path.join(root,"native-contract.json"),JSON.stringify({nativeUsage,permissions,googleCalls},null,2));assert.ok(message.tool_calls?.length,first.text);
@@ -78,7 +91,22 @@ function collector(port,key,records){
    const covered=files.filter(file=>accounting.readMarker(file)?.phase==="known");assert.equal(covered.length,8);const cursors={files:{},hourly:{buckets:{}}},queuePath=path.join(root,"native-queue.jsonl"),rollout=require("../../src/lib/rollout"),stable=value=>JSON.stringify(value,(key,row)=>key==="updatedAt"?undefined:row);await rollout.parseAntigravityIncremental({sessionFiles:covered,cursors,queuePath});const firstPass=stable(cursors);await rollout.parseAntigravityIncremental({sessionFiles:covered,cursors,queuePath});assert.equal(stable(cursors),firstPass);assert.equal(Object.values(cursors.hourly.buckets).reduce((sum,row)=>sum+row.totals.total_tokens,0),0);nativeProof.coveredSessions=covered.length;nativeProof.twoPassSync=true;
   }
   assert.deepEqual(await fingerprints(),defaultBefore);
-  const report={root,nativeOfficial:Boolean(native),core:"8.0.76",checks,records:usageRecords.length,executionIdentities:8,knownUsageResponses:8,bridgeTokens:expectedTokens,nativeProof,defaultCredentialFilesUnchanged:true,homeOverridden:false,googleCalls:googleCalls.length,nativeUsage,permissions,usageEvidence:usageRecords.map(row=>({requestId:row.request_id,executionId:row.execution_id,provider:row.provider,executor:row.executor_type,tokens:row.tokens,responseHeaders:row.response_headers})),syntheticData:true,realOAuthVerified:false};
+  if (relay) {
+   const route = "/v1/responses", modelAlias = `acp/${model}`;
+   const first = await request(route, { model: modelAlias, instructions: "Fixture instructions", input: "Fixture next turn" });
+   assert.equal(first.status, 200, first.text);
+   assert.match(first.parsed.id, /^resp_acp_/);
+   const continuation = { model: modelAlias, previous_response_id: first.parsed.id, input: "Follow-up text", stream: true };
+   const spawned = clients.length;
+   const foreign = await request(route, continuation, otherKey);
+   assert.equal(foreign.status, 409, foreign.text);
+   const continued = await request(route, continuation);
+   assert.equal(continued.status, 200, continued.text);
+   assert.equal(events(continued).at(-1)?.response?.usage?.total_tokens, 25);
+   assert.equal(clients.length, spawned);
+   checks.push("native HTTP previous_response_id, SSE and caller isolation");
+  }
+  const report={root,nativeOfficial:Boolean(native),core:version,relay,checks,records:usageRecords.length,executionIdentities:8,knownUsageResponses:8,bridgeTokens:expectedTokens,nativeProof,defaultCredentialFilesUnchanged:true,homeOverridden:false,googleCalls:googleCalls.length,nativeUsage,permissions,usageEvidence:usageRecords.map(row=>({requestId:row.request_id,executionId:row.execution_id,provider:row.provider,executor:row.executor_type,tokens:row.tokens,responseHeaders:row.response_headers})),syntheticData:true,realOAuthVerified:false};
   await service.disable();assert.equal((await service.status()).enabled,false);await service.close();for(const client of clients)if(client.pid)assert.throws(()=>process.kill(client.pid,0),{code:"ESRCH"});
   await fs.writeFile(path.join(root,"report.json"),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));
  }finally{await service?.close();socket?.destroy();if(child&&child.exitCode===null&&child.signalCode===null){child.kill();await Promise.race([new Promise(resolve=>child.once("close",resolve)),delay(2000)]);if(child.exitCode===null&&child.signalCode===null)child.kill("SIGKILL");}if(google)await close(google);}

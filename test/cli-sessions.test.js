@@ -42,6 +42,23 @@ test("Windows USERPROFILE supports session discovery and reading without HOME", 
   assert.equal((await sessions.listSessions({ app: "claude", home: tmpHome, env: { HOME: "/missing", USERPROFILE: "/missing" } })).length, 1);
 });
 
+test("Codex returns archive status and displays the full goal only when it changes", async () => {
+  const root = path.join(tmpHome, ".codex", "archived_sessions");
+  fs.mkdirSync(root, { recursive: true });
+  const sourcePath = path.join(root, "goal-fixture.jsonl");
+  const objective = "Keep all existing source links working. ".repeat(30).trim();
+  const update = status => ({ type: "event_msg", payload: { type: "thread_goal_updated", goal: { objective, status } } });
+  fs.writeFileSync(sourcePath, [
+    { type: "session_meta", payload: { id: "goal-fixture", cwd: "/project" } },
+    update("active"), update("active"), update("complete"),
+  ].map(JSON.stringify).join("\n") + "\n");
+  const options = { app: "codex", sourcePath, home: tmpHome, format: "blocks" };
+  assert.equal((await sessions.listSessions(options)).find(row => row.sessionId === "goal-fixture").archived, true);
+  const { messages } = await sessions.readSession(options);
+  assert.deepEqual(messages.map(row => row.blocks.map(block => block.text)), [["active", objective], ["complete", objective]]);
+  fs.rmSync(sourcePath);
+});
+
 test("Codex separates injected context from real and IDE-wrapped questions and titles", async () => {
   const dir = path.join(tmpHome, ".codex", "sessions");
   fs.mkdirSync(dir, { recursive: true });

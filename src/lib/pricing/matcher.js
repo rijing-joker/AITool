@@ -269,6 +269,10 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
   if (!model || typeof model !== "string") {
     return { hit: false, source: "empty", value: null };
   }
+  const sourceKey = typeof source === "string" ? source.toLowerCase() : "";
+  if (sourceKey === "ollama" || sourceKey === "mlx") {
+    return { hit: true, source: "curated:local-runtime", value: { input: 0, output: 0, cache_read: 0, cache_write: 0 } };
+  }
   const normalize =
     typeof source === "string" ? SOURCE_MODEL_NORMALIZERS[source.toLowerCase()] : null;
   const lookupModel = normalize ? normalize(model) : model;
@@ -281,7 +285,6 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
 
   // 0. CURATED source exact. Source-specific prices apply only to their source,
   // preventing collisions with public prices for same-named models from other CLIs.
-  const sourceKey = typeof source === "string" ? source.toLowerCase() : "";
   if (sourceKey === "workbuddy-ai" && lower.trim() === "auto") {
     return { hit: false, source: "miss", value: null };
   }

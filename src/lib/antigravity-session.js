@@ -25,6 +25,7 @@ function dependencies(files) {
 }
 function revision(files) {
   const hash = crypto.createHash("sha256");
+  hash.update("antigravity-native-step-usage\0");
   for (const file of dependencies(files)) {
     try {
       const stat = fs.statSync(file, { bigint: true });
@@ -109,6 +110,8 @@ async function readSnapshot(file, root, read, temp) {
         // only bounded native receipts and timestamps in process memory.
         metadataRows.push({ step_index: row.step_index, type: row.type, status: row.status,
           created_at_ms: row.created_at_ms, created_at: row.created_at, timestamp: row.timestamp,
+          reportedUsage: row.type === "PLANNER_RESPONSE" ? native.reportedUsage(row) : null,
+          model: typeof row.model === "string" && row.model.length <= 256 ? row.model : null,
           error: Boolean(row.error), is_error: row.is_error === true });
       }
     }
@@ -123,7 +126,7 @@ async function readSnapshot(file, root, read, temp) {
   }
   let data = { generations: new Map(), calls: [] };
   const db = native.resolveDatabasePath(file);
-  try { await fsp.lstat(db); data = await timing.readNativeData(db, query, { completedSteps, failedSteps }); }
+  try { await fsp.lstat(db); data = await timing.readNativeData(db, query, { completedSteps, failedSteps, sessionId: sessionId(file) }); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
   let title = null, cwd = null;
   const summary = path.join(discovery.transcriptRoot(file), "conversation_summaries.db");
@@ -158,16 +161,24 @@ async function snapshot(file, root, read) {
 function buildRow(file, snapshot) {
   const acpAccounting = require("./proxy/extensions/acp/accounting").readMarker(file);
   const { rows, generations, calls, title, cwd } = snapshot, totals = emptyTokens(), models = new Map(), buckets = new Map(), times = new Set();
+  const matched = new Set(rows.filter(row => row.type === "PLANNER_RESPONSE" && row.status === "DONE").map(row => row.step_index));
+  const observed = [...rows];
+  for (const [step, info] of generations) {
+    if (info.stepUsage && info.stepTimeMs && !matched.has(step)) observed.push({ type: "PLANNER_RESPONSE", status: "DONE", step_index: step, created_at_ms: info.stepTimeMs });
+  }
   let turns = 0, missingUsage = false;
-  for (const row of rows) {
+  for (const row of observed) {
     const time = epoch(row); if (time !== null) times.add(time);
     if (row.type === "USER_INPUT") turns++;
     if (row.type !== "PLANNER_RESPONSE" || row.status !== "DONE") continue;
-    const info = generations.get(row.step_index), usage = native.nativeUsage(info);
+    const info = generations.get(row.step_index);
+    if (info?.borrowed) continue;
+    const usage = info?.stepUsage || row.reportedUsage || native.nativeUsage(info);
     if (!usage) { missingUsage = true; continue; }
-    const reasoning = count(usage.reasoning_tokens), delta = { ...emptyTokens(), input_tokens: count(usage.input_tokens), cached_input_tokens: count(usage.cache_read_tokens), output_tokens: Math.max(0, count(usage.output_tokens) - reasoning), reasoning_output_tokens: reasoning };
-    delta.total_tokens = delta.input_tokens + delta.cached_input_tokens + delta.output_tokens + reasoning;
-    const model = info?.model ? /\s/.test(info.model) ? native.modelIdOf(info.model) : info.model : "antigravity-unknown";
+    const reasoning = Math.min(count(usage.output_tokens), count(usage.reasoning_tokens || info?.reasoningOutput)), delta = { ...emptyTokens(), input_tokens: count(usage.input_tokens), cached_input_tokens: count(usage.cache_read_tokens), cache_creation_input_tokens: count(usage.cache_write_tokens), output_tokens: count(usage.output_tokens) - reasoning, reasoning_output_tokens: reasoning };
+    delta.total_tokens = delta.input_tokens + delta.cached_input_tokens + delta.cache_creation_input_tokens + delta.output_tokens + reasoning;
+    const modelLabel = info?.model || row.model;
+    const model = modelLabel ? /\s/.test(modelLabel) ? native.modelIdOf(modelLabel) : modelLabel : "antigravity-unknown";
     const modelRow = models.get(model) || { model, ...emptyTokens(), usage_events: 0, model_attribution: "effective", selected_models: [] };
     addTokens(totals, delta); addTokens(modelRow, delta); modelRow.usage_events++; models.set(model, modelRow);
     if (time !== null) {
@@ -177,7 +188,7 @@ function buildRow(file, snapshot) {
     }
   }
   const performance = timing.performanceFromCalls(calls), ordered = [...times].sort((a, b) => a - b);
-  const steps = new Map(rows.map(row => [row.step_index, row]));
+  const steps = new Map(observed.map(row => [row.step_index, row]));
   for (const call of calls) {
     const time = epoch(steps.get(call.step) || {}), model = call.model && (/\s/.test(call.model) ? native.modelIdOf(call.model) : call.model);
     if (time === null || !model) continue;

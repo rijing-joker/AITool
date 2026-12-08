@@ -89,6 +89,8 @@ const APPS = [
   { id: "kimi", labelKey: "pswitch.tab.kimi" },
   { id: "omp", labelKey: "pswitch.tab.omp" },
   { id: "dsh", labelKey: "pswitch.tab.dsh" },
+  { id: "qoder", labelKey: "pswitch.tab.qoder" },
+  { id: "qoder-cn", labelKey: "pswitch.tab.qoder-cn" },
   { id: "copilot", labelKey: "pswitch.tab.copilot" },
 ];
 
@@ -362,7 +364,7 @@ function EncryptedBackupDialog({ mode, onClose, onImported, onEditorStateChange 
   );
 }
 
-function SortableProviderCard({ app, provider, isCurrent, busy, dragLabel, cooldownMs, onSwitch, onEdit, onDuplicate, onDelete, onMigrate }) {
+function SortableProviderCard({ app, provider, isCurrent, busy, dragLabel, cooldownMs, onSwitch, onEdit, onDuplicate, onDelete, onMigrate, qoderAdded, onQoderChange }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: provider.id,
     disabled: busy,
@@ -448,13 +450,16 @@ function SortableProviderCard({ app, provider, isCurrent, busy, dragLabel, coold
           </div> : null}
         </div>
         <div className="ml-auto flex w-full shrink-0 items-center justify-end gap-1.5 sm:w-auto">
+          {onQoderChange ? <Button variant="secondary" size="sm" disabled={busy || (qoderAdded && isCurrent)} onClick={onQoderChange}>
+            {copy(qoderAdded ? "pswitch.qoder.remove" : "pswitch.qoder.add")}
+          </Button> : null}
           <Button
             variant={isCurrent ? "ghost" : "primary"}
             size="sm"
             disabled={busy || (isCurrent && !["agy", "dsh", "omp"].includes(app) && !(app === "claude" && provider.meta?.claudeAccountId))}
             onClick={onSwitch}
           >
-            {copy(app === "agy" || (isCurrent && (["dsh", "omp"].includes(app) || (app === "claude" && provider.meta?.claudeAccountId))) ? "pswitch.agy.launch" : "pswitch.action.switch")}
+            {copy(onQoderChange ? "pswitch.qoder.use" : app === "agy" || (isCurrent && (["dsh", "omp"].includes(app) || (app === "claude" && provider.meta?.claudeAccountId))) ? "pswitch.agy.launch" : "pswitch.action.switch")}
           </Button>
           <Button variant="ghost" size="icon" aria-label={copy("pswitch.action.edit")} disabled={busy} onClick={onEdit}>
             <Pencil className="h-4 w-4" />
@@ -850,14 +855,28 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
   const importFromLive = useCallback(async () => {
     setBusy(true);
     try {
-      const res = await providerSwitchApi.importFromLive(activeApp);
-      setNotice(copy("pswitch.provider.imported", { name: res.provider.name }));
+      if (["qoder", "qoder-cn"].includes(activeApp)) {
+        const res = await providerSwitchApi.qoderAction(activeApp, "import");
+        setNotice(copy("pswitch.qoder.imported", res));
+      } else {
+        const res = await providerSwitchApi.importFromLive(activeApp);
+        setNotice(copy("pswitch.provider.imported", { name: res.provider.name }));
+      }
       await refreshStatus();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
+  }, [activeApp, refreshStatus]);
+
+  const runQoderAction = useCallback(async (action, id) => {
+    setBusy(true);
+    try {
+      await providerSwitchApi.qoderAction(activeApp, action, id);
+      await refreshStatus();
+    } catch (error) { setActionError(error instanceof Error ? error.message : String(error)); }
+    finally { setBusy(false); }
   }, [activeApp, refreshStatus]);
 
   const handleDragEnd = useCallback(
@@ -1029,6 +1048,14 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
       {activeApp === "kimi" ? <ProviderKimiOptions onEditorStateChange={setKimiOptionsEditor} revision={status} /> : null}
       {activeApp === "codex" ? <ManagedCatalogRefresh onRefreshed={refreshStatus} /> : null}
       {activeApp === "dsh" ? <ProviderDshAccount /> : null}
+      {appState?.qoder ? <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+        <p className="min-w-0 break-all text-oai-gray-700 dark:text-oai-gray-300">
+          {appState.qoder.invalid ? copy("pswitch.qoder.invalid") : copy("pswitch.qoder.default", { model: appState.qoder.model })}
+        </p>
+        <Button variant="secondary" size="sm" disabled={busy || appState.qoder.invalid || appState.qoder.model === "auto"} onClick={() => void runQoderAction("auto")}>
+          {copy("pswitch.qoder.auto")}
+        </Button>
+      </div> : null}
       {activeApp === "codex" ? <ProviderCodexClient revision={status} /> : null}
       {activeApp === "codex" ? <ProviderCodexGlobals /> : null}
       <ProviderDiagnostics key={activeApp} app={activeApp} revision={status} onChanged={refreshStatus} />
@@ -1077,6 +1104,10 @@ function ProviderSwitchEnvironment({ initialApp, onEnvironmentSelected }) {
                     }}
                     onDuplicate={() => void duplicateProvider(provider)}
                     onDelete={() => setDeleteTarget(provider)}
+                    qoderAdded={appState.qoder?.entries.includes(provider.settingsConfig?.slotKey)}
+                    onQoderChange={appState.qoder && !appState.qoder.invalid ? () => void runQoderAction(
+                      appState.qoder.entries.includes(provider.settingsConfig?.slotKey) ? "remove" : "add", provider.id,
+                    ) : undefined}
                   />
                 ))}
               </div>

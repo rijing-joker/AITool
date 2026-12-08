@@ -63,6 +63,26 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it.each(["qoder", "qoder-cn"])("edits a dotted %s provider ID from a native JSON5 view", async (app) => {
+  const slotKey = "relay.test";
+  const provider = { baseUrl: "https://relay.test/v1", apiKey: "fixture", model: "old-model", protocol: "openai" };
+  const callbacks = props();
+  callbacks.app = app;
+  callbacks.presets = listPresets(app);
+  callbacks.editing.settingsConfig = { slotKey, provider };
+  providerSwitchApi.getEditorView.mockResolvedValue({ slotKey, configText: `// Native settings\n{providers:{'relay.test':${JSON.stringify(provider)},},model:{name:'auto'},}` });
+  providerSwitchApi.updateProvider.mockResolvedValue({ ok: true });
+  render(<ProviderEditDialog {...callbacks} />);
+  const model = await screen.findByLabelText("pswitch.field.default_model");
+  await waitFor(() => expect(model).toHaveValue("old-model"));
+  fireEvent.change(model, { target: { value: "new-model" } });
+  fireEvent.click(screen.getByRole("button", { name: "pswitch.action.save" }));
+  await waitFor(() => expect(providerSwitchApi.updateProvider).toHaveBeenCalledTimes(1));
+  const payload = providerSwitchApi.updateProvider.mock.calls[0].at(-1);
+  expect(payload.settingsConfig.providers[slotKey]).toEqual({ ...provider, model: "new-model" });
+  expect(payload.editor.slotKey).toBe(slotKey);
+});
+
 it("changing discovery protocol aborts the old request and clears its late models", async () => {
   const pending = deferred();
   providerSwitchApi.fetchModels.mockReturnValueOnce(pending.promise);

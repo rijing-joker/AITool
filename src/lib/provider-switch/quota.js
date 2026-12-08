@@ -293,6 +293,7 @@ async function queryBalanceProvider({ entry, apiKey, fetchImpl }) {
   try {
     response = await fetcher(entry.url, {
       headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+      redirect: "manual",
     });
   } catch (error) {
     // Transient transport failure — surface the message, no deterministic state.
@@ -303,19 +304,27 @@ async function queryBalanceProvider({ entry, apiKey, fetchImpl }) {
     error.code = "AUTH_EXPIRED";
     throw error;
   }
+  if (response.status === 429) {
+    const error = new Error("Balance endpoint is rate limited (HTTP 429)");
+    error.code = "RATE_LIMITED";
+    error.retryAfter = response.headers?.get?.("Retry-After");
+    await response.body?.cancel?.().catch(() => {});
+    throw error;
+  }
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`API error (HTTP ${response.status}): ${text.slice(0, 300)}`);
+    await response.body?.cancel?.().catch(() => {});
+    throw new Error(`API error (HTTP ${response.status})`);
   }
   let body;
   try {
-    body = await response.json();
+    body = await require("./balance-groups").readBody(response);
   } catch (error) {
     throw new Error(`Failed to parse response: ${error?.message || String(error)}`);
   }
+  if (entry.groups) return { balanceGroups: require("./balance-groups").read(body, entry.groups) };
   const balances = parseBalanceBody(entry, body);
   if (!balances) throw new Error("Unrecognized balance response shape");
-  return balances;
+  return { balances };
 }
 
 // Balance query with the same cache/error semantics as queryProviderQuota:
@@ -324,36 +333,66 @@ async function queryBalanceProvider({ entry, apiKey, fetchImpl }) {
 async function queryProviderBalance({ app, provider, fetchImpl, bypassCache = false, now = Date.now() } = {}) {
   const credential = resolveProviderCredential(app, provider);
   if (!credential) return { ok: false, error: "unsupported app for balance queries" };
-  const entry = detectBalanceProvider(credential.baseUrl);
+  const custom = require("./balance-groups");
+  let config, entry;
+  try {
+    config = custom.normalize(provider.meta?.balanceGroups);
+    entry = config ? { id: "balance_groups", url: custom.endpoint(credential.baseUrl, config.path), groups: config.groups }
+      : detectBalanceProvider(credential.baseUrl);
+  } catch (error) {
+    return { ok: false, provider: "balance_groups", kind: "balance", credentialStatus: "error", error: error.message };
+  }
   if (!entry) return { ok: false, error: "no balance provider matches this base URL" };
   if (!credential.apiKey) return { ok: false, error: "provider row has no API key", provider: entry.id };
 
-  const cacheKey = credentialCacheKey("balance", app, provider, credential);
+  const cacheKey = credentialCacheKey("balance", app, provider, { ...credential, config });
   const generation = cacheGeneration;
-  const cached = bypassCache ? null : cache.get(cacheKey);
-  if (cached && now - cached.queriedAt < CACHE_TTL_MS) {
+  const cached = cache.get(cacheKey);
+  const cooldown = balanceCooldowns.get(cacheKey);
+  const lastGood = cached && now - cached.queriedAt <= 24 * 60 * 60 * 1000 ? cached : null;
+  const stale = (failure) => lastGood
+    ? { ...lastGood.quota, ...failure, ok: true, stale: true, cached: true, checkedAt: new Date(lastGood.queriedAt).toISOString() }
+    : { ok: false, kind: "balance", provider: entry.id, credentialStatus: "error", ...failure };
+  if (cooldown?.until > now) return stale({ error: cooldown.error, retryAt: new Date(cooldown.until).toISOString() });
+  if (!bypassCache && cached && now - cached.queriedAt < CACHE_TTL_MS) {
     return { ...cached.quota, cached: true };
   }
+  if (balancePending.has(cacheKey)) return balancePending.get(cacheKey);
 
-  let quota;
-  try {
-    const balances = await queryBalanceProvider({ entry, apiKey: credential.apiKey, fetchImpl });
-    quota = { ok: true, kind: "balance", provider: entry.id, credentialStatus: "valid", balances };
-  } catch (error) {
-    const expired = error?.code === "AUTH_EXPIRED";
-    quota = {
-      ok: false,
-      kind: "balance",
-      provider: entry.id,
-      credentialStatus: expired ? "expired" : "error",
-      error: error?.message || String(error),
-    };
-  }
-  if (quota.ok && generation === cacheGeneration) {
-    cache.set(cacheKey, { queriedAt: now, quota });
-    while (cache.size > 256) cache.delete(cache.keys().next().value);
-  }
-  return quota;
+  const pending = (async () => {
+    try {
+      const facts = await queryBalanceProvider({ entry, apiKey: credential.apiKey, fetchImpl });
+      const quota = { ok: true, kind: "balance", provider: entry.id, credentialStatus: "valid", ...facts };
+      if (generation === cacheGeneration) {
+        balanceCooldowns.delete(cacheKey);
+        cache.set(cacheKey, { queriedAt: now, quota });
+        while (cache.size > 256) cache.delete(cache.keys().next().value);
+      }
+      return quota;
+    } catch (error) {
+      if (error.code === "AUTH_EXPIRED") {
+        if (generation === cacheGeneration) {
+          cache.delete(cacheKey);
+          balanceCooldowns.delete(cacheKey);
+        }
+        return { ok: false, kind: "balance", provider: entry.id, credentialStatus: "expired", error: error.message };
+      }
+      const failure = { error: error.message };
+      if (error.code === "RATE_LIMITED") {
+        const delay = require("../upload-throttle").parseRetryAfterMs(error.retryAfter, now);
+        const until = now + Math.min(7 * 86400000, delay || CACHE_TTL_MS);
+        failure.retryAt = new Date(until).toISOString();
+        if (generation === cacheGeneration) {
+          balanceCooldowns.set(cacheKey, { until, error: error.message });
+          while (balanceCooldowns.size > 256) balanceCooldowns.delete(balanceCooldowns.keys().next().value);
+        }
+      }
+      return stale(failure);
+    }
+  })();
+  balancePending.set(cacheKey, pending);
+  try { return await pending; }
+  finally { if (balancePending.get(cacheKey) === pending) balancePending.delete(cacheKey); }
 }
 
 // The subscription body's currentPeriodStart scopes the usage summary to the
@@ -460,6 +499,8 @@ async function queryQuotaProvider({ provider: quotaProvider, baseUrl, apiKey, fe
 // Small TTL cache so page re-renders and multiple cards don't re-query the
 // control plane (cc-switch shares one quota cache between tray and card).
 const cache = new Map();
+const balancePending = new Map();
+const balanceCooldowns = new Map();
 let cacheGeneration = 0;
 function credentialCacheKey(kind, app, provider, credential) {
   const digest = require("node:crypto").createHash("sha256").update(JSON.stringify([credential, provider.meta?.quotaCredentials])).digest("hex");
@@ -518,6 +559,8 @@ async function queryProviderQuota({ app, provider, fetchImpl, bypassCache = fals
 function clearQuotaCache() {
   cacheGeneration++;
   cache.clear();
+  balancePending.clear();
+  balanceCooldowns.clear();
 }
 
 module.exports = {

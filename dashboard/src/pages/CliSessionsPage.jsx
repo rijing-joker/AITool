@@ -74,6 +74,7 @@ function LocalCliSessionsPage() {
     [sessions, setSessions] = useState(null),
     [search, setSearch] = useState("");
   const query = useDeferredValue(search.trim().toLowerCase());
+  const [archive, setArchive] = useState("all");
   const [mode, setMode] = useState(() =>
     readPreference(SESSION_PREFS.group, "project") === "time"
       ? "time"
@@ -142,9 +143,10 @@ function LocalCliSessionsPage() {
   const scoped = useMemo(
     () =>
       (sessions || []).filter(
-        (session) => activeApp === "all" || session.appId === activeApp,
+        (session) => (activeApp === "all" || session.appId === activeApp) &&
+          (activeApp !== "codex" || archive === "all" || Boolean(session.archived) === (archive === "archived")),
       ),
-    [sessions, activeApp],
+    [sessions, activeApp, archive],
   );
   const filtered = useMemo(() => {
     const matches = new Map(
@@ -532,12 +534,13 @@ function LocalCliSessionsPage() {
       return next;
     });
   };
-  const selectedSessions = (sessions || []).filter(
+  const selectedSessions = filtered.filter(
     (row) => selectedKeys.has(sessionKey(row)) && canDelete(row),
   );
   const askDelete = async (targets) => {
     if (operationPending.current) return; operationPending.current = true;
-    setDeletion({ items: [], errors: [] });
+    const archiveScope = activeApp === "codex" && archive !== "all" ? archive : null;
+    setDeletion({ items: [], errors: [], archiveScope, query });
     setOperationBusy(true);
     setOperationError(null);
     try {
@@ -547,9 +550,11 @@ function LocalCliSessionsPage() {
       setDeletion({
         items: data.outcomes.filter((row) => row.ok),
         errors: data.outcomes.filter((row) => !row.ok),
+        archiveScope,
+        query,
       });
     } catch (error) {
-      setDeletion({ items: [], errors: [{ error: error.message }] });
+      setDeletion({ items: [], errors: [{ error: error.message }], archiveScope, query });
     } finally {
       operationPending.current = false;
       setOperationBusy(false);
@@ -730,6 +735,19 @@ function LocalCliSessionsPage() {
           ) : (
             <span className="cs-muted">{copy("clisessions.no_apps")}</span>
           )}
+          {activeApp === "codex" ? (
+            <Select
+              className="cs-source-select"
+              popupClassName="cli-sessions cs-menu"
+              value={archive}
+              ariaLabel={copy("clisessions.archive.label")}
+              options={["all", "active", "archived"].map(value => ({ value, label: copy(`clisessions.archive.${value}`) }))}
+              onValueChange={(value) => {
+                setArchive(value);
+                setSelectedKeys(new Set());
+              }}
+            />
+          ) : null}
           <div className="cs-search-wrapper relative min-w-0 flex-1">
             <Search
               size={14}
@@ -1039,6 +1057,8 @@ function LocalCliSessionsPage() {
         {operationBusy && !deletion?.items.length ? (
           <p role="status">{copy("clisessions.loading")}</p>
         ) : null}
+        {deletion?.archiveScope ? <p className="mb-2 text-sm cs-muted">{copy(`clisessions.archive.${deletion.archiveScope}`)}</p> : null}
+        {deletion?.query ? <p className="mb-2 break-all text-sm cs-muted">{copy("clisessions.archive.delete_search", { query: deletion.query })}</p> : null}
         {deletion?.items.map((item) => (
           <p key={item.sourcePath} className="mb-2 text-sm">
             {item.title || item.sessionId}

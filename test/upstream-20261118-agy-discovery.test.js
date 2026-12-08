@@ -30,6 +30,8 @@ test("shared inventory finds native and explicit T3 profiles at only the registe
   assert.equal(found.complete, true); assert.deepEqual(found.roots.filter(row => row.readable).map(row => row.path).sort(), [native, first, second].sort());
   assert.deepEqual(discovery.discoverRootsSync(options), found);
   assert.ok(found.roots.filter(row => row.kind === "t3-acp").every(row => row.readOnly));
+  assert.deepEqual(await discovery.discoverRoots({ ...f.options, env: { T3CODE_HOME: "~/t3-custom" } }), found);
+  assert.deepEqual(await discovery.discoverRoots({ ...options, env: { ...options.env, T3CODE_HOME: "~/other" } }), found);
 });
 test("explicit physical root aliases deduplicate while derived profile escapes do not grant authority", async t => {
   const f = await fixture(t), native = await f.mkdir(".gemini", "antigravity-cli"), alias = path.join(f.home, "native-alias");

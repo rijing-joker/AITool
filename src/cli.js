@@ -64,6 +64,12 @@ async function run(argv) {
     case "proxy":
       await cmdProxy(rest);
       return;
+    case "ollama-proxy":
+      await require("./commands/local-models").cmdOllamaProxy(rest);
+      return;
+    case "mlx-hook":
+      await require("./commands/local-models").cmdMlxHook(rest);
+      return;
     case "copilot":
       process.exitCode = await require("./lib/proxy/copilot").launch(rest);
       return;
@@ -92,6 +98,8 @@ function printHelp() {
       "  npx tokentracker [--debug] wrapped [--year 2026] [--json]",
       "  npx tokentracker sessions [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--format json|csv] [--out file] [--refresh] [--no-git]",
       "  aitool proxy [status|start|stop|install|config]",
+      "  aitool ollama-proxy [enable|disable|status|run] [--port 11435] [--upstream http://127.0.0.1:11434]",
+      "  aitool mlx-hook [install|remove|status] [site-packages]",
       "  aitool copilot [Copilot CLI arguments]                  Use the configured local AI proxy",
       "",
       "Notes:",

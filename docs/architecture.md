@@ -54,7 +54,7 @@ flowchart TD
 
 ## 功能覆盖
 
-统计工具清单以 `src/commands/init.js` 的 `SUPPORTED_PROVIDERS` 为准，当前 **45 款**。统计支持不等于都需要 hook，也不等于都支持配置切换、MCP 或正文阅读。
+统计工具清单以 `src/commands/init.js` 的 `SUPPORTED_PROVIDERS` 为准，当前 **47 款**。统计支持不等于都需要 hook，也不等于都支持配置切换、MCP 或正文阅读。
 
 配置/阅读支持来自 `provider-switch/store.js`、`paths.js`、`mcp.js`、`skills.js`、`prompts.js`、`sessions.js` 和 `session-sources.js`：
 
@@ -66,15 +66,18 @@ flowchart TD
 | Antigravity CLI / `agy` | 每 provider 的私有启动目录；账号/模型绑定 | 是 | 是 | 是 | 是；仅二进制记录时提供恢复命令 |
 | Grok Build / `grokbuild` | `~/.grok/config.toml` | 是 | 是 | 是 | 是 |
 | OpenCode / `opencode` | `~/.config/opencode/opencode.json` | 是 | 是 | 是 | 是 |
-| OpenClaw / `openclaw` | `~/.openclaw/openclaw.json` | 无投影 | 无此共享技能投影 | 是 | 无此正文读取器 |
+| OpenClaw / `openclaw` | `~/.openclaw/openclaw.json` | 是 | 无此共享技能投影 | 是 | 是 |
 | Hermes / `hermes` | `~/.hermes/config.yaml` | 是 | 是 | 是 | 是 |
 | Pi / `pi` | `~/.pi/agent/models.json` | Pi 1.0+ | 是 | 是 | 是 |
 | MiniMax Code / `mcode` | `~/.minimax/config.yaml` | 是 | 是 | 是 | 是 |
 | Kimi Code / `kimi` | `~/.kimi-code/config.toml` 与原生 OAuth slots | 是 | 是 | 是 | 是 |
 | oh-my-pi / `omp` | profile 下 `agent/models.yml`；保留 YAML 文本 | 是 | 是 | 是 | 是；具名 profile / fork 保护 |
 | DeepSeek Harness / `dsh` | `~/.dsh/config.yaml` 与原生 credentials v1 refs | 是 | 是 | 是 | 是；版本日志 / replay 去重 |
+| GitHub Copilot / `copilot` | `~/.copilot/providers.json` | — | — | — | 是 |
+| Qoder Global / `qoder` | `~/.qoder/settings.json` | — | — | — | — |
+| Qoder China / `qoder-cn` | `~/.qoder-cn/settings.json` | — | — | — | — |
 
-配置管理覆盖 **13** 款客户端，正文阅读覆盖 **12** 款。MCP 共 **12** 个客户端投影目标。Pi 使用 `~/.pi/agent/mcp.json`，停用只改 `enabled` 并保留 Pi 设置；agy 的 MCP/技能/提示词共享 `~/.gemini/config`。单工具过滤仅支持 Claude、Codex、Gemini、OpenCode、Hermes。MCP 检查执行初始化和 `tools/list`，不调用工具；检查需用户触发，有超时、分页与取消。OpenCode 支持旧 `mcp.<id>` 与新版 `mcp.servers.<id>`，同名新版优先。可选 Hub 用独立 Bearer HTTP 入口聚合工具，按需启动进程；调用与检查使用不同 transport。
+配置管理覆盖 **16** 个客户端入口，正文阅读覆盖 **14** 款。MCP 共 **12** 个客户端投影目标。Pi 使用 `~/.pi/agent/mcp.json`，停用只改 `enabled` 并保留 Pi 设置；agy 的 MCP/技能/提示词共享 `~/.gemini/config`。单工具过滤仅支持 Claude、Codex、Gemini、OpenCode、Hermes。MCP 检查执行初始化和 `tools/list`，不调用工具；检查需用户触发，有超时、分页与取消。OpenCode 支持旧 `mcp.<id>` 与新版 `mcp.servers.<id>`，同名新版优先。可选 Hub 用独立 Bearer HTTP 入口聚合工具，按需启动进程；调用与检查使用不同 transport。
 
 ## 配置写入与恢复
 

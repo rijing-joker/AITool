@@ -142,6 +142,7 @@ const {
   parseDshIncremental,
   resolveCommandCodeSessionFiles,
   parseCommandCodeIncremental,
+  parseLocalModelUsage,
   parseTraeCnApiIncremental,
   parseTraeIncremental,
   bucketKey,
@@ -359,6 +360,8 @@ const AUTO_SYNC_SOURCES = new Set([
   "kimi",
   "kimi-code",
   "lmstudio",
+  "ollama",
+  "mlx",
   "mimo",
   "minimax-code",
   "muse",
@@ -1254,6 +1257,49 @@ async function cmdSync(argv, context = {}) {
         });
       }
     }
+    // ── OmO (passive ~/.omo/agent/sessions/**/*.jsonl reader) ──
+    // Same session format as oh-my-pi, but a separate install root, cursor
+    // namespace and source label, so the two never shadow each other.
+    // Ingest OmO before Claude so matching offsets only advance for usage that
+    // OmO actually queued, including during the Claude SDK history repair.
+    let omoParseFailed = false;
+    let omoResult = { recordsProcessed: 0, eventsAggregated: 0, bucketsQueued: 0 };
+    // Skip OmO when its agent dir resolves to the same path as omp's, so an
+    // explicit TOKENTRACKER_OMO_AGENT_DIR pointing at ~/.omp/agent cannot
+    // double-count the same transcripts under two source labels.
+    const omoCollidesWithOmp = omoAgentDirCollidesWithOmp(process.env);
+    const omoFiles = !sourceAllowed("omo") || omoCollidesWithOmp
+      ? []
+      : mergeBothFileSources({ resolveFiles: resolveOmoSessionFiles, env: process.env });
+    const omoSubagentFiles = !sourceAllowed("omo") || omoCollidesWithOmp
+      ? []
+      : mergeBothFileSources({ resolveFiles: resolveOmoSubagentFiles, env: process.env });
+    if (omoFiles.length > 0 || omoSubagentFiles.length > 0) {
+      if (progress?.enabled) {
+        progress.start(`Parsing OmO ${renderBar(0)} | buckets 0`);
+      }
+      try {
+        omoResult = await parseOmoIncremental({
+          sessionFiles: omoFiles,
+          subagentFiles: omoSubagentFiles,
+          cursors,
+          queuePath,
+          projectQueuePath,
+          env: process.env,
+          onProgress: (p) => {
+            if (!progress?.enabled) return;
+            const pct = p.total > 0 ? p.index / p.total : 1;
+            progress.update(
+              `Parsing OmO ${renderBar(pct)} ${formatNumber(p.index)}/${formatNumber(p.total)} files | buckets ${formatNumber(p.bucketsQueued)}`,
+            );
+          },
+        });
+      } catch (err) {
+        omoParseFailed = true;
+        warnProviderParseFailure("OmO", err, opts);
+      }
+    }
+
     let claudeResult = { filesProcessed: 0, eventsAggregated: 0, bucketsQueued: 0 };
     if (claudeFiles.length > 0) {
       if (progress?.enabled) {
@@ -1277,7 +1323,13 @@ async function cmdSync(argv, context = {}) {
             );
           },
           source: "claude",
+          recoverSkippedSdkUsage: isFullSourceScan && !omoParseFailed,
         });
+        if (!opts.auto && claudeResult.sdkRecoveryDeferred > 0) {
+          process.stderr.write(
+            `Claude SDK history: left ${claudeResult.sdkRecoveryDeferred} ambiguous transcript records unchanged to avoid counting prior usage twice.\n`,
+          );
+        }
       } catch (err) {
         warnProviderParseFailure("Claude", err, opts);
       }
@@ -1905,6 +1957,14 @@ async function cmdSync(argv, context = {}) {
           warnProviderParseFailure("Unsloth", err, opts);
         }
       }
+    }
+
+    let localModels = { recordsProcessed: 0, eventsAggregated: 0, bucketsQueued: 0 };
+    for (const [source, filename] of [["ollama", "ollama-usage.jsonl"], ["mlx", "mlx-usage.jsonl"]]) {
+      if (!sourceAllowed(source)) continue;
+      try {
+        localModels = mergeParseResult(localModels, await parseLocalModelUsage({ source, ledgerPath: path.join(trackerDir, filename), cursors, queuePath }));
+      } catch (error) { warnProviderParseFailure(source, error, opts); }
     }
 
     // ── AnythingLLM Desktop (workspace_chats.response.metrics) ──
@@ -2728,45 +2788,6 @@ async function cmdSync(argv, context = {}) {
       }
     }
 
-    // ── OmO (passive ~/.omo/agent/sessions/**/*.jsonl reader) ──
-    // Same session format as oh-my-pi, but a separate install root, cursor
-    // namespace and source label, so the two never shadow each other.
-    let omoResult = { recordsProcessed: 0, eventsAggregated: 0, bucketsQueued: 0 };
-    // Skip OmO when its agent dir resolves to the same path as omp's, so an
-    // explicit TOKENTRACKER_OMO_AGENT_DIR pointing at ~/.omp/agent cannot
-    // double-count the same transcripts under two source labels.
-    const omoCollidesWithOmp = omoAgentDirCollidesWithOmp(process.env);
-    const omoFiles = !sourceAllowed("omo") || omoCollidesWithOmp
-      ? []
-      : mergeBothFileSources({ resolveFiles: resolveOmoSessionFiles, env: process.env });
-    const omoSubagentFiles = !sourceAllowed("omo") || omoCollidesWithOmp
-      ? []
-      : mergeBothFileSources({ resolveFiles: resolveOmoSubagentFiles, env: process.env });
-    if (omoFiles.length > 0 || omoSubagentFiles.length > 0) {
-      if (progress?.enabled) {
-        progress.start(`Parsing OmO ${renderBar(0)} | buckets 0`);
-      }
-      try {
-        omoResult = await parseOmoIncremental({
-          sessionFiles: omoFiles,
-          subagentFiles: omoSubagentFiles,
-          cursors,
-          queuePath,
-          projectQueuePath,
-          env: process.env,
-          onProgress: (p) => {
-            if (!progress?.enabled) return;
-            const pct = p.total > 0 ? p.index / p.total : 1;
-            progress.update(
-              `Parsing OmO ${renderBar(pct)} ${formatNumber(p.index)}/${formatNumber(p.total)} files | buckets ${formatNumber(p.bucketsQueued)}`,
-            );
-          },
-        });
-      } catch (err) {
-        warnProviderParseFailure("OmO", err, opts);
-      }
-    }
-
     // ── pi (@mariozechner/pi-coding-agent) — passive ~/.pi/agent/sessions/**/*.jsonl reader ──
     // Skip pi parse if its agent dir resolves to the same path as omp's. This
     // prevents double-counting when explicit overrides (TOKENTRACKER_OMP_AGENT_DIR /
@@ -3383,6 +3404,7 @@ async function cmdSync(argv, context = {}) {
       grokResult.recordsProcessed +
       copilotResult.recordsProcessed +
       lmstudioResult.recordsProcessed +
+      localModels.recordsProcessed +
       unslothResult.recordsProcessed +
       anythingllmResult.recordsProcessed +
       devinResult.recordsProcessed +
@@ -3429,6 +3451,7 @@ async function cmdSync(argv, context = {}) {
       grokResult.bucketsQueued +
       copilotResult.bucketsQueued +
       lmstudioResult.bucketsQueued +
+      localModels.bucketsQueued +
       unslothResult.bucketsQueued +
       anythingllmResult.bucketsQueued +
       devinResult.bucketsQueued +

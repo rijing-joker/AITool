@@ -383,13 +383,13 @@ async function readFile(app, file, validate) {
     const db = agyNative.resolveDatabasePath(file);
     let generations = new Map();
     if (db) {
-      try { await fs.lstat(db); await validate(db); generations = await agyNative.readGenerations(db, (target, sql, options) => query(target, sql, validate, options)); }
+      try { await fs.lstat(db); await validate(db); generations = await agyNative.readGenerations(db, (target, sql, options) => query(target, sql, validate, options), path.basename(db, ".db")); }
       catch (error) { if (error.code !== "ENOENT") throw error; }
     }
     rows = rows.map(row => {
       const generation = row.type === "PLANNER_RESPONSE" && row.status === "DONE" ? generations.get(row.step_index) : null;
       if (!generation) return row;
-      const usage = agyNative.nativeUsage(generation);
+      const usage = generation.borrowed ? {} : generation.stepUsage || agyNative.reportedUsage({ ...row, reasoning_tokens: row.reasoning_tokens ?? generation.reasoningOutput }) || agyNative.nativeUsage(generation);
       return { ...row, ...(generation.model ? { model: /\s/.test(generation.model) ? agyNative.modelIdOf(generation.model) : generation.model } : {}), ...(usage ? { usage } : {}) };
     });
     const root = agyDiscovery.transcriptRoot(file), nativeId = path.basename(path.dirname(path.dirname(path.dirname(file))));
@@ -417,6 +417,54 @@ async function readFile(app, file, validate) {
   }
   return { ...fold(app, rows), id: summary?.info?.id || header.id, cwd: summary?.info?.cwd || header.cwd, title: titleSlot || (app === "omp" ? header.title : null) || summary?.generated_title || summary?.session_summary };
 }
+async function readOpenCodeMessages(file, id, tables, validate) {
+  const session = literal(id);
+  const hasV2SessionTable = tables.has("session_v2");
+  const v2Session = hasV2SessionTable && (await query(file,
+    `SELECT 1 FROM session_v2 WHERE id=${session}`, validate)).length > 0;
+  if (tables.has("session_message") && (v2Session || !hasV2SessionTable)) {
+    const columns = await query(file, "PRAGMA table_info(session_message)", validate);
+    const order = columns.some(row => row.name === "seq") ? "seq,id" : "time_created,id";
+    const messages = await query(file,
+      `SELECT * FROM session_message WHERE session_id=${session} ORDER BY ${order}`, validate);
+    if (v2Session || messages.length || !tables.has("message")) {
+      const splitParts = new Map();
+      if (messages.length && tables.has("session_part")) {
+        const rows = await query(file,
+          `SELECT * FROM session_part WHERE session_id=${session} ORDER BY message_id,ordinal`, validate);
+        for (const row of rows) {
+          const data = parse(row.data);
+          if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+          const parts = splitParts.get(row.message_id) ?? [];
+          parts.push({ ...data, type: row.type, ...(row.call_id ? { callID: row.call_id } : {}) });
+          splitParts.set(row.message_id, parts);
+        }
+      }
+      return messages.map(row => {
+        const data = parse(row.data) || {};
+        const parts = row.type === "assistant" ? splitParts.get(row.id) : null;
+        const content = parts ? [...parts, ...(Array.isArray(data.content) ? data.content : [])]
+          : ["user", "system"].includes(row.type) && typeof data.text === "string" ? data.text : data.content ?? data.text;
+        return { ...data, id: row.id ?? data.id, content, role: row.type, time_created: row.time_created };
+      });
+    }
+  }
+  if (!tables.has("message")) return [];
+  const byMessage = new Map();
+  if (tables.has("part")) {
+    const parts = await query(file, `SELECT * FROM part WHERE session_id=${session} ORDER BY time_created,id`, validate);
+    for (const part of parts) {
+      const value = parse(part.data);
+      if (!value) continue;
+      const group = byMessage.get(part.message_id) ?? [];
+      group.push(value);
+      byMessage.set(part.message_id, group);
+    }
+  }
+  return (await query(file, `SELECT * FROM message WHERE session_id=${session} ORDER BY time_created,id`, validate))
+    .map(row => ({ ...parse(row.data), time_created: row.time_created, content: byMessage.get(row.id) ?? [] }));
+}
+
 async function read(app, source, validate) {
   if (addedSources.APPS.includes(app)) return addedSources.read(app, source, validate);
   const { file, id } = splitReference(source);
@@ -432,12 +480,7 @@ async function read(app, source, validate) {
     if (migrated) rows = (await query(file, `SELECT * FROM local_runtime_message_rows WHERE session_id=${quoted} ORDER BY id`, validate)).map(row => ({ ...parse(row.data_json), role: row.role, created_at_ms: row.created_at_ms }));
     else rows = (await query(file, `SELECT display_messages_json FROM local_runtime_messages WHERE session_id=${quoted}`, validate)).flatMap(row => parse(row.display_messages_json) || []);
   } else if (app === "opencode") {
-    const v2 = tables.has("session_v2") && (await query(file, `SELECT 1 FROM session_v2 WHERE id=${quoted}`, validate)).length;
-    if (v2) rows = (await query(file, `SELECT * FROM session_message WHERE session_id=${quoted} ORDER BY seq,rowid`, validate)).map(row => { const data = parse(row.data) || {}; return { ...data, content: ["user", "system"].includes(row.type) && typeof data.text === "string" ? data.text : data.content ?? data.text, role: row.type, time_created: row.time_created }; });
-    else {
-      const parts = await query(file, `SELECT * FROM part WHERE session_id=${quoted} ORDER BY time_created,id`, validate);
-      rows = (await query(file, `SELECT * FROM message WHERE session_id=${quoted} ORDER BY time_created,id`, validate)).map(row => ({ ...parse(row.data), time_created: row.time_created, content: parts.filter(part => part.message_id === row.id).map(part => parse(part.data)).filter(Boolean) }));
-    }
+    rows = await readOpenCodeMessages(file, id, tables, validate);
   } else throw new Error("Unsupported database session source");
   if (app === "hermes") {
     const kept = new Map();

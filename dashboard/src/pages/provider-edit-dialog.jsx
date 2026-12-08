@@ -3,6 +3,7 @@ import { ClaudeAccountSelect } from "./provider-claude-accounts";
 import { AgyAccountSelect } from "./provider-agy-accounts";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Download, ExternalLink, Eye, EyeOff, Wand2, X } from "lucide-react";
+import JSON5 from "json5";
 import { parse as tomlParse, stringify as tomlStringify } from "smol-toml";
 import { parse as yamlParse, stringify as yamlStringify } from "yaml";
 import { copy } from "../lib/copy";
@@ -17,6 +18,7 @@ import { CodexSubagentFields } from "./provider-codex-subagents";
 import { CodexCatalogEditor } from "./provider-codex-catalog";
 import { CodexCatalogOptions } from "./provider-codex-catalog-options";
 import { ModelDropdown, ModelInputAction } from "./provider-model-dropdown";
+import { BalanceGroupEditor } from "./provider-balance-groups";
 import { withClaudeGatewayDefaults } from "./provider-claude-gateway-defaults";
 import { mergePresetMeta, prefillProviderMeta, claudeApiKeyName as resolveClaudeApiKeyName } from "./provider-preset-meta";
 
@@ -30,9 +32,13 @@ import { mergePresetMeta, prefillProviderMeta, claudeApiKeyName as resolveClaude
 // apps store "<key>/<modelId>" refs, Hermes writes model.default (model id)
 // alongside model.provider (the slot key), and Grok Build's models.default
 // points at the table name itself.
-const ADDITIVE_APPS = ["opencode", "openclaw", "mcode", "hermes", "pi", "grokbuild", "omp", "dsh"];
-const ADDITIVE_CONFIG_FORMAT = { omp: "yaml", dsh: "yaml", opencode: "json", openclaw: "json", mcode: "yaml", hermes: "yaml", pi: "json", grokbuild: "toml" };
+const QODER_APPS = ["qoder", "qoder-cn"];
+const ADDITIVE_APPS = ["opencode", "openclaw", "mcode", "hermes", "pi", "grokbuild", "omp", "dsh", ...QODER_APPS];
+const ADDITIVE_CONFIG_FORMAT = { omp: "yaml", dsh: "yaml", opencode: "json", openclaw: "json", mcode: "yaml", hermes: "yaml", pi: "json", grokbuild: "toml", qoder: "json5", "qoder-cn": "json5" };
+const QODER_SPEC = { container: "providers", pointer: "model.name" };
 const ADDITIVE_SPEC = {
+  qoder: QODER_SPEC,
+  "qoder-cn": QODER_SPEC,
   omp: { container: "providers", pointer: null },
   dsh: { container: "providers", pointer: null },
   opencode: { container: "provider", pointer: "model" },
@@ -56,8 +62,8 @@ function additiveWrapperToDoc(app, wrapper) {
     : {};
   let doc = app === "hermes"
     ? { custom_providers: [{ ...provider, name: slotKey }] }
-    : setPath({}, `${spec.container}.${slotKey}`, provider);
-  const pointerValue = spec.pointerKind === "slotKey" ? slotKey : String(config.modelId || "").trim();
+    : QODER_APPS.includes(app) ? { providers: { [slotKey]: provider } } : setPath({}, `${spec.container}.${slotKey}`, provider);
+  const pointerValue = spec.pointerKind === "slotKey" ? slotKey : QODER_APPS.includes(app) && config.modelId ? `${slotKey}/${config.modelId}` : String(config.modelId || "").trim();
   if (spec.pointer && pointerValue) {
     doc = setPath(doc, spec.pointer, pointerValue);
   }
@@ -142,6 +148,7 @@ function parseAdditiveText(app, text) {
     if (!raw) return {};
     return tomlParse(raw);
   }
+  if (ADDITIVE_CONFIG_FORMAT[app] === "json5") return JSON5.parse(raw || "{}");
   return JSON.parse(raw || "{}");
 }
 
@@ -193,6 +200,7 @@ export function PresetIcon({ icon, color, className = "h-4 w-4" }) {
 // Resolve against each current document so YAML reordering and numeric names
 // cannot redirect form edits to another provider.
 function configPathKeys(obj, dottedPath, createEntry = false) {
+  if (Array.isArray(dottedPath)) return dottedPath;
   const keys = dottedPath.split(".");
   if (keys[0] === "custom_providers" && keys.length > 1) {
     if (createEntry && obj.custom_providers === undefined) obj.custom_providers = [];
@@ -304,6 +312,8 @@ const DEFAULT_MODEL_PATH = {
   pi: "providers.$slot.models.0.id",
   omp: "providers.$slot.models.0.id",
   dsh: "providers.$slot.models.0.id",
+  qoder: "providers.$slot.model",
+  "qoder-cn": "providers.$slot.model",
 };
 const ENDPOINT_PATH = {
   claude: "env.ANTHROPIC_BASE_URL",
@@ -320,6 +330,8 @@ const ENDPOINT_PATH = {
   pi: "providers.$slot.baseUrl",
   omp: "providers.$slot.baseUrl",
   dsh: "providers.$slot.baseURL",
+  qoder: "providers.$slot.baseUrl",
+  "qoder-cn": "providers.$slot.baseUrl",
   grokbuild: "model.$slot.base_url",
 };
 const API_KEY_PATH = {
@@ -335,6 +347,8 @@ const API_KEY_PATH = {
   pi: "providers.$slot.apiKey",
   omp: "providers.$slot.apiKey",
   dsh: "providers.$slot.apiKey",
+  qoder: "providers.$slot.apiKey",
+  "qoder-cn": "providers.$slot.apiKey",
   grokbuild: "model.$slot.api_key",
 };
 // Endpoint path inside the stored row wrapper (settingsConfig), used when
@@ -346,6 +360,8 @@ const ADDITIVE_WRAPPER_ENDPOINT_PATH = {
   mcode: "provider.options.baseURL",
   hermes: "provider.base_url",
   pi: "provider.baseUrl",
+  qoder: "provider.baseUrl",
+  "qoder-cn": "provider.baseUrl",
   grokbuild: "provider.base_url",
 };
 
@@ -750,6 +766,7 @@ export function ProviderEditDialog({
   const resolveAdditivePath = useCallback(
     (path) => {
       if (!isAdditiveApp(app) || typeof path !== "string") return path;
+      if (QODER_APPS.includes(app) && path.includes("$slot")) return path.split(".").map(key => key === "$slot" ? additiveSlot : key);
       const spec = ADDITIVE_SPEC[app];
       const resolved = path.replace(/\$slot/g, additiveSlot).replace("ADDITIVE_MODEL_POINTER", spec ? spec.pointer || "" : "");
       const container = draft?.providers?.[additiveSlot] != null || (draft?.providers && !draft?.provider) ? "providers" : "provider";
@@ -2216,6 +2233,10 @@ export function ProviderEditDialog({
             </div>
           ) : null}
 
+          {["claude", "codex", "gemini", "kimi"].includes(app) && (category !== "official" || meta.balanceGroups) ? (
+            <BalanceGroupEditor value={meta.balanceGroups}
+              onChange={balanceGroups => setMeta(current => ({ ...current, balanceGroups }))} />
+          ) : null}
           <details className="rounded-xl border border-oai-gray-200 p-3 dark:border-oai-gray-800">
             <summary className="min-h-10 cursor-pointer text-sm font-medium leading-10">{copy("pswitch.provider.appearance")}</summary>
             <div className="mb-4 flex justify-start">

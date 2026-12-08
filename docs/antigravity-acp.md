@@ -27,6 +27,12 @@ API 通过受随机 token 保护的独立 loopback listener 接入受管组 `ait
 
 普通原生操作同时最多一个，占用时返回 429。工具等待释放普通槽位但保留自己的 CLI；全局最多 16 个待结果调用，十分钟到期。续接核对账号、开关代次、模型、工具声明及历史语义，等价文本分片/JSON 参数格式可接受，已完成 ID、重复结果或不同历史被拒绝。长工具名使用内部短别名，返回客户端时恢复原名；原生权限只准许声明的工具。
 
+### 原生 HTTP Responses
+
+CLIProxyAPI 8.1.18 可加载[可选 ACP Responses 插件](../plugins/acp-responses/README.md)。安装并启用后，`POST /v1/responses` 上的 `acp/*` 走原生 Responses 契约，支持 JSON、SSE、声明的函数工具和 `previous_response_id` 文本或工具续接。发起和续接使用同一个 AiTool 客户端 Key。活跃上下文保留在进程内，受账号、模型、指令、工具和到期时间约束。Codex 客户端使用 `wire_api = "responses"` 和 `supports_websockets = false`。
+
+核心原生插件的 RESP 事件通过入站追踪 ID 关联私有 ACP 用量凭据。Chat 兼容路由沿用响应 ID。只汇总能匹配精确原生用量的成功事件，工具等待仍显示用量未知。
+
 ## 关闭与恢复
 
 关闭首先通过锁和原子私有文件持久化独立关闭意图，再取消调用、关闭 listener/所启动的进程，最后移除受管组。较旧启动不能覆盖较新关闭，即使主元数据被恢复成旧的 enabled 状态也保持关闭。元数据损坏时仍可关闭；修复元数据后只有明确开启才能清除关闭意图。
@@ -54,5 +60,11 @@ node scripts/acceptance/antigravity-acp-ui.mjs /absolute/path/to/cli-proxy-api
 ```
 
 核心验收脚本核对固定 8.0.76 SHA-256。浏览器脚本使用构建后的 Dashboard、实际鉴权 handlers、真实核心和真实 stdio 子进程，全部账号与响应为合成数据。逐阶段结果、最终界面矩阵、独立复核和待验收项见 [实施记录](upstream-integration-2026-11-18.md)。影像与指纹保留本地 `.impeccable/review/20261118/antigravity-acp/`，不进入代码提交。
+
+使用固定的 Linux x64 8.1.18 核心和已编译插件可单独复验原生 HTTP 路由。验收脚本使用合成 ACP 子进程，覆盖真实核心鉴权、文本和工具往返、SSE、不同 Key 的隔离与 RESP 用量入账。
+
+```sh
+node scripts/acceptance/antigravity-acp-core.cjs /absolute/path/to/cli-proxy-api --responses-relay /absolute/path/to/aitool-acp-responses.so
+```
 
 最终 Dashboard 验收覆盖 23 状态、184 张简/繁 × 明/暗 × 1440/390 截图，360 次已鉴权本地请求、64 个实际 stdio 子进程、零浏览器运行时错误。最终全量后端 5,257 通过/12 条件跳过，前端 183 文件/1,359 项通过，类型、本地化及构建通过。初次完整独立复核的三项发现经集中修正后由新独立上下文全部评分为 resolved / ship；此评分仅覆盖三项修正，原评分上下文停滞后的替代已在实施记录披露。独立文档比对完成，原设计系统与平台门禁保持。

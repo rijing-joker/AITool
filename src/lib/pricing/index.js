@@ -26,7 +26,7 @@ const PI_SUBSCRIPTION_SOURCES = new Set([
 // LM Studio's server logs describe inference served by the local developer
 // server (including LM Link). Secure Cloud usage has a separate billing path
 // and is not present in these logs.
-const LOCAL_INFERENCE_SOURCES = new Set(["lmstudio"]);
+const LOCAL_INFERENCE_SOURCES = new Set(["lmstudio", "ollama", "mlx"]);
 // OpenAI long-context pricing depends on a single request's raw input,
 // including cached tokens, never a session/day aggregate. Astra supports
 // a larger context window; only observed request subsets receive the premium.

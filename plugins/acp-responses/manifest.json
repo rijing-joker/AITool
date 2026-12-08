@@ -1,0 +1,18 @@
+{
+  "id": "aitool-acp-responses",
+  "name": "AiTool ACP Responses",
+  "version": "0.1.0",
+  "license": "MIT",
+  "abi_version": 1,
+  "schema_version": 10,
+  "minimum_kernel": "8.1.18",
+  "validated_kernel": "8.1.18",
+  "install_type": "local-native-library",
+  "entrypoints": {
+    "linux": "aitool-acp-responses.so",
+    "darwin": "aitool-acp-responses.dylib",
+    "windows": "aitool-acp-responses.dll"
+  },
+  "capabilities": ["model_router", "executor", "request_lifecycle_plugin"],
+  "default_enabled": false
+}

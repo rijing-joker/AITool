@@ -699,6 +699,7 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
 }
 
 function getRowPricing(row: { model?: string; source?: string; hour_start?: string; pricing_tier?: string }) {
+  if (row.source === "ollama" || row.source === "mlx") return { input: 0, output: 0, cache_read: 0, cache_write: 0 };
   const pricing = getModelPricing(row.model || "", row.source, Number.isFinite(Date.parse(row.hour_start || "")) ? Date.parse(row.hour_start!) : Date.now());
   if ((row.source || "").toLowerCase() === "acode") return pricing;
   const lower = String(row.model || "").toLowerCase();
@@ -863,7 +864,7 @@ async function fetchCompactDims(
 
 function getUsageModelPricing(model: string, source: string) {
   const lower = model.toLowerCase();
-  const localInference = source === "lmstudio";
+  const localInference = source === "lmstudio" || source === "ollama" || source === "mlx";
   const subscriptionBacked = source === "pi-github-copilot" || source === "pi-copilot";
   const modelForPricing = source === "unsloth" && /^(local|unpriced)\//i.test(model)
     ? "__tokentracker_unpriced_unsloth_model__"

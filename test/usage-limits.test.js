@@ -38,6 +38,41 @@ const {
 } = require("./helpers/usage-limits");
 const { writeArkCodingPlanLimitsCache } = require("../src/lib/ark-coding-plan-limits");
 
+it("uses the official AGY CLI quota when the installed binary advertises it", async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "aitool-agy-usage-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const bin = path.join(home, "bin");
+  const binary = path.join(bin, process.platform === "win32" ? "agy.exe" : "agy");
+  const reset = "2026-12-08T18:00:00.000Z";
+  fs.mkdirSync(bin);
+  fs.writeFileSync(binary, "fixture", { mode: 0o700 });
+  const calls = [];
+  const result = await fetchAntigravityLimits({
+    home, env: { PATH: bin }, nowMs: Date.parse("2026-12-08T08:00:00Z"),
+    commandRunner(command, args, options) {
+      assert.equal(command, binary);
+      assert.equal(options.cwd, home);
+      assert.ok(options.timeout > 0 && options.timeout <= 6000);
+      calls.push(args);
+      if (args[1] === "--help") return { status: 0, stdout: "Usage: agy usage [options]" };
+      return { status: 0, stdout: JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: {
+        groups: [{ buckets: [
+          { id: "3p-5h", remaining_fraction: 0.64, reset_time: reset },
+          { id: "gemini-weekly", remaining_fraction: 1, reset_time: reset },
+          { id: "gemini-5h", remaining_fraction: 0, disabled: true, reset_time: reset },
+          { id: "3p-weekly", remaining_fraction: 0, reset_time: "2026-12-07T18:00:00Z" },
+        ] }],
+      } } }) };
+    },
+    fetchImpl() { assert.fail("the CLI result should require no remote or legacy request"); },
+  });
+  assert.deepEqual(calls, [["usage", "--help"], ["usage", "--json"]]);
+  assert.deepEqual(result, { configured: true, error: null, source: "official-cli",
+    secondary_window: { used_percent: 36, reset_at: reset, limit_window_seconds: 5 * 3600 },
+    tertiary_window: { used_percent: 0, reset_at: reset, limit_window_seconds: 7 * 86400 },
+  });
+});
+
 // Match a fetch URL by host (exact or subdomain) rather than substring, so the
 // filter can't be fooled by lookalike hosts — and so CodeQL's
 // incomplete-url-substring-sanitization rule stays quiet.

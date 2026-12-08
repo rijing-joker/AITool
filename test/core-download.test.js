@@ -178,7 +178,8 @@ test("resolveRelease rejects stale, prerelease and malformed mirror tags", async
     const release = await core.resolveRelease({ fetchImpl: async () => jsonResponse({ tag_name }) });
     assert.deepEqual(release, { version: core.pinnedVersion(), source: "pinned", digests: {} });
   }
-  assert.deepEqual(await core.resolveRelease({ fetchImpl: async () => jsonResponse({ tag_name: "v8.1.0" }) }), { version: "8.1.0", source: "gitcode", digests: {} });
+  const tag_name = newerThanPin();
+  assert.deepEqual(await core.resolveRelease({ fetchImpl: async () => jsonResponse({ tag_name }) }), { version: tag_name.slice(1), source: "gitcode", digests: {} });
 });
 
 test("resolveRelease falls back to GitHub's latest when the mirror lags or is down", async () => {

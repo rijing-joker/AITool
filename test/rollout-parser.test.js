@@ -5016,10 +5016,11 @@ test("parseRolloutIncremental recomputes every-code alignment on codex-only upda
   }
 });
 
-test("parseClaudeIncremental skips OmO-mirrored sdk-ts external Claude SDK usage", async () => {
+test("Claude SDK mirrors are deduped against counted OmO replies in either ingestion order", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "tokentracker-claude-omo-"));
   try {
     const claudePath = path.join(tmp, "agent-claude.jsonl");
+    const omoPath = path.join(tmp, "omo.jsonl");
     const queuePath = path.join(tmp, "queue.jsonl");
     const cursors = { version: 1, files: {}, updatedAt: null };
     const model = "claude-opus-5-5";
@@ -5038,10 +5039,16 @@ test("parseClaudeIncremental skips OmO-mirrored sdk-ts external Claude SDK usage
         input: 200,
         output: 50,
         model,
-        entrypoint: "cli",
+        entrypoint: "sdk-ts",
+        userType: "external",
         msgId: "msg-real-claude",
       }),
     ];
+    const parseOmo = require("../src/lib/rollout").parseOmoIncremental;
+    const omo = (id, responseId) => JSON.stringify({ id, type: "message", timestamp: "2026-09-27T06:30:00.000Z",
+      message: { role: "assistant", responseId, model, usage: { input: 1000, output: 500 } } });
+    await fs.writeFile(omoPath, omo("one", "msg-omo-mirror") + "\n");
+    assert.equal((await parseOmo({ sessionFiles: [omoPath], cursors, queuePath })).eventsAggregated, 1);
     await fs.writeFile(claudePath, lines.join("\n") + "\n", "utf8");
     const res = await parseClaudeIncremental({
       projectFiles: [{ path: claudePath, source: "claude" }],
@@ -5049,9 +5056,10 @@ test("parseClaudeIncremental skips OmO-mirrored sdk-ts external Claude SDK usage
       queuePath,
     });
     assert.equal(res.eventsAggregated, 1);
+    await fs.appendFile(omoPath, omo("two", "msg-real-claude") + "\n");
+    assert.equal((await parseOmo({ sessionFiles: [omoPath], cursors, queuePath })).eventsAggregated, 0);
     const queued = await readJsonLines(queuePath);
-    assert.equal(queued.length, 1);
-    assert.equal(queued[0].input_tokens, 200);
+    assert.deepEqual(queued.map(row => [row.source, row.input_tokens]), [["omo", 1000], ["claude", 200]]);
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
@@ -12877,6 +12885,37 @@ async function setupAntigravitySqliteSession(tmp, { convId = "conv-123", protos,
     queuePath: path.join(tmp, "queue.jsonl"),
   };
 }
+
+test("Antigravity bills a completed native-only step once as its export catches up", async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "aitool-agy-native-"));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const time = "2026-12-04T13:00:00.000Z";
+  const { transcriptPath, dbPath, queuePath } = await setupAntigravitySqliteSession(tmp, {
+    protos: [buildAntigravityTestProto({ model: "gemini-3.8-flash", lastStepIndex: 0, uncachedInput: 20, outputTokens: 5 })],
+    lines: [{ type: "USER_INPUT", step_index: 0, created_at: time }],
+  });
+  const created = encodeAntigravityTestLd(1, encodeAntigravityTestVi(1, Date.parse(time) / 1000));
+  const usage = encodeAntigravityTestLd(9, Buffer.concat([[2, 20], [3, 5], [4, 7], [5, 13], [9, 2], [10, 3]]
+    .map(([field, value]) => encodeAntigravityTestVi(field, value))));
+  const hex = link => Buffer.concat([created, usage, encodeAntigravityTestLd(20, link)]).toString("hex");
+  const own = hex(Buffer.alloc(0)), borrowed = hex(encodeAntigravityTestLd(4, "12345678-1234-4321-b234-123456789abc"));
+  sqliteCli.execFileSync("sqlite3", [dbPath, `CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB);
+    INSERT INTO steps VALUES (1,15,3,X'${own}'),(2,15,1,X'${own}'),(3,15,3,X'${borrowed}');`]);
+  const cursors = { files: {} };
+  const sync = () => parseAntigravityIncremental({ sessionFiles: [transcriptPath], cursors, queuePath });
+  await sync();
+  const key = bucketKey("antigravity", "gemini-3.8-flash", time);
+  const expected = structuredClone(cursors.hourly.buckets[key].totals);
+  assert.equal(expected.total_tokens, 45);
+  assert.equal(expected.cache_creation_input_tokens, 7);
+  assert.equal(expected.reasoning_output_tokens, 2);
+  const line = JSON.stringify({ type: "PLANNER_RESPONSE", status: "DONE", step_index: 1, created_at: time,
+    model: "gemini-3.8-flash", input_tokens: 20, output_tokens: 5, cache_read_tokens: 13, cache_write_tokens: 7 });
+  await fs.appendFile(transcriptPath, `\n${line}\n${line}\n`);
+  await sync();
+  assert.deepEqual(cursors.hourly.buckets[key].totals, expected);
+  assert.equal((await sync()).bucketsQueued, 0);
+});
 
 function antigravityPlannerLines(turns) {
   const lines = [];

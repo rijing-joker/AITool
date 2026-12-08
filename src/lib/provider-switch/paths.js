@@ -71,6 +71,12 @@ function backupsDir(app) {
 // the projection writers.
 function defaultTargetFiles(app) {
   switch (app) {
+    case "qoder":
+    case "qoder-cn": {
+      const configured = process.env[app === "qoder-cn" ? "QODERCN_CONFIG_DIR" : "QODER_CONFIG_DIR"]?.trim();
+      const directory = configured ? path.resolve(home(), configured.replace(/^~[/\\]/, "")) : path.join(home(), `.${app}`);
+      return [{ id: "config", labelKey: "pswitch.live.file.settings", path: path.join(directory, "settings.json"), format: "json", private: true }];
+    }
     case "copilot":
       return [{ id: "config", labelKey: "pswitch.live.file.copilot", path: process.env.COPILOT_PROVIDERS_CONFIG?.trim() || path.join(process.env.COPILOT_HOME?.trim() || path.join(home(), ".copilot"), "providers.json"), format: "json", private: true }];
     case "claude":

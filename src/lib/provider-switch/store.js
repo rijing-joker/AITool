@@ -29,7 +29,7 @@ const paths = require("./paths");
 
 const additive = require("./additive");
 
-const SUPPORTED_APPS = ["claude", "codex", "gemini", "agy", "opencode", "openclaw", "mcode", "hermes", "pi", "grokbuild", "kimi", "omp", "dsh", "copilot"];
+const SUPPORTED_APPS = ["claude", "codex", "gemini", "agy", "opencode", "openclaw", "mcode", "hermes", "pi", "grokbuild", "kimi", "omp", "dsh", "copilot", ...require("./qoder").apps];
 const PROVIDER_CATEGORIES = ["official", "custom"];
 
 // Apps a universal provider (cc-switch's UniversalProvider) can project into.
@@ -199,7 +199,7 @@ function sanitizeMeta(value) {
   for (const row of Array.isArray(value.codexCatalogModels) ? value.codexCatalogModels : []) {
     if (row?.supportsSearchTool !== undefined && typeof row.supportsSearchTool !== "boolean") throw new Error("Tool Search must be enabled, disabled or inherited");
   }
-  return value;
+  return value.balanceGroups == null ? value : { ...value, balanceGroups: require("./balance-groups").normalize(value.balanceGroups) };
 }
 
 function sanitizeIcon(value) {

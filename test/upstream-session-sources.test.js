@@ -179,6 +179,32 @@ test("OpenCode v2 and post-migration v1 coexist, preserving native tool names",a
   const result=await sessions.readSession({app:"opencode",sourcePath:rows.find(row=>row.sessionId==="v2").sourcePath,home:x.home});assert.equal(result.messages[1].thinking,"thinking");assert.equal(result.messages[1].toolCalls[0].name,"shell");assert.equal(result.messages[1].toolCalls[0].id,"c");
   assert.equal((await sessions.readSession({app:"opencode",sourcePath:rows.find(row=>row.sessionId==="new").sourcePath,home:x.home})).messages[0].content,"retained v1");
 });
+test("OpenCode 2.4 joins split parts by native ordinal and reads the shared session schema", async t => {
+  const { home } = await fixture(t);
+  const objective = "split detail ".repeat(600).trim();
+  const payload = JSON.stringify({ text: objective, type: "thinking" });
+  const file = await db(home, ".local/share/opencode/opencode.db", `
+    CREATE TABLE session(id TEXT PRIMARY KEY,title TEXT,time_created INTEGER,time_updated INTEGER);
+    INSERT INTO session VALUES ('v24','Split session',100,300),('other','Other',100,300);
+    CREATE TABLE session_message(id TEXT PRIMARY KEY,session_id TEXT,seq INTEGER,type TEXT,time_created INTEGER,data TEXT);
+    INSERT INTO session_message VALUES ('q','v24',1,'user',100,'{"text":"question"}'),
+      ('a','v24',2,'assistant',200,'{"content":[{"type":"text","text":"inline tail"}]}');
+    CREATE TABLE session_part(message_id TEXT,session_id TEXT,ordinal INTEGER,type TEXT,call_id TEXT,data TEXT);
+    INSERT INTO session_part VALUES ('a','v24',2,'text',NULL,'${payload}'),
+      ('a','v24',1,'reasoning',NULL,'{"text":"native reasoning"}'),
+      ('a','other',0,'text',NULL,'{"text":"unrelated part"}');
+  `);
+  const options = { app: "opencode", home, env: {}, sourcePath: `sqlite:${file}#v24`, format: "blocks" };
+  const transcript = await sessions.readSession(options);
+  const reply = transcript.messages.find(row => row.role === "assistant");
+  assert.deepEqual(reply.blocks.map(block => block.type), ["thinking", "text", "text"]);
+  assert.deepEqual(reply.blocks.slice(0, 2).map(block => block.text), ["native reasoning", objective]);
+  assert.equal(reply.blocks[2].text, "inline tail");
+  const preview = await sessions.readSession({ ...options, preview: true });
+  const ref = preview.messages.find(row => row.role === "assistant").blocks[1].textRef;
+  assert.equal((await sessions.readSessionContent({ ...options, ref: ref.id, revision: preview.revision })).content, objective);
+});
+
 for (const relocated of [false, true]) {
 test(`legacy OpenCode lazy reads invalidate on companion edits (relocated=${relocated})`,async t=>{
   const x=await fixture(t);const storage='.local/share/opencode/storage';

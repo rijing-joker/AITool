@@ -180,13 +180,48 @@ function extractAntigravityGenInfo(buf) {
 }
 
 
-const GENERATIONS_SQL = "SELECT 'generation' AS kind, idx, NULL AS step_type, quote(data) AS hex FROM gen_metadata";
-const STEPS_SQL = "SELECT 'step' AS kind, idx, step_type, quote(metadata) AS hex FROM steps WHERE step_type=15";
+const GENERATIONS_SQL = "SELECT 'generation' AS kind, idx, NULL AS step_type, NULL AS status, quote(data) AS hex FROM gen_metadata";
+const TABLES_SQL = "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('steps','gen_metadata')";
+const STEP_COLUMNS_SQL = "PRAGMA table_info(steps)";
+function hasStepMetadata(columns) {
+  const names = new Set(columns.map(row => row.name));
+  return ["idx", "step_type", "metadata"].every(name => names.has(name));
+}
+function generationQuery(tables, stepColumns) {
+  const queries = [];
+  if (tables.some(row => row.name === "gen_metadata")) queries.push(GENERATIONS_SQL);
+  if (hasStepMetadata(stepColumns)) {
+    const status = stepColumns.some(row => row.name === "status") ? "status" : "NULL AS status";
+    queries.push(`SELECT 'step' AS kind, idx, step_type, ${status}, quote(metadata) AS hex FROM steps WHERE step_type=15`);
+  }
+  return queries.length ? queries.join(" UNION ALL ") + " ORDER BY kind, idx LIMIT 100001" : null;
+}
 function decodeHex(row) {
   if (!row || !Number.isSafeInteger(row.idx) || row.idx < 0 || typeof row.hex !== "string" || !/^X'[0-9a-f]*'$/i.test(row.hex)) return null;
   return Buffer.from(row.hex.slice(2, -1), "hex");
 }
-function generationsFromRows(rows) {
+function stepTimestamp(value) {
+  if (!Buffer.isBuffer(value)) return null;
+  try {
+    const fields = findAntigravityProtoFields(value);
+    const seconds = fields.find(field => field.num === 1)?.val;
+    const nanos = fields.find(field => field.num === 2)?.val ?? 0;
+    if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 2 ** 40 || !Number.isSafeInteger(nanos) || nanos < 0 || nanos >= 1e9) return null;
+    return seconds * 1000 + nanos / 1e6;
+  } catch { return null; }
+}
+
+function reportedUsage(row) {
+  const fields = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"];
+  const usage = Object.fromEntries(fields.map(key => [key, row[key] ?? 0]));
+  const counts = Object.values(usage);
+  if (!counts.every(value => Number.isSafeInteger(value) && value >= 0) || !counts.some(Boolean)) return null;
+  const reasoning = row.reasoning_tokens;
+  usage.reasoning_tokens = Number.isSafeInteger(reasoning) ? Math.max(0, Math.min(usage.output_tokens, reasoning)) : 0;
+  return usage;
+}
+
+function generationsFromRows(rows, sessionId) {
   const generations = new Map(), legacy = new Map(), result = new Map(), linked = new Set();
   if (!Array.isArray(rows) || rows.length > 100_000) throw new Error("Antigravity generation row limit exceeded");
   for (const row of rows) {
@@ -200,30 +235,50 @@ function generationsFromRows(rows) {
     if (row.kind !== "step" || row.step_type !== 15) continue;
     const bytes = decodeHex(row); if (!bytes) continue;
     try {
-      const reference = findAntigravityProtoFields(bytes).find(f => f.num === 20)?.val;
-      if (!Buffer.isBuffer(reference)) continue;
+      const fields = findAntigravityProtoFields(bytes);
+      const get = number => fields.find(field => field.num === number)?.val;
+      const reference = get(20);
+      const links = Buffer.isBuffer(reference) ? findAntigravityProtoFields(reference) : [];
       // Proto3 omits generation index zero; an existing empty message means 0.
-      const generation = findAntigravityProtoFields(reference).find(f => f.num === 3)?.val ?? 0;
-      if (!Number.isSafeInteger(generation) || generation < 0) continue;
+      const generation = Buffer.isBuffer(reference) ? links.find(f => f.num === 3)?.val ?? 0 : null;
       const info = generations.get(generation);
-      if (info) { linked.add(generation); result.set(row.idx, { ...info, generationIndex: generation, modelEvidence: "native-step-generation" }); }
+      const origin = protoString(links.find(f => f.num === 4)?.val);
+      const borrowed = Boolean(sessionId && origin && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(origin) && origin.toLowerCase() !== sessionId.toLowerCase());
+      let stepUsage = null;
+      if (!borrowed && row.status === 3 && Buffer.isBuffer(get(9))) {
+        // CortexStepMetadata uses a different usage layout from gen_metadata.
+        const usage = findAntigravityProtoFields(get(9));
+        const token = number => usage.find(field => field.num === number)?.val;
+        const reasoning = token(9) || 0;
+        const visible = token(10);
+        stepUsage = reportedUsage({ input_tokens: token(2), cache_read_tokens: token(5), cache_write_tokens: token(4),
+          output_tokens: Number.isSafeInteger(visible) ? visible + reasoning : token(3), reasoning_tokens: reasoning });
+      }
+      if (info) linked.add(generation);
+      if (info || stepUsage || borrowed) result.set(row.idx, {
+        ...info,
+        ...(Number.isSafeInteger(generation) && generation >= 0 ? { generationIndex: generation } : {}),
+        ...(info ? { modelEvidence: "native-step-generation" } : {}),
+        ...(stepUsage ? { stepUsage, stepTimeMs: stepTimestamp(get(1)) } : {}),
+        ...(borrowed ? { borrowed: true } : {}),
+      });
     } catch { /* Unknown metadata cannot grant an association. */ }
   }
   for (const [step, info] of legacy) if (!result.has(step) && !linked.has(info.generationIndex)) result.set(step, { ...info, modelEvidence: "legacy-last-step-index" });
   return result;
 }
 const options = { readOnly: true, throwOnReadFailure: true, maxBuffer: 64 * 1024 * 1024, timeout: 15_000 };
-function readGenerationsSync(dbPath, read) {
-  const tables = read(dbPath, "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('steps','gen_metadata')", options);
-  if (!tables?.some(row => row.name === "gen_metadata")) return new Map();
-  const sql = GENERATIONS_SQL + (tables.some(row => row.name === "steps") ? " UNION ALL " + STEPS_SQL : "");
-  return generationsFromRows(read(dbPath, sql + " ORDER BY kind, idx", options));
+function readGenerationsSync(dbPath, read, sessionId) {
+  const tables = read(dbPath, TABLES_SQL, options);
+  const columns = tables.some(row => row.name === "steps") ? read(dbPath, STEP_COLUMNS_SQL, options) : [];
+  const sql = generationQuery(tables, columns);
+  return sql ? generationsFromRows(read(dbPath, sql, options), sessionId) : new Map();
 }
-async function readGenerations(dbPath, read) {
-  const tables = await read(dbPath, "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('steps','gen_metadata')", options);
-  if (!tables?.some(row => row.name === "gen_metadata")) return new Map();
-  const sql = GENERATIONS_SQL + (tables.some(row => row.name === "steps") ? " UNION ALL " + STEPS_SQL : "");
-  return generationsFromRows(await read(dbPath, sql + " ORDER BY kind, idx", options));
+async function readGenerations(dbPath, read, sessionId) {
+  const tables = await read(dbPath, TABLES_SQL, options);
+  const columns = tables.some(row => row.name === "steps") ? await read(dbPath, STEP_COLUMNS_SQL, options) : [];
+  const sql = generationQuery(tables, columns);
+  return sql ? generationsFromRows(await read(dbPath, sql, options), sessionId) : new Map();
 }
 function resolveDatabasePath(transcriptPath) {
   if (typeof transcriptPath !== "string") return null;
@@ -231,6 +286,8 @@ function resolveDatabasePath(transcriptPath) {
   return match ? path.join(match[1], "conversations", `${match[2]}.db`) : null;
 }
 function nativeUsage(info) {
+  if (info?.borrowed) return null;
+  if (info?.stepUsage) return info.stepUsage;
   if (!info?.hasUsageMetadata) return null;
   const reasoning = info.reasoningOutput || 0;
   return { input_tokens: info.uncachedInput || 0, cache_read_tokens: info.cachedInput || 0,
@@ -246,4 +303,4 @@ function latestSteps(rows) {
   }
   return [...latest].sort((a, b) => a[0] - b[0]).map(([, row]) => row);
 }
-module.exports = { resolveDatabasePath, nativeUsage, modelIdOf, protoString, resolveNativeModel, decodeAntigravityVarint, findAntigravityProtoFields, extractAntigravityGenInfo, generationsFromRows, readGenerationsSync, readGenerations, latestSteps };
+module.exports = { resolveDatabasePath, nativeUsage, reportedUsage, stepTimestamp, hasStepMetadata, generationQuery, modelIdOf, protoString, resolveNativeModel, decodeAntigravityVarint, findAntigravityProtoFields, extractAntigravityGenInfo, generationsFromRows, readGenerationsSync, readGenerations, latestSteps };

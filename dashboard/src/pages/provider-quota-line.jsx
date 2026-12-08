@@ -74,24 +74,28 @@ function RegularProviderQuotaLine({ app, provider }) {
   const [now, setNow] = useState(() => Date.now());
   const [quotaDisplayMode] = useQuotaDisplayMode();
   const refreshTimerRef = useRef(null);
+  const requestRef = useRef(0);
   const providerId = provider.id;
+  const grouped = provider.quotaProvider === "balance_groups";
 
   useEffect(() => () => clearTimeout(refreshTimerRef.current), []);
 
   const load = useCallback(async (nocache = false) => {
+    const requestId = ++requestRef.current;
     setLoading(true);
     try {
-      const response = await providerSwitchApi.getQuota(app, providerId, { nocache });
+      const response = await providerSwitchApi.getQuota(app, providerId, { nocache, ...(grouped ? { custom: true } : {}) });
+      if (requestId !== requestRef.current) return false;
       setQuota(response.quota ?? null);
       setNow(Date.now());
-      return response.quota?.ok === true;
+      return response.quota?.ok === true && !response.quota.stale;
     } catch {
-      setQuota({ ok: false, provider: "", error: "network" });
+      if (requestId === requestRef.current) setQuota({ ok: false, provider: "", error: "network" });
       return false;
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
-  }, [app, providerId]);
+  }, [app, providerId, grouped, provider.updatedAt]);
 
   const refreshPhaseRef = useRef("idle");
   const refreshClicked = useCallback(async () => {
@@ -113,7 +117,9 @@ function RegularProviderQuotaLine({ app, provider }) {
   }, [load]);
 
   useEffect(() => {
+    setQuota(null);
     if (provider.quotaProvider) void load();
+    return () => { requestRef.current++; };
   }, [load, provider.quotaProvider]);
 
   // Auto-refresh while the tab is visible (cc-switch's per-provider
@@ -155,7 +161,7 @@ function RegularProviderQuotaLine({ app, provider }) {
   };
 
   let content;
-  if (quota === null || loading) {
+  if (quota === null) {
     content = (
       <span className="inline-flex items-center gap-1 text-oai-gray-400" role="status">
         <RefreshCw size={11} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -232,6 +238,22 @@ function RegularProviderQuotaLine({ app, provider }) {
             </span>
           ))
           : null}
+        {quota.balanceGroups?.map(group => {
+          const used = group.used?.toLocaleString();
+          const limit = group.limit?.toLocaleString();
+          const reset = countdown(group.resetAt, now);
+          return (
+            <span key={group.label} className="max-w-full break-words tabular-nums text-oai-gray-600 dark:text-oai-gray-400"
+              title={group.models.length ? group.models.join(", ") : undefined}>
+              <strong className="font-medium">{group.label}</strong>{" "}
+              {used != null && limit != null ? copy("pswitch.quota_groups.usage", { used, limit }) : copy("pswitch.quota_groups.unknown")}
+              {reset ? <span className="ms-1">{copy("pswitch.quota.reset_in", { time: reset })}</span> : null}
+            </span>
+          );
+        })}
+        {quota.stale && quota.checkedAt ? <span className="text-amber-700 dark:text-amber-300" role="status">
+          {copy("pswitch.quota_groups.last_checked", { time: new Date(quota.checkedAt).toLocaleString() })}
+        </span> : null}
         {quota.booster ? <span className="tabular-nums text-oai-gray-600 dark:text-oai-gray-400">{copy("quota.kimi.booster", { value: quota.booster.remaining, unit: quota.booster.unit })}</span> : null}
         {quota.plan ? (
           <span className="text-oai-gray-400" title={quota.status || undefined}>{quota.plan}</span>
@@ -250,9 +272,13 @@ function RegularProviderQuotaLine({ app, provider }) {
     );
   }
 
+  const canRetryAt = now < Date.parse(quota?.retryAt);
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-5">
       {content}
+      {canRetryAt ? <span className="text-oai-gray-600 dark:text-oai-gray-400">
+        {copy("pswitch.quota_groups.retry_after", { time: new Date(quota.retryAt).toLocaleTimeString() })}
+      </span> : null}
     </div>
   );
 }

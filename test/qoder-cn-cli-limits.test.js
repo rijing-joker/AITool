@@ -156,7 +156,7 @@ test("CN CLI rejects malformed quotas and ignores damaged encrypted credentials"
 
 test("CN CLI unauthorized responses prompt reauthentication and preserve a bounded last-good cache", async (t) => {
   const home = fixtureHome(t);
-  const options = { home, env: {}, rpcRequest: unavailableRpc };
+  const options = { home, env: {}, nowMs: Date.parse("2026-11-20T00:00:00Z"), rpcRequest: unavailableRpc };
   const expired = async () => ({ ok: false, status: 401 });
   const result = await fetchQoderCnLimits({ ...options, fetchImpl: expired });
   assert.equal(result.configured, true);

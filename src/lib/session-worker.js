@@ -118,6 +118,13 @@ async function execute(job) {
         .map((row) => row.name);
       const candidates =
         job.app === "hermes" ? ["sessions"] : ["session_v2", "session"];
+      const childTables = names.filter(
+        name => !candidates.includes(name) && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name),
+      );
+      if (job.app === "opencode") {
+        const messagePart = name => Number(name === "session_part" || name === "part");
+        childTables.sort((a, b) => messagePart(b) - messagePart(a));
+      }
       for (const sessionId of new Set(job.sessionIds || [job.sessionId])) {
         let removed = false;
         for (const table of candidates.filter((name) => names.includes(name))) {
@@ -146,10 +153,7 @@ async function execute(job) {
                 "This session has child sessions; delete them in the native app first",
               );
           }
-          for (const child of names.filter(
-            (name) =>
-              !candidates.includes(name) && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name),
-          )) {
+          for (const child of childTables) {
             const childColumns = db
               .prepare(`PRAGMA table_info(${ident(child)})`)
               .all()

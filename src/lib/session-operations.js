@@ -21,7 +21,7 @@ function capabilities(session) {
         : "unavailable",
     canResume: Boolean(session.resumeCommand),
     resumeReason: session.resumeCommand ? null : "no_resume",
-    archived: /(?:^|[\\/])archived_sessions(?:[\\/]|$)/.test(
+    archived: session.archived ?? /(?:^|[\\/])archived_sessions(?:[\\/]|$)/.test(
       session.sourcePath || "",
     ),
   };

@@ -11,6 +11,8 @@ const SPECIAL_PROVIDER_NAMES = {
   muse: "Muse Code",
   pidots: "Pi · Dots",
   lmstudio: "LM Studio",
+  ollama: "Ollama",
+  mlx: "MLX-LM",
   unsloth: "Unsloth Studio",
 };
 

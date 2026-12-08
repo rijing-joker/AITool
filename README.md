@@ -9,7 +9,7 @@
 AiTool merges three open-source projects into a single local-first product:
 
 - **AI Proxy** (from [EasyCLIProxyAPI](https://github.com/router-for-me/EasyCLIProxyAPI) / [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), MIT) — run a local gateway that exposes your provider accounts through OpenAI / Anthropic / Gemini compatible endpoints, with per-request usage records.
-- **Token usage analytics** (from [TokenTracker](https://github.com/xiufengsun/TokenTracker), MIT) — the local-first dashboard that tracks token usage and cost across 45 AI coding tools.
+- **Token usage analytics** (from [TokenTracker](https://github.com/xiufengsun/TokenTracker), MIT) — the local-first dashboard that tracks token usage and cost across 47 AI coding tools.
 - **Provider config management** (from [cc-switch](https://github.com/farion1231/cc-switch), MIT) — manage provider presets and native config/launch profiles for ten CLI tools, plus shared MCP/skills, prompts, profiles, diagnostics, distribution and quota reads; nine tools also have read-only session history — without hand-editing JSON / TOML.
 
 The UI is TokenTracker's design language throughout — one dashboard for both worlds: proxied requests flow into the same trends, model breakdown, and cost views as your native CLI tools.
@@ -40,7 +40,7 @@ flowchart TD
     api --> dashboard[Dashboard / native clients]
 ```
 
-The core stays an external, independently updatable process (currently **v8.0.58** in `core-version.txt`, same pattern as EasyCLIProxyAPI). A changed pin does not replace an already installed core automatically. The bridge folds every successful proxied request into TokenTracker's half-hour buckets, so **proxy usage shows up in the standard dashboard automatically** — trends, model breakdown, cost, heatmap — alongside Claude Code, Codex, Gemini and other native tools.
+The core stays an external, independently updatable process (currently **v8.1.18** in `core-version.txt`, same pattern as EasyCLIProxyAPI). A changed pin does not replace an already installed core automatically. The bridge folds every successful proxied request into TokenTracker's half-hour buckets, so **proxy usage shows up in the standard dashboard automatically** — trends, model breakdown, cost, heatmap — alongside Claude Code, Codex, Gemini and other native tools.
 
 ## Quick start
 
@@ -101,6 +101,7 @@ A Node port of [cc-switch](https://github.com/farion1231/cc-switch)'s config-fil
 | --- | --- |
 | **Tools covered** | Claude Code · Codex CLI · Gemini CLI · Antigravity CLI (`agy`) · Grok Build · OpenCode · OpenClaw · Hermes · Pi · MiniMax Code |
 | **Antigravity CLI** | Per-provider model/endpoint launch settings; shared MCP, skills and prompts; official account binding and per-account quota. Official account switching currently requires macOS; API-key launches use a private profile and keep keys in the child process. |
+| **Qoder editions** | Qoder Global and Qoder China each use their own native provider list and default model. Import, add, remove and select Auto from their separate tabs. |
 | **Switch model** | Minimal-patch projection (cc-switch's "floor" key fields): only the provider's key fields — endpoint, credentials, model names — are written; user-owned content (hooks, permissions, comments) is never touched, and the previous provider's residue is removed only when you haven't changed it |
 | **Editor** | The add/edit dialog shows the full config file as it would look after switching to this provider (cc-switch's editor view); on save, key fields go back to the provider row while other edits are written into the live files with three-way conflict detection (keep mine / keep theirs) |
 | **Codex credentials** | The relay key is written to `experimental_bearer_token` under `[model_providers.custom]` in `config.toml` — Codex CLI 0.149+ no longer reads relay keys from `auth.json`, which holds only the official ChatGPT login (the add/edit dialog's Codex editors are split accordingly: `auth.json` JSON + `config.toml` TOML) |
@@ -153,12 +154,12 @@ Optional integrations also connect Copilot CLI / VS Code and WorkBuddy / Zed, or
 
 | | |
 | --- | --- |
-| **AI tools supported** | **45** |
+| **AI tools supported** | **47** |
 | **Dashboard** | localhost:7680 — trends, model breakdown, cost, heatmap |
 | **Proxy usage source** | `cliproxy` — folded into the same views automatically |
 | **CLI session history** | `/cli-sessions` — read-only Claude Code / Codex / Gemini / Antigravity CLI / OpenCode / Hermes / Grok Build / Pi / MiniMax Code transcripts with per-model cost estimates; binary-only Antigravity entries provide resume commands |
 
-Everything in the vendored TokenTracker CLI keeps working: 45 AI coding tools (Claude Code, Codex, Gemini, Cursor, Droid, Cline, Command Code, TRAE, …), hooks where supported and passive JSONL/SQLite scans, the cost engine, sessions, limits, achievements, skills panel, desktop pet, widgets — with the same dashboard at `localhost:7680`. Proxy usage appears as a `cliproxy` source in the same views.
+Everything in the vendored TokenTracker CLI keeps working: 47 AI coding tools (Claude Code, Codex, Gemini, Cursor, Droid, Cline, Command Code, TRAE, …), hooks where supported and passive JSONL/SQLite scans, the cost engine, sessions, limits, achievements, skills panel, desktop pet, widgets — with the same dashboard at `localhost:7680`. Proxy usage appears as a `cliproxy` source in the same views.
 
 ```bash
 aitool            # open the dashboard
@@ -169,12 +170,14 @@ aitool doctor     # health check
 
 Advanced per-tool overrides (vendored from TokenTracker): `TOKENTRACKER_LMSTUDIO_HOME` (LM Studio data dir), `TOKENTRACKER_UNSLOTH_DB` (Unsloth Studio DB path), `TOKENTRACKER_DEVIN_DB` (Devin CLI DB path), `TOKENTRACKER_ACODE_HOME` (AStudio directory), `TOKENTRACKER_TRAE_HOME` / `TOKENTRACKER_TRAE_DB` / `TOKENTRACKER_TRAE_SQLCIPHER_KEY` (TRAE international local usage — see [docs/trae.md](./docs/trae.md)).
 
+For opt-in Ollama and MLX-LM token tracking, see [local model metering](./docs/local-model-metering.md).
+
 ## Project layout
 
 ```
 bin/tracker.js → src/cli.js       CLI (serve / init / sync / proxy / copilot / …)
 src/lib/local-api.js             /functions/* + /api/{proxy,provider-switch,cli-sessions}/*
-src/lib/rollout.js               45-tool incremental parsers + token normalization
+src/lib/rollout.js               47-tool incremental parsers + token normalization
 src/commands/sync.js             ingestion, repairs, upload consent and cursors
 src/lib/proxy/                  core lifecycle, v8 management, usage bridge, pricing
   extensions/ + opencode-free/   optional adapters, search/vision and routing
@@ -186,7 +189,7 @@ dashboard/src/pages/            ProxyPage / ProviderSwitchPage / CliSessionsPage
 dashboard/src/content/copy.csv  user-facing copy registry
 desktop/                       checkout-dependent Tauri shell (macOS app/dmg targets)
 TokenTrackerBar|Win|Linux/      platform clients with their own EmbeddedServer/
-scripts/fetch-core.cjs          external core install; core-version.txt pins v8.0.58
+scripts/fetch-core.cjs          external core install; core-version.txt pins v8.1.18
 docs/README.md + architecture.md  documentation index and module/capability map
 Dockerfile + docker-compose.yml  loopback-published container and data mounts
 ```

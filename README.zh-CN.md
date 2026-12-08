@@ -9,7 +9,7 @@
 AiTool 把三个开源项目融合为一个本地优先的产品：
 
 - **AI 代理**（来自 [EasyCLIProxyAPI](https://github.com/router-for-me/EasyCLIProxyAPI) / [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)，MIT）—— 在本地运行网关，把你的服务提供方账号通过 OpenAI / Anthropic / Gemini 兼容端点暴露出去，并记录每次请求的用量。
-- **Token 用量分析**（来自 [TokenTracker](https://github.com/xiufengsun/TokenTracker)，MIT）—— 本地优先的仪表盘，追踪 45 款 AI 编码工具的 Token 用量与成本。
+- **Token 用量分析**（来自 [TokenTracker](https://github.com/xiufengsun/TokenTracker)，MIT）—— 本地优先的仪表盘，追踪 47 款 AI 编码工具的 Token 用量与成本。
 - **供应商配置管理**（来自 [cc-switch](https://github.com/farion1231/cc-switch)，MIT）—— 管理 10 款 CLI 工具的供应商预设、原生配置或启动方案，提供共享 MCP / 技能、提示词、配置快照、诊断、分发与额度查询；另有 9 款工具的只读会话历史，无需手改 JSON / TOML。
 
 UI 全程使用 TokenTracker 的设计语言 —— 一个仪表盘覆盖两个世界：代理请求会汇入与原生 CLI 工具相同的趋势、模型分解和成本视图。
@@ -40,7 +40,7 @@ flowchart TD
     api --> dashboard[仪表盘 / 原生客户端]
 ```
 
-core 保持为外部独立进程，`core-version.txt` 当前固定 **v8.0.58**；版本 pin 更新不等于自动替换本机已安装 core。用量桥把每个成功的代理请求折叠进 TokenTracker 的半小时桶，因此**代理用量会自动出现在标准仪表盘** —— 趋势、模型分解、成本、热力图 —— 与 Claude Code、Codex、Gemini 等原生工具并列。
+core 保持为外部独立进程，`core-version.txt` 当前固定 **v8.1.18**；版本 pin 更新不等于自动替换本机已安装 core。用量桥把每个成功的代理请求折叠进 TokenTracker 的半小时桶，因此**代理用量会自动出现在标准仪表盘** —— 趋势、模型分解、成本、热力图 —— 与 Claude Code、Codex、Gemini 等原生工具并列。
 
 ## 快速开始
 
@@ -96,6 +96,8 @@ docker compose up -d --build
 
 桌面托盘的「切换供应商」打开共用快捷面板，沿用配置备份和冲突处理。额度扩展包括智谱/Z.ai 套餐及余额回退、使用独立 AK/SK 的火山套餐查询；OpenCode Go、Command Code 的 Key 可在额度页本地保存。
 
+Qoder 国际版和国内版各有独立标签页，可以导入原生配置、添加或移除服务商，或切回 Qoder 自动选模。支持的供应商卡片可通过编辑弹窗的「额度组」，将同源接口的 JSON 字段映射到账号或模型组的用量和上限。
+
 | | |
 | --- | --- |
 | **覆盖工具** | Claude Code · Codex CLI · Gemini CLI · Antigravity CLI · Grok Build · OpenCode · OpenClaw · Hermes · Pi · MiniMax Code |
@@ -139,12 +141,12 @@ docker compose up -d --build
 
 | | |
 | --- | --- |
-| **支持的 AI 工具数** | **45** |
+| **支持的 AI 工具数** | **47** |
 | **仪表盘** | localhost:7680 —— 趋势、模型分解、成本、热力图 |
 | **代理用量来源** | `cliproxy` —— 自动汇入同一批视图 |
 | **CLI 会话历史** | `/cli-sessions` —— 只读 Claude Code / Codex / Gemini / Antigravity CLI / OpenCode / Hermes / Grok Build / Pi / MiniMax Code 会话，附逐模型成本估算；Antigravity 只有二进制记录时提供恢复命令 |
 
-并入的 TokenTracker CLI 全部功能继续可用：45 款 AI 编码工具（Claude Code、Codex、Gemini、Cursor、Droid、Cline、Command Code、TRAE 等）的增量统计、按需 hook 或被动 JSONL/SQLite 扫描、成本引擎、sessions、限额、成就、技能面板、桌面宠物和小组件 —— 同一个仪表盘在 `localhost:7680`。代理用量以 `cliproxy` 来源出现在同一批视图中。
+并入的 TokenTracker CLI 全部功能继续可用：47 款 AI 编码工具（Claude Code、Codex、Gemini、Cursor、Droid、Cline、Command Code、TRAE 等）的增量统计、按需 hook 或被动 JSONL/SQLite 扫描、成本引擎、sessions、限额、成就、技能面板、桌面宠物和小组件 —— 同一个仪表盘在 `localhost:7680`。代理用量以 `cliproxy` 来源出现在同一批视图中。
 
 ```bash
 aitool            # 打开仪表盘
@@ -153,12 +155,14 @@ aitool status     # hook 挂接状态
 aitool doctor     # 健康检查
 ```
 
+Ollama 和 MLX-LM 的统计启用方式见[本地模型计量](./docs/local-model-metering.md)。
+
 ## 项目结构
 
 ```
 bin/tracker.js → src/cli.js       CLI 命令入口
 src/lib/local-api.js             /functions/* + /api/{proxy,provider-switch,cli-sessions}/*
-src/lib/rollout.js               45 款工具增量解析、去重与 Token 归一化
+src/lib/rollout.js               47 款工具增量解析、去重与 Token 归一化
 src/commands/sync.js             数据采集、历史修复、游标与上传同意
 src/lib/proxy/                  core 生命周期、v8 管理、用量桥与 models.dev 估价
   extensions/ + opencode-free/   可选适配、搜索/视觉与自动路由
@@ -170,7 +174,7 @@ dashboard/src/pages/            代理、配置、正文阅读和统计页面
 dashboard/src/content/copy.csv  用户文案注册表
 desktop/                       依赖本地仓库的 Tauri 壳（macOS app/dmg）
 TokenTrackerBar|Win|Linux/      自带 EmbeddedServer 的平台应用
-scripts/fetch-core.cjs          外部 core 安装；core-version.txt 固定 v8.0.58
+scripts/fetch-core.cjs          外部 core 安装；core-version.txt 固定 v8.1.18
 docs/README.md + architecture.md  文档索引与架构/支持矩阵
 Dockerfile + docker-compose.yml  仅宿主回环发布的容器与挂载配置
 ```

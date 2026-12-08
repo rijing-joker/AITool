@@ -131,6 +131,17 @@ async function cmdUninstall(argv) {
   const openclawHookRemove = await removeOpenclawHookConfig({ home, trackerDir, env: process.env });
   const grokHookRemove = await removeGrokHook({ home, trackerDir, env: process.env });
   const ompHookRemove = await removeOmpHook({ home, trackerDir, env: process.env });
+  const localUsageLines = [];
+  const ollama = require("../lib/ollama-proxy");
+  if (ollama.readOllamaProxyConfig(trackerDir).enabled) {
+    await ollama.writeOllamaProxyConfig(trackerDir, { enabled: false });
+    localUsageLines.push("- Ollama usage proxy disabled");
+  }
+  const mlx = require("../lib/mlx-hook");
+  for (const directory of mlx.readRecordedMlxHooks(trackerDir)) {
+    try { await mlx.changeMlxHook(trackerDir, directory, false); localUsageLines.push(`- MLX-LM usage hook removed: ${directory}`); }
+    catch (error) { if (error.code !== "ENOENT") localUsageLines.push(`- MLX-LM usage hook requires review: ${directory} (${error.message})`); }
+  }
 
   // Remove installed notify handler.
   await fs.unlink(notifyPath).catch(() => {});
@@ -239,6 +250,7 @@ async function cmdUninstall(argv) {
         ? `- Grok Build hook removed: ${grokHookRemove.hookPath}`
         : "- Grok Build hook: no change",
       formatOmpHookRemoveLine(ompHookRemove),
+      ...localUsageLines,
       opts.purge ? `- Purged: ${path.join(home, ".tokentracker")}` : "- Purge: skipped (use --purge)",
       ...(machineIdSeedKept
         ? [`- Kept: ${machineIdSeedPath} (cloud device identity — a reinstall reuses the same device; delete it to fully reset)`]

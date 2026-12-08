@@ -1,10 +1,14 @@
 "use strict";
 const path=require("node:path"),crypto=require("node:crypto"),http=require("node:http");
 const {createStore,fail}=require("./state"),rpc=require("./rpc"),protocol=require("./protocol"),{Execution}=require("./execution");
+const nativeResponses=require("./responses");
 const { acquire } = require("../../../native-advisory-lock");
 const GROUP="aitool-antigravity-acp";
 function createService(options={}) {
  const store=createStore(options),turns=new Set(),pending=new Map(),testRequests=new Set();let slot,server,armed=false,phase="off",lastError=null,lastInference=null,lastTest=null,testOperation,groupQueue=Promise.resolve(),closed=false,optedOut=false,intentEpoch=0;
+ const responses=nativeResponses.createRegistry({waitMs:options.waitMs});
+ const relayFile=path.join(store.root,"responses-relay.json");
+ let relayKey;
  const offFile=path.join(store.root,"disabled.json"),intentLock=path.join(store.root,"intent"),durable=require("../../../native-recovery-file");
  const runtimeLock = path.join(store.root, "runtime.lock");
  let runtimeLease, runtimeUsers = 0, releasingRuntime = Promise.resolve();
@@ -63,7 +67,13 @@ function createService(options={}) {
   for(const controller of testRequests)controller.abort();
   const owner=slot;owner?.controller?.abort();const tasks=[...turns].map(turn=>turn.cancel());if(owner?.client)tasks.push(owner.client.cancel());await Promise.allSettled(tasks);if(owner?.client&&owner.done)await owner.done.catch(()=>{});
  }
- async function stopListener(){armed=false;const current=server;server=null;if(current){current.closeAllConnections();await new Promise(resolve=>current.close(resolve));}}
+ async function stopListener(){
+  armed=false;relayKey=null;const current=server;server=null;
+  if(current){
+   current.closeAllConnections();await new Promise(resolve=>current.close(resolve));
+   await require("node:fs/promises").rm(relayFile,{force:true});
+  }
+ }
  async function control(action,input={}) {
   let snapshot=await store.load();if(input.revision!==snapshot.revision)throw fail("ACP_STATE_CHANGED");
   const owner={operation:{id:crypto.randomUUID(),kind:action},controller:new AbortController()};reserve(owner);
@@ -106,9 +116,15 @@ function createService(options={}) {
   const state=await assertIntent(generation);
   const row=state.accounts.find(row=>row.id===state.active);if(!row?.authenticated||!row.models.length)throw fail("ACP_ACCOUNT_REQUIRED",503);
   const current = server || http.createServer((req, res) => handleInference(req, res).catch(error => {
-   if (res.headersSent) return res.destroy();
-   const code = error.code === "payload_too_large" ? "ACP_REQUEST_LIMIT" : error.code || "ACP_FAILED";
-   sendJson(res, { error: { code, message: code } }, error.status || error.statusCode || 502);
+   if (res.destroyed || res.writableEnded) return;
+   const code = error.code === "payload_too_large" ? "ACP_REQUEST_LIMIT" : /^ACP_[A-Z0-9_]+$/.test(error.code || "") ? error.code : "ACP_FAILED";
+   const status = error.status || error.statusCode || 502;
+   lastError=code;
+   if(res.headersSent){
+    res.end(`event: error\ndata: ${JSON.stringify({type:"error",code,message:code,status,error:{code,message:code}})}\n\n`);
+    return;
+   }
+   sendJson(res, { error: { code, message: code } }, status);
   }));
   try {
    if (!server) {
@@ -119,6 +135,19 @@ function createService(options={}) {
    await syncGroup({"base-url":`http://127.0.0.1:${current.address().port}/v1`,keys:[{"api-key":state.token,"proxy-url":"direct"}],models:row.models.map(model=>({name:model.id,alias:`acp/${model.id}`}))},generation);
    await assertIntent(generation);
    if (server !== current) throw fail("ACP_INTENT_CHANGED");
+   if(!relayKey){
+    const key=crypto.randomBytes(32).toString("hex");
+    await withIntent(async()=>{
+     await assertIntent(generation);
+     if(server!==current)throw fail("ACP_INTENT_CHANGED");
+     await durable.write(relayFile,JSON.stringify({version:1,port:current.address().port,key})+"\n");
+     if(server!==current){
+      await require("node:fs/promises").rm(relayFile,{force:true});
+      throw fail("ACP_INTENT_CHANGED");
+     }
+     relayKey=key;
+    });
+   }
    armed=true;phase="running";lastError=null;return status();
   } catch (error) {
    if (server === current) await stopListener();
@@ -177,38 +206,88 @@ function createService(options={}) {
   const result=await require("../http").request(`http://127.0.0.1:${config.getServerPort()}/v1/chat/completions`,{method:"POST",headers:{authorization:`Bearer ${key}`,"content-type":"application/json"},body:JSON.stringify(body),signal,maxBytes:rpc.LIMIT,timeout:120000});
   if(result.status!==200)throw fail("ACP_TEST_FAILED",result.status>=400&&result.status<600?result.status:502);try{return JSON.parse(result.body);}catch{throw fail("ACP_TEST_REPLY_INVALID",502);}
  }
- async function forward(body,{signal,onText,onSession}={}){
+ async function forward(body,{signal,onText,onSession,native}={}){
   const snapshot=await store.load(),state=snapshot.state;if(!armed||!state.enabled||closed||optedOut||await hasOff())throw fail("ACP_OFF",503);
   const row=state.accounts.find(row=>row.id===state.active),request=protocol.parse(body,row?.models||[]);let turn;
+  if(native && (native.active!==state.active || native.generation!==state.generation))throw fail("ACP_CONTINUATION_CHANGED",409);
+  if(native?.parent && !request.results.length)request.prompt=native.prompt;
   if(request.results.length){
    turn=pending.get(request.results[0].tool_call_id);
-   if(!turn||turn.accountId!==state.active||turn.generation!==state.generation||request.results.some(result=>pending.get(result.tool_call_id)!==turn))throw fail("ACP_CONTINUATION_CHANGED",409);
-   turn.validateResume(request);reserve(turn);onSession?.(turn.client.sessionId,turn.id);for(const result of request.results)pending.delete(result.tool_call_id);turn.resume(request);
+   if(!turn||turn.accountId!==state.active||turn.generation!==state.generation||turn.callerScope!==(native?.scope||null)||native&&native.parent?.turn!==turn||request.results.some(result=>pending.get(result.tool_call_id)!==turn))throw fail("ACP_CONTINUATION_CHANGED",409);
+   turn.validateResume(request);reserve(turn);
+   try{
+    if(native)responses.consume(native.parent);
+    onSession?.(turn.client.sessionId,turn.id);
+    for(const result of request.results)pending.delete(result.tool_call_id);
+    turn.resume(request);
+   }catch(error){release(turn);throw error;}
+  }else if(native?.parent){
+   turn=native.parent.turn;
+   reserve(turn);
+   try{responses.consume(native.parent);turn.continue(request,onSession);}
+   catch(error){release(turn);await turn.cancel();throw error;}
   }else{
    const owner={};reserve(owner);
    try{const binary=await(options.resolve||rpc.executable)(state.executable),profile=await store.profile(row.id);if(slot!==owner||signal?.aborted||!armed)throw fail("ACP_CANCELED",499);
-    turn=new Execution({request,binary,profile,clientFactory:options.clientFactory,clientOptions:options.clientOptions,waitMs:options.waitMs,onSession:async(sid,execution)=>{await require("./accounting").marker({store,state,profile,executionId:execution.id,nativeSessionId:sid,phase:"pending"});onSession?.(sid,execution.id);},onPending:(call,execution)=>{if(pending.size>=16)throw fail("ACP_PENDING_LIMIT",429);pending.set(call.id,execution);},onWaiting:execution=>{release(execution);phase="waiting";},onFinished:async execution=>{release(execution);const known=Boolean(protocol.usage(execution.nativeUsage));try{await require("./accounting").marker({store,state,profile,executionId:execution.id,nativeSessionId:execution.client?.sessionId,phase:known&&!execution.error?"known":"unknown",nativeUsage:execution.nativeUsage});}catch(error){execution.error=error;throw error;}finally{turns.delete(execution);for(const[id,value]of pending)if(value===execution)pending.delete(id);lastInference={model:request.alias,sessionId:execution.client?.sessionId||null,usageKnown:known,failed:Boolean(execution.error)};if(armed)phase=pending.size?"waiting":"running";}}});
-    turn.accountId=state.active;turn.generation=state.generation;turns.add(turn);slot=turn;
+    turn=new Execution({request,binary,profile,retain:Boolean(native),clientFactory:options.clientFactory,clientOptions:options.clientOptions,waitMs:options.waitMs,
+     onSession:(sid,execution)=>require("./accounting").marker({store,state,profile,executionId:execution.id,nativeSessionId:sid,phase:"pending"}),
+     onPending:(call,execution)=>{if(pending.size>=16)throw fail("ACP_PENDING_LIMIT",429);pending.set(call.id,execution);},
+     onWaiting:execution=>{release(execution);phase="waiting";},
+     onClosed:execution=>{turns.delete(execution);responses.dropTurn(execution);},
+     onFinished:async execution=>{
+      const known=Boolean(protocol.usage(execution.nativeUsage));
+      try{await require("./accounting").marker({store,state,profile,executionId:execution.id,nativeSessionId:execution.sessionId,phase:known&&!execution.error?"known":"unknown"});}
+      catch(error){execution.error=error;throw error;}
+      finally{
+       release(execution);
+       for(const[id,value]of pending)if(value===execution)pending.delete(id);
+       lastInference={model:request.alias,sessionId:execution.sessionId||null,usageKnown:known&&!execution.error,failed:Boolean(execution.error)};
+       if(armed)phase=pending.size?"waiting":"running";
+      }
+     }});
+    turn.notify=onSession;turn.callerScope=native?.scope||null;turn.accountId=state.active;turn.generation=state.generation;turns.add(turn);slot=turn;
    }catch(error){release(owner);throw error;}
   }
-  try{const output=await turn.collect(request,{signal,onText});if(output.message.tool_calls?.length){release(turn);phase="waiting";}else release(turn);return {...output,executionId:turn.id,ignored:request.ignored,model:request.alias};}
+  try{const output=await turn.collect(request,{signal,onText});if(output.message.tool_calls?.length){release(turn);phase="waiting";}else release(turn);lastError=null;return {...output,executionId:turn.id,ignored:request.ignored,model:request.alias,...(native?{turn}:{})};}
   catch(error){await turn.cancel();release(turn);throw error;}
  }
  function sendJson(res,value,status=200){res.writeHead(status,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify(value));}
  async function handleInference(req,res){
   const snapshot=await store.load(),expected=Buffer.from(`Bearer ${snapshot.state.token}`),actual=Buffer.from(req.headers.authorization||"");
-  if(expected.length!==actual.length||!crypto.timingSafeEqual(expected,actual)){req.resume();return sendJson(res,{error:{code:"unauthorized"}},401);}
-  if(req.method!=="POST"||req.url!=="/v1/chat/completions"){req.resume();return sendJson(res,{error:{code:"ACP_ENDPOINT_UNSUPPORTED"}},404);}
+  const native=req.url==="/v1/responses", scope=req.headers["x-aitool-acp-caller-scope"];
+  const key=native?Buffer.from(`Bearer ${relayKey||""}`):expected;
+  if(native&&(!relayKey||typeof scope!=="string"||!/^[a-f0-9]{64}$/.test(scope))||key.length!==actual.length||!crypto.timingSafeEqual(key,actual)){req.resume();return sendJson(res,{error:{code:"unauthorized"}},401);}
+  if(req.method!=="POST"||!native&&req.url!=="/v1/chat/completions"){req.resume();return sendJson(res,{error:{code:"ACP_ENDPOINT_UNSUPPORTED"}},404);}
   const controller=new AbortController(),disconnect=()=>{if(!res.writableEnded)controller.abort();};res.on("close",disconnect);
   try{
    const raw=await require("../../opencode-free/protocol").readRequestBody(req,rpc.LIMIT,controller.signal);let body;try{body=JSON.parse(raw);}catch{throw fail("ACP_JSON_INVALID",400);}
    const responseId=crypto.randomUUID(),id="chatcmpl-acp-"+responseId,created=Math.floor(Date.now()/1000);res.setHeader("x-aitool-acp-response-id",responseId);
-   const stream=body.stream===true,emit=delta=>{if(!res.headersSent)res.writeHead(200,{"content-type":"text/event-stream","cache-control":"no-store"});res.write("data: "+JSON.stringify({id,object:"chat.completion.chunk",created,model:body.model,choices:[{index:0,delta,finish_reason:null}]})+"\n\n");};
-   const parsed=protocol.parse(body,snapshot.state.accounts.find(row=>row.id===snapshot.state.active)?.models||[]);if(parsed.ignored.length)res.setHeader("x-aitool-ignored-parameters",parsed.ignored.join(", "));
-   const output=await forward(body,{signal:controller.signal,onText:stream?text=>emit({content:text}):undefined,onSession:(sid,executionId)=>{res.setHeader("x-aitool-acp-session-id",sid);res.setHeader("x-aitool-acp-execution-id",executionId);}});
+   const models=snapshot.state.accounts.find(row=>row.id===snapshot.state.active)?.models||[];
+   const onSession=(sid,executionId)=>{if(!res.headersSent&&!res.destroyed){res.setHeader("x-aitool-acp-session-id",sid);res.setHeader("x-aitool-acp-execution-id",executionId);}};
+   if(native){
+    const plan=responses.prepare(body,scope,snapshot.state,models);
+    const ignored=[...plan.request.ignored,...plan.ignored];
+    if(ignored.length)res.setHeader("x-aitool-ignored-parameters",ignored.join(", "));
+    const reply=nativeResponses.responder(res,plan.request.alias,plan.declared.names,plan.request.stream,responseId);
+    const output=await forward(plan.chat,{signal:controller.signal,onText:reply.onText,onSession,native:{scope,parent:plan.parent,prompt:plan.request.prompt,active:snapshot.state.active,generation:snapshot.state.generation}});
+    try{
+     const coreTraceId=req.headers["x-aitool-acp-core-trace-id"];
+     await require("./accounting").response({store,responseId,coreTraceId,executionId:output.executionId,nativeSessionId:output.sessionId,usageKnown:Boolean(output.usage)});
+     controller.signal.throwIfAborted();
+     responses.remember(reply.id,scope,plan,output.turn,output.finish==="tool_calls");
+     const value=reply.complete(output);if(!plan.request.stream)sendJson(res,value);
+    }
+    catch(error){await output.turn.cancel();throw error;}
+    return;
+   }
+   const parsed=protocol.parse(body,models);if(parsed.ignored.length)res.setHeader("x-aitool-ignored-parameters",parsed.ignored.join(", "));
+   const stream=parsed.stream;
+   const chunk=delta=>res.write("data: "+JSON.stringify({id,object:"chat.completion.chunk",created,model:body.model,choices:[{index:0,delta,finish_reason:null}]})+"\n\n");
+   const emit=delta=>{if(!res.headersSent){res.writeHead(200,{"content-type":"text/event-stream","cache-control":"no-store"});chunk({role:"assistant"});}if(delta)chunk(delta);};
+   const output=await forward(body,{signal:controller.signal,onText:stream?text=>emit({content:text}):undefined,onSession});
    await require("./accounting").response({store,responseId,executionId:output.executionId,nativeSessionId:output.sessionId,usageKnown:Boolean(output.usage)});
    if(!res.headersSent){res.setHeader("x-aitool-acp-session-id",output.sessionId);res.setHeader("x-aitool-acp-usage-known",String(Boolean(output.usage)));}
-   if(stream){if(output.message.tool_calls)emit({tool_calls:output.message.tool_calls.map((call,index)=>({index,...call}))});if(!res.headersSent)emit({role:"assistant"});res.write("data: "+JSON.stringify({id,object:"chat.completion.chunk",created,model:output.model,choices:[{index:0,delta:{},finish_reason:output.finish}],...(output.usage?{usage:output.usage}:{})})+"\n\ndata: [DONE]\n\n");res.end();}
+   if(stream){if(output.message.tool_calls)emit({tool_calls:output.message.tool_calls.map((call,index)=>({index,...call}))});if(!res.headersSent)emit();res.write("data: "+JSON.stringify({id,object:"chat.completion.chunk",created,model:output.model,choices:[{index:0,delta:{},finish_reason:output.finish}],...(output.usage?{usage:output.usage}:{})})+"\n\ndata: [DONE]\n\n");res.end();}
    else sendJson(res,{id,object:"chat.completion",created,model:output.model,choices:[{index:0,message:output.message,finish_reason:output.finish}],...(output.usage?{usage:output.usage}:{})});
   }finally{res.off("close",disconnect);}
  }

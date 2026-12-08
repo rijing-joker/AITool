@@ -28,10 +28,14 @@ const YAML = require("yaml");
 //                                                                            selects the table, not a model id)
 
 const { parse: tomlParse, stringify: tomlStringify } = require("smol-toml");
+const qoder = require("./qoder");
 
 const SLOT_KEY_PATTERN = /^[a-z0-9_-]{1,40}$/;
+const QODER_SPEC = { format: "json", slotContainer: ["providers"], modelPointer: ["model", "name"], modelIdFrom: "qoder", keyPattern: qoder.slotPattern };
 
 const APP_SPECS = {
+  qoder: QODER_SPEC,
+  "qoder-cn": QODER_SPEC,
   dsh: { format: "yaml", slotContainer: ["providers"], modelPointer: null, modelIdFrom: "modelListFirst" },
   omp: { format: "yaml", slotContainer: ["providers"], modelPointer: null, modelIdFrom: "modelListFirst" },
   opencode: {
@@ -141,7 +145,7 @@ function wrapperOf(row) {
 }
 
 function slotKeyPattern(spec) {
-  return spec.slugPattern || SLOT_KEY_PATTERN;
+  return spec.keyPattern || spec.slugPattern || SLOT_KEY_PATTERN;
 }
 
 // Slot key derived from the provider name (cc-switch lets the user pick a
@@ -171,6 +175,7 @@ function modelIdFromRef(ref, slotKey) {
 function pointerValueOf(app, wrapper) {
   const spec = specOf(app);
   if (!spec.modelPointer) return "";
+  if (qoder.isQoder(app)) return wrapper.modelId ? `${wrapper.slotKey}/${wrapper.modelId}` : "";
   return spec.pointerKind === "slotKey" ? wrapper.slotKey : wrapper.modelId;
 }
 
@@ -180,6 +185,7 @@ function pointerValueOf(app, wrapper) {
 function modelIdFromEntry(app, entry) {
   const spec = specOf(app);
   if (!spec.modelIdFrom || !isPlainObject(entry)) return "";
+  if (qoder.isQoder(app)) return qoder.modelId(entry);
   if (spec.modelIdFrom === "entryModel") {
     return typeof entry.model === "string" ? entry.model.trim() : "";
   }
@@ -257,6 +263,7 @@ function sanitizeWrapper(app, settingsConfig, name) {
     for (const model of provider.models) for (const field of ["contextWindow", "maxTokens"]) if (model[field] != null && (!Number.isSafeInteger(model[field]) || model[field] <= 0)) throw new Error("DSH model capacities must be positive integers");
   }
   if (app === "hermes") provider = normalizeHermesEntry(provider);
+  if (qoder.isQoder(app)) qoder.validateProvider(slotKey, provider);
   let modelId = typeof config.modelId === "string" ? config.modelId.trim().slice(0, 300) : "";
   if (spec.modelIdFrom) {
     // The normalized entry is authoritative, including an explicit removal.
@@ -377,6 +384,7 @@ function removeSlot(doc, spec, key) {
 
 function parseLive(app, text) {
   const spec = specOf(app);
+  if (qoder.isQoder(app)) return qoder.parse(text);
   if (app === "dsh") return require("./dsh").parse(text);
   const raw = typeof text === "string" ? text.trim() : "";
   if (!raw) return {};
@@ -408,6 +416,7 @@ function parseLive(app, text) {
 }
 
 function serializeLive(app, doc, originalText = "") {
+  if (qoder.isQoder(app)) return qoder.serialize(originalText, doc);
   if (app === "omp") return require("./yaml-text").patch(originalText, doc);
   if (app === "dsh") return require("./dsh").serialize(originalText, doc);
   const spec = specOf(app);
@@ -446,7 +455,7 @@ function projectAdditive(app, { prev, target, live }) {
 
   // Residue: the previous provider's slot entry, still at the value it wrote
   // and not re-defined by the target.
-  if (prevWrapper.slotKey && prevWrapper.slotKey !== targetSlot) {
+  if (!qoder.isQoder(app) && prevWrapper.slotKey && prevWrapper.slotKey !== targetSlot) {
     for (const container of [spec.slotContainer, ...(spec.nativeContainer ? [spec.nativeContainer] : [])]) {
       const entrySpec = { ...spec, slotContainer: container, nativeContainer: null };
       const prevEntry = readSlot(doc, entrySpec, prevWrapper.slotKey);
@@ -484,6 +493,10 @@ function disconnectAdditive(app, { prev, live }) {
   const spec = specOf(app), doc = structuredClone(live);
   const wrapper = wrapperOf(prev);
   if (!wrapper.slotKey) return doc;
+  if (qoder.isQoder(app)) {
+    if (String(valueAt(doc, spec.modelPointer) || "").startsWith(`${wrapper.slotKey}/`)) setValueAt(doc, spec.modelPointer, "auto");
+    return doc;
+  }
   const slot = readSlot(doc, spec, wrapper.slotKey);
   if (slot !== undefined && !sameSlot(app, slot, wrapper.provider)) return doc;
   if (spec.nativeContainer) {
@@ -769,6 +782,7 @@ module.exports = {
   isAdditiveApp,
   specOf,
   wrapperOf,
+  stableEqual,
   normalizeSlotKey,
   modelIdFromRef,
   sanitizeWrapper,

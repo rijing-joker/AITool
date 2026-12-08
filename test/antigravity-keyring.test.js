@@ -216,17 +216,20 @@ test("cancelling discovery skips the remaining provider work", async (t) => {
   const home = tempHome(t);
   writeCache(home);
   const controller = new AbortController();
+  const started = Promise.withResolvers();
   let lookupSignal;
   let processCalls = 0;
   const pending = fetchAntigravityLimits({
-    home, platform: "linux", nowMs: NOW, signal: controller.signal,
+    home, env: {}, platform: "linux", nowMs: NOW, signal: controller.signal,
     secretToolRunner(_bin, _args, options) {
       lookupSignal = options.signal;
+      started.resolve();
       return new Promise(() => {});
     },
     commandRunner() { processCalls += 1; return noProcess(); },
     fetchImpl() { throw new Error("must not fetch"); },
   });
+  await started.promise;
   controller.abort();
   const result = await pending;
   assert.equal(lookupSignal.aborted, true);

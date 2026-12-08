@@ -3978,6 +3978,35 @@ clisessions.more_failures,clisessions,CliSessionsPage,CliSessionsPage,more_failu
 clisessions.event.aborted,clisessions,CliSessionsPage,CliSessionsPage,aborted,Interrupted,,active
 clisessions.event.compaction,clisessions,CliSessionsPage,CliSessionsPage,compaction,Context compacted,,active
 clisessions.event.model_switch,clisessions,CliSessionsPage,CliSessionsPage,model_switch,Model changed,,active
+clisessions.event.goal,clisessions,CliSessionsPage,SessionReader,goal,Goal,,active
+clisessions.archive.label,clisessions,CliSessionsPage,CliSessionsPage,archive_label,Archive status,,active
+clisessions.archive.all,clisessions,CliSessionsPage,CliSessionsPage,archive_all,All statuses,,active
+clisessions.archive.active,clisessions,CliSessionsPage,CliSessionsPage,archive_active,Active sessions,,active
+clisessions.archive.archived,clisessions,CliSessionsPage,CliSessionsPage,archive_archived,Archived sessions,,active
+clisessions.archive.delete_search,clisessions,CliSessionsPage,CliSessionsPage,archive_delete_search,Search for “{{query}}”,,active
+pswitch.quota_groups.title,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_title,Quota groups,,active
+pswitch.tab.qoder,pswitch,ProviderSwitchPage,ProviderSwitchPage,tab_qoder,Qoder Global,,active
+pswitch.tab.qoder-cn,pswitch,ProviderSwitchPage,ProviderSwitchPage,tab_qoder_cn,Qoder China,,active
+pswitch.qoder.default,pswitch,ProviderSwitchPage,ProviderSwitchPage,qoder_default,Qoder default · {{model}},,active
+pswitch.qoder.auto,pswitch,ProviderSwitchPage,ProviderSwitchPage,qoder_auto,Use Qoder Auto,,active
+pswitch.qoder.use,pswitch,ProviderSwitchPage,ProviderSwitchPage,qoder_use,Set as default,,active
+pswitch.qoder.add,pswitch,ProviderSwitchPage,ProviderSwitchPage,qoder_add,Add to Qoder,,active
+pswitch.qoder.remove,pswitch,ProviderSwitchPage,ProviderSwitchPage,qoder_remove,Remove from Qoder,,active
+pswitch.qoder.invalid,pswitch,ProviderSwitchPage,ProviderSwitchPage,qoder_invalid,Check the native settings file before applying providers.,,active
+pswitch.qoder.imported,pswitch,ProviderSwitchPage,ProviderSwitchPage,qoder_imported,Imported {{imported}} Qoder providers. {{skipped}} need review.,,active
+pswitch.quota_groups.hint,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_hint,Use an endpoint on this provider’s origin. Leave model IDs empty for an account total.,,active
+pswitch.quota_groups.path,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_path,Endpoint path,,active
+pswitch.quota_groups.add,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_add,Add quota group,,active
+pswitch.quota_groups.remove,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_remove,Remove quota group,,active
+pswitch.quota_groups.name,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_name,Group name,,active
+pswitch.quota_groups.used_path,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_used_path,Used amount field,,active
+pswitch.quota_groups.limit,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_limit,Limit field or value,,active
+pswitch.quota_groups.reset,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_reset,Reset time field (optional),,active
+pswitch.quota_groups.models,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_models,Model IDs separated by commas,,active
+pswitch.quota_groups.usage,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_usage,{{used}} / {{limit}} used,,active
+pswitch.quota_groups.unknown,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_unknown,Unknown,,active
+pswitch.quota_groups.last_checked,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_last_checked,Last updated {{time}},,active
+pswitch.quota_groups.retry_after,pswitch,ProviderSwitchPage,ProviderQuotaLine,quota_groups_retry_after,Refresh after {{time}},,active
 clisessions.stream_progress,clisessions,CliSessionsPage,CliSessionsPage,stream_progress,Loading {{loaded}} / {{total}} messages,,active
 clisessions.sources,clisessions,CliSessionsPage,CliSessionsPage,sources,Where session history is stored,,active
 clisessions.sources_hint,clisessions,CliSessionsPage,CliSessionsPage,sources_hint,AiTool reads the session history saved by each application on this machine.,,active

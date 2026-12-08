@@ -3784,6 +3784,7 @@ async function antigravityUnavailableResult({ home, nowMs, platform, securityRun
  */
 async function fetchAntigravityLimits({
   home,
+  env = process.env,
   commandRunner,
   requestFn,
   fetchImpl = fetch,
@@ -3810,6 +3811,14 @@ async function fetchAntigravityLimits({
     if (guardedMs <= 0) return 0;
     return Math.min(stepCeilingMs, guardedMs);
   };
+
+  const official = await require("./antigravity-cli-limits").readOfficialLimits({
+    home, env, platform, commandRunner, signal, nowMs, budget: budgetedTimeoutMs,
+  });
+  if (official) {
+    writeAntigravityLimitsCache(official, { home, nowMs });
+    return official;
+  }
 
   const creds = await loadAntigravityCredentials({
     home,
@@ -4221,6 +4230,7 @@ async function fetchUsageLimitsUncached({
     selected("antigravity", () => withAbortableProviderTimeout(
       (signal) => fetchAntigravityLimits({
         home,
+        env,
         commandRunner,
         requestFn,
         fetchImpl: providerFetch,

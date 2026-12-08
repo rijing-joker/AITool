@@ -75,4 +75,6 @@ export const AGENT_LOGOS = [
     provider: "trae",
   },
   { id: 44, nameKey: "provider.display.workbuddy_ai", provider: "workbuddy-ai" },
+  { id: 46, name: "Ollama", provider: "ollama" },
+  { id: 47, name: "MLX-LM", provider: "mlx" },
 ];

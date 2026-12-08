@@ -81,6 +81,76 @@ async function saveViaApi(app, edited, base, slotKey, id, { onConflict, expected
   return res.body;
 }
 
+test("Qoder native actions and editor saves keep editions and outside edits separate", async (t) => {
+  for (const [key, directory] of [["QODER_CONFIG_DIR", "global-config"], ["QODERCN_CONFIG_DIR", "china-config"]]) {
+    const previous = process.env[key];
+    process.env[key] = path.join(tmpHome, directory);
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  const json5 = require("json5");
+  const provider = { baseUrl: "https://relay.test/v1", apiKey: "fixture", model: "vendor/first" };
+  const native = (app) => paths.targetFiles(app)[0].path;
+  for (const app of ["qoder", "qoder-cn"]) fs.mkdirSync(path.dirname(native(app)), { recursive: true });
+  const globalText = '// Global configuration\n{ settings: { optedOut: true, }, model: { name: \'auto\', mode: \'keep\', }, }\n';
+  const cnText = `// China configuration\n{providers:{'cn.one':${JSON.stringify(provider)},},model:{name:'cn.one/vendor/first',},}\n`;
+  fs.writeFileSync(native("qoder"), globalText);
+  fs.writeFileSync(native("qoder-cn"), cnText);
+  const route = async (subpath, payload, { status = 200, authorized = true } = {}) => {
+    const req = Readable.from(payload ? [Buffer.from(JSON.stringify(payload))] : []);
+    req.method = payload ? "POST" : "GET";
+    req.headers = { host: "localhost" };
+    const res = { writeHead(code) { this.status = code; }, end(body) { this.body = JSON.parse(body); } };
+    await handleProviderSwitchApiRequest(req, res, new URL(`/api/provider-switch/${subpath}`, "http://localhost"), {
+      isAuthorizedLocalMutation: () => authorized,
+    });
+    assert.equal(res.status, status, JSON.stringify(res.body));
+    return res.body;
+  };
+  const action = (app, action, id, options) => route("qoder/action", { app, action, id }, options);
+  assert.equal((await action("qoder-cn", "import")).imported, 1);
+  const status = await route("status");
+  const cn = status.apps.find(row => row.app === "qoder-cn");
+  assert.equal(cn.qoder.model, "cn.one/vendor/first");
+  assert.equal(cn.current, cn.providers[0].id);
+  assert.equal((await action("qoder", "import")).imported, 0);
+
+  const custom = { providers: { custom: provider } };
+  const first = await saveViaApi("qoder", custom, custom, "custom", null);
+  const second = await saveViaApi("qoder", custom, custom, "custom", null);
+  assert.notEqual(first.provider.settingsConfig.slotKey, second.provider.settingsConfig.slotKey);
+  assert.notEqual(first.provider.settingsConfig.slotKey, "custom");
+
+  const { provider: saved } = await route("providers", { app: "qoder", name: "Global relay", settingsConfig: { slotKey: "global.one", provider } });
+  assert.equal(fs.readFileSync(native("qoder"), "utf8"), globalText);
+  await action("qoder", "add", saved.id, { status: 401, authorized: false });
+  await action("qoder", "add", saved.id);
+  const read = () => json5.parse(fs.readFileSync(native("qoder"), "utf8"));
+  assert.equal(read().model.name, "auto");
+  const base = json5.parse((await route("editor-view", { app: "qoder", id: saved.id, settingsConfig: saved.settingsConfig })).configText);
+  const edited = structuredClone(base);
+  edited.providers["global.one"].model = "vendor/second";
+  await saveViaApi("qoder", edited, base, "global.one", saved.id);
+  assert.equal(read().providers["global.one"].model, "vendor/second");
+  assert.equal(read().model.name, "auto");
+  await route("switch", { app: "qoder", id: saved.id });
+  assert.equal(read().model.name, "global.one/vendor/second");
+  await action("qoder", "remove", saved.id, { status: 400 });
+  await action("qoder", "auto");
+
+  const beforeOutside = fs.readFileSync(native("qoder"), "utf8");
+  const outside = beforeOutside.replace("vendor/second", "vendor/outside");
+  assert.notEqual(outside, beforeOutside);
+  fs.writeFileSync(native("qoder"), outside);
+  await route("switch", { app: "qoder", id: saved.id }, { status: 409 });
+  await action("qoder", "remove", saved.id, { status: 409 });
+  assert.equal(fs.readFileSync(native("qoder"), "utf8"), outside);
+  fs.writeFileSync(native("qoder"), beforeOutside);
+  await action("qoder", "remove", saved.id);
+  assert.deepEqual(read(), { settings: { optedOut: true }, model: { name: "auto", mode: "keep" }, providers: {} });
+  assert.match(fs.readFileSync(native("qoder"), "utf8"), /^\/\/ Global configuration/);
+  assert.equal(fs.readFileSync(native("qoder-cn"), "utf8"), cnText);
+});
+
 // ---------------------------------------------------------------------------
 // Store: wrapper sanitization
 // ---------------------------------------------------------------------------
@@ -430,7 +500,7 @@ test("additive editor resolves a stored slot when the client omits its echo", ()
 test("additive presets: every app has a custom template and valid wrappers", () => {
   for (const app of additive.ADDITIVE_APPS) {
     const list = presets.listPresets(app);
-    assert.ok(list.length >= 2, `${app} needs presets`);
+    assert.ok(list.length >= (require("../src/lib/provider-switch/qoder").isQoder(app) ? 1 : 2), `${app} needs presets`);
     const custom = list.find((preset) => preset.group === "custom");
     assert.ok(custom, `${app} needs a custom template`);
     assert.ok(custom.formFields.some((field) => field.id === "api_key"));
@@ -460,6 +530,8 @@ test("visible apps: normalized, persisted, last-visible guard", async () => {
     omp: true,
     dsh: true,
     copilot: true,
+    qoder: true,
+    "qoder-cn": true,
     kimi: true,
   });
 
@@ -479,6 +551,8 @@ test("visible apps: normalized, persisted, last-visible guard", async () => {
     omp: true,
     dsh: true,
     copilot: true,
+    qoder: true,
+    "qoder-cn": true,
   });
   // Persisted across a fresh read.
   assert.equal((await store.readVisibleApps()).claude, false);
@@ -801,6 +875,8 @@ for (const app of additive.ADDITIVE_APPS) {
   test(`additive ${app}: invalid container types leave the file and active provider unchanged`, async () => {
     const preset = presets.listPresets(app).find((item) => item.group === "custom");
     if (app === "dsh") { preset.settingsConfig.provider.baseURL = "https://example.com/v1"; preset.settingsConfig.provider.apiKey = "fixture-key"; preset.settingsConfig.provider.models = [{ id: "test" }]; }
+    const qoder = require("../src/lib/provider-switch/qoder").isQoder(app);
+    if (qoder) Object.assign(preset.settingsConfig.provider, { baseUrl: "https://example.com/v1", apiKey: "fixture-key", model: "test" });
     const row = await store.createProvider(app, { name: "Custom", settingsConfig: preset.settingsConfig });
     const spec = additive.specOf(app);
     const invalid = {};
@@ -808,7 +884,7 @@ for (const app of additive.ADDITIVE_APPS) {
     for (const key of spec.slotContainer.slice(0, -1)) cursor = cursor[key] = {};
     cursor[spec.slotContainer.at(-1)] = spec.slotContainerKind === "list" ? {} : [];
     const livePath = paths.targetFile(app, "config").path;
-    const liveText = additive.serializeLive(app, invalid);
+    const liveText = qoder ? JSON.stringify(invalid) : additive.serializeLive(app, invalid);
     fs.mkdirSync(path.dirname(livePath), { recursive: true });
     fs.writeFileSync(livePath, liveText);
     await assert.rejects(() => switchProvider({ app, id: row.id }), /must be an (array|object)/);

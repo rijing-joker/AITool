@@ -155,6 +155,8 @@ const SUPPORTED_PROVIDERS = [
   "TRAE Work CN",
   "TRAE",
   "LM Studio",
+  "Ollama",
+  "MLX-LM",
   "Unsloth Studio",
   "Devin CLI",
   "Cline",

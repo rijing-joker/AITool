@@ -3,6 +3,15 @@ const path = require("node:path"), fs = require("node:fs/promises"), { fork } = 
 const { fail } = require("./state");
 const LIMIT = 1024 * 1024;
 const BUILTINS = ["list_directory","search_directory","find_file","view_file","create_file","edit_file","run_command","ask_question","start_subagent","invoke_subagent","generate_image","search_web","read_url_content"];
+const errorKinds = {
+  UNAUTHENTICATED: ["ACP_AUTH_REQUIRED",401], PERMISSION_DENIED: ["ACP_NATIVE_PERMISSION",403],
+  RESOURCE_EXHAUSTED: ["ACP_NATIVE_LIMIT",429], UNAVAILABLE: ["ACP_NATIVE_UNAVAILABLE",503], DEADLINE_EXCEEDED: ["ACP_TIMEOUT",504],
+};
+function nativeError(error) {
+  const kind=error?.data?.status ?? error?.data?.reason;
+  const mapped=typeof kind==="string" && Object.hasOwn(errorKinds,kind) ? errorKinds[kind] : null;
+  return mapped ? fail(...mapped) : error?.code===-32000 ? fail("ACP_AUTH_REQUIRED",401) : fail("ACP_NATIVE_FAILED",502);
+}
 function environment(profile, input = process.env) {
   const env = Object.fromEntries(Object.entries(input).filter(([key]) => !/^(GEMINI_|GOOGLE_|GCLOUD_|VERTEX_|CLIPROXYAPI_|AGY_LLM_GATEWAY_|AGY_ADC_AUTH$|AGY_ACCOUNT$|NODE_CHANNEL_)/i.test(key)));
   env.GEMINI_CLI_HOME = profile;
@@ -53,7 +62,7 @@ function createClient({ binary, profile, timeoutMs = 120000, forkImpl = fork, te
       return;
     }
     const entry = pending.get(value.id); if (!entry) return; pending.delete(value.id); clearTimeout(entry.timer);
-    value.error ? entry.reject(fail(value.error.code === -32000 ? "ACP_AUTH_REQUIRED" : "ACP_NATIVE_FAILED", 502)) : entry.resolve(value.result);
+    value.error ? entry.reject(nativeError(value.error)) : entry.resolve(value.result);
   });
   client.call = (method, params, { signal, budget = timeoutMs } = {}) => {
     if (signal?.aborted) return Promise.reject(fail("ACP_CANCELED", 499));

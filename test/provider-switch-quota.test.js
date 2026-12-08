@@ -438,6 +438,58 @@ test("balance: each vendor shape parses per upstream semantics", () => {
   assert.equal(quota.parseBalanceBody(quota.BALANCE_PROVIDERS[0], {}), null, "unrecognized shapes fail deterministically");
 });
 
+test("a balance 429 preserves last good data and holds explicit and automatic reads until Retry-After", async () => {
+  quota.clearQuotaCache();
+  const provider = {
+    id: "rate-limit-fixture",
+    settingsConfig: { env: { ANTHROPIC_BASE_URL: "https://api.deepseek.com", ANTHROPIC_API_KEY: "fixture" } },
+  };
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls++;
+    return calls === 2 ? new Response("", { status: 429, headers: { "Retry-After": "120" } })
+      : Response.json({ balance_infos: [{ currency: "CNY", total_balance: "10" }] });
+  };
+  const at = (seconds, bypassCache = false) => quota.queryProviderBalance({ app: "claude", provider, fetchImpl, now: seconds * 1000, bypassCache });
+  assert.equal((await at(100)).balances[0].remaining, 10);
+  const stale = await at(170);
+  assert.equal(stale.stale, true);
+  assert.equal(stale.retryAt, new Date(290000).toISOString());
+  assert.equal((await at(171, true)).balances[0].remaining, 10);
+  assert.equal(calls, 2);
+  assert.equal((await at(290)).stale, undefined);
+  assert.equal(calls, 3);
+});
+
+test("model quota groups map one same-origin response and retain unknown fields", async () => {
+  quota.clearQuotaCache();
+  const provider = {
+    id: "quota-groups-fixture",
+    settingsConfig: { env: { ANTHROPIC_BASE_URL: "https://proxy.example/v1", ANTHROPIC_API_KEY: "fixture" } },
+    meta: { balanceGroups: { path: "/account/usage", groups: [
+      { label: "Account", usedPath: "total.used", limit: "total.limit" },
+      { label: "Claude", usedPath: "claude.used", limit: 200, models: ["claude-opus"] },
+    ] } },
+  };
+  let calls = 0;
+  const fetchImpl = async (url, opts) => {
+    calls++;
+    assert.equal(url, "https://proxy.example/account/usage");
+    assert.equal(opts.redirect, "manual");
+    assert.equal(opts.headers.Authorization, "Bearer fixture");
+    return Response.json({ total: { used: 10, limit: 100 }, claude: { internal: "not exposed" } });
+  };
+  const opts = { app: "claude", provider, fetchImpl };
+  const result = await quota.queryProviderBalance(opts);
+  assert.deepEqual(result.balanceGroups, [
+    { label: "Account", models: [], used: 10, limit: 100, resetAt: null },
+    { label: "Claude", models: ["claude-opus"], used: null, limit: 200, resetAt: null },
+  ]);
+  provider.meta.balanceGroups.path = "//unrelated.example/balance";
+  assert.equal((await quota.queryProviderBalance(opts)).ok, false);
+  assert.equal(calls, 1);
+});
+
 test("balance: query uses the row's key, caches, and maps 401 to expired", async () => {
   const provider = {
     id: "p_ds",

@@ -911,6 +911,7 @@ async function codexReadMessages(filePaths, { resolveForkReplay } = {}) {
   // a second time, independent of the model-id heuristic.
   const usage = emptyUsage(false);
   let nativeTurn = null;
+  let lastGoal = null;
   let usageSeen = false;
   let usageDeferred = false;
   for (const line of raw.split("\n")) {
@@ -926,6 +927,18 @@ async function codexReadMessages(filePaths, { resolveForkReplay } = {}) {
     if (value.type === "event_msg") {
       const event = value.payload || {};
       nativeTurn = event.turn_id || nativeTurn;
+      if (event.type === "thread_goal_updated" && typeof event.goal?.objective === "string" && event.goal.objective.trim()) {
+        const { objective } = event.goal;
+        const status = typeof event.goal.status === "string" ? event.goal.status : "";
+        if (objective !== lastGoal?.objective || status !== lastGoal?.status) {
+          lastGoal = { objective, status };
+          messages.push({ role: "system", content: objective, turnId: event.turnId || nativeTurn,
+            ts: parseTimestampToMs(value.timestamp), blocks: [
+              { type: "event", kind: "goal", text: status },
+              { type: "text", text: objective },
+            ] });
+        }
+      }
       const kind = { turn_aborted: "aborted", task_interrupted: "aborted", context_compacted: "compaction", compacted: "compaction", model_switch: "model_switch" }[event.type];
       if (kind) messages.push({ role: "system", content: "", turnId: nativeTurn, ts: parseTimestampToMs(value.timestamp), blocks: [{ type: "event", kind, text: event.message || event.summary || event.model || "" }] });
     }
@@ -1351,9 +1364,14 @@ async function listNativeSessions(app, resolvedHome, env) {
   const grouped = new Map();
   for (const row of sessions.sort((a, b) => path.basename(a.sourcePath).localeCompare(path.basename(b.sourcePath)))) {
     const id = codexFiles.rolloutIds(row.sourcePath)?.thread || row.sessionId;
+    const archived = pathIsInsideRoot(row.sourcePath, roots[1]);
     const previous = grouped.get(id);
-    if (!previous) grouped.set(id, { ...row, sessionId: id, resumeCommand: `codex resume ${id}` });
+    if (!previous) grouped.set(id, { ...row, archived, sessionId: id, resumeCommand: `codex resume ${id}` });
     else {
+      if (previous.archived && !archived) {
+        previous.archived = false;
+        previous.sourcePath = row.sourcePath;
+      }
       previous.lastActiveAt = Math.max(previous.lastActiveAt || 0, row.lastActiveAt || 0);
       if (row.summary) previous.summary = row.summary;
       if (!previous.title) previous.title = row.title;

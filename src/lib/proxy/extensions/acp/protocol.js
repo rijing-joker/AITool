@@ -5,6 +5,7 @@ const canonical = value => Array.isArray(value) ? value.map(canonical) : object(
 const digest = value => hash(JSON.stringify(canonical(value)));
 const historyDigest = messages => digest(messages.map(message=>({role:message.role,text:text(message),...(message.role==="tool"?{tool_call_id:message.tool_call_id}:{}),...(message.tool_calls?{tool_calls:message.tool_calls.map(call=>({id:call.id,name:call.function.name,arguments:JSON.parse(call.function.arguments)})).sort((a,b)=>a.id.localeCompare(b.id))}:{})})));
 const toolsDigest = tools => digest(tools.map(({function:f})=>({name:f.name,description:f.description||"",parameters:f.parameters||{type:"object",properties:{}}})).sort((a,b)=>a.name.localeCompare(b.name)));
+const requestIdentity = request => digest({model:request.model,tools:toolsDigest(request.tools),system:request.system});
 function text(message) {
   const content = message.content;
   if (typeof content === "string") return content;
@@ -66,4 +67,9 @@ function usage(native) {
   // and output that already includes thoughtTokens. Do not add reasoning twice.
   return {prompt_tokens:native.inputTokens+native.cachedReadTokens+native.cachedWriteTokens,completion_tokens:native.outputTokens,total_tokens:native.totalTokens,prompt_tokens_details:{cached_tokens:native.cachedReadTokens,cache_creation_tokens:native.cachedWriteTokens},completion_tokens_details:{reasoning_tokens:native.thoughtTokens}};
 }
-module.exports={parse,text,canonical,digest,historyDigest,toolsDigest,usage};
+function combineUsage(a,b) {
+  if(!usage(a)||!usage(b))return null;
+  const combined=Object.fromEntries(Object.keys(a).filter(key=>Object.hasOwn(b,key)).map(key=>[key,a[key]+b[key]]));
+  return usage(combined)?combined:null;
+}
+module.exports={parse,text,canonical,digest,historyDigest,toolsDigest,requestIdentity,usage,combineUsage};

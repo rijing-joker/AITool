@@ -18,39 +18,71 @@ function readMarker(file){
   if(path.basename(accounts)!=="accounts"||!/^[a-f0-9]{32}$/.test(id)||nativeRoot!==path.join(profile,".gemini","antigravity-cli"))return null;
   const state=bounded(path.join(root,"state.json"),1024*1024),record=bounded(marker,4096),{signature,...body}=record;
   if(state.version!==1||body.version!==1||!state.accounts?.some(row=>row.id===id)||!UUID.test(body.executionId||"")||body.nativeSessionId!==path.basename(path.dirname(path.dirname(path.dirname(file))))||signature!==sign(body,state.token)||!["pending","known","unknown"].includes(body.phase)||body.phase==="known"&&(!Number.isSafeInteger(body.maxGeneration)||body.maxGeneration<0))return null;
+  if(body.covered!=null&&(!Array.isArray(body.covered)||body.covered.length>128||body.covered.some(range=>!Array.isArray(range)||range.length!==2||!range.every(Number.isSafeInteger)||range[0]<0||range[1]<range[0])))return null;
   return body;
  }catch{return null;}
 }
-async function marker({store,state,profile,executionId,nativeSessionId,phase,nativeUsage}){
+function coverage(record){
+ return record?.covered??(record?.phase==="known"&&record.maxGeneration>=0?[[0,record.maxGeneration]]:[]);
+}
+function covers(record,index){
+ return Number.isSafeInteger(index)&&coverage(record).some(([from,to])=>index>=from&&index<=to);
+}
+async function observedGeneration(profile,nativeSessionId){
+ const db=path.join(profile,".gemini","antigravity-cli","conversations",nativeSessionId+".db");
+ try{
+  await require("../../../provider-switch/agy-account-store").boundary(db);
+  const rows=await native.readGenerations(db,require("../../../sqlite-reader").readSqliteJsonRowsAsync,nativeSessionId);
+  let last=-1;
+  for(const row of rows.values())if(!row.borrowed&&Number.isSafeInteger(row.generationIndex))last=Math.max(last,row.generationIndex);
+  return last;
+ }catch{return -1;}
+}
+async function marker({store,state,profile,executionId,nativeSessionId,phase}){
  if(!UUID.test(nativeSessionId||""))return;
  const directory=path.join(profile,".gemini","antigravity-cli","brain",nativeSessionId,".system_generated");await store.prepare(directory);
- let maxGeneration=-1;
- if(phase==="known"){
-  try{
-   const db=path.join(profile,".gemini","antigravity-cli","conversations",nativeSessionId+".db"),rows=await native.readGenerations(db,require("../../../sqlite-reader").readSqliteJsonRowsAsync),unique=new Map();
-   for(const row of rows.values())if(Number.isSafeInteger(row.generationIndex)&&row.generationIndex>=0)unique.set(row.generationIndex,row);
-   for(const index of unique.keys())maxGeneration=Math.max(maxGeneration,index);
-   // Generation membership proves ownership. Local transcript metadata may
-   // contain prompt estimates differing from the official ACP usage report.
-   if(!unique.size){phase="pending";maxGeneration=-1;}
-  }catch{phase="pending";}
+ const previous=readMarker(path.join(directory,"logs","transcript.jsonl"));
+ const covered=coverage(previous);
+ let floor=previous?.executionId===executionId?(previous.floor??-1):-1;
+ let maxGeneration=previous?.maxGeneration??-1;
+ if(phase==="pending"&&previous?.executionId!==executionId&&previous){
+  if(covered.length===128)throw require("./state").fail("ACP_CONTINUATION_CHANGED",409);
+  floor=Math.max(maxGeneration,await observedGeneration(profile,nativeSessionId));
  }
- const body={version:1,executionId,nativeSessionId,phase,maxGeneration,at:new Date().toISOString()};
+ if(phase!=="pending"){
+  const latest=await observedGeneration(profile,nativeSessionId);
+  maxGeneration=Math.max(floor,latest);
+  if(phase==="known"){
+   // Only the generations after the start of this prompt are paid through
+   // its proxy receipt, even when an earlier turn reported unknown usage.
+   if(latest<=floor)phase="pending";
+   else if(covered.at(-1)?.[1]===floor)covered.at(-1)[1]=latest;
+   else covered.push([floor+1,latest]);
+  }
+ }
+ const body={version:1,executionId,nativeSessionId,phase,maxGeneration,floor,covered,at:new Date().toISOString()};
  await durable.write(path.join(directory,"aitool-acp-accounting.json"),JSON.stringify({...body,signature:sign(body,state.token)})+"\n");
 }
-async function response({store,responseId,executionId,nativeSessionId,usageKnown}){
- if(!UUID.test(responseId||"")||!UUID.test(executionId||"")||typeof usageKnown!=="boolean")throw new Error("ACP metadata invalid");
+async function response({store,responseId,coreTraceId,executionId,nativeSessionId,usageKnown}){
+ if(!UUID.test(responseId||"")||!UUID.test(executionId||"")||typeof usageKnown!=="boolean"||
+    coreTraceId!==undefined&&(typeof coreTraceId!=="string"||!UUID.test(coreTraceId)))throw new Error("ACP metadata invalid");
  const directory=path.join(store.root,"receipts");await store.prepare(directory);
- const record={version:1,responseId,executionId,nativeSessionId,usageKnown};
- await durable.write(path.join(directory,responseId+".json"),JSON.stringify(record)+"\n");cache.set(responseId,record);if(cache.size>4096)cache.delete(cache.keys().next().value);
+ const record={version:1,responseId,coreTraceId,executionId,nativeSessionId,usageKnown};
+ const key=coreTraceId?`core-${coreTraceId}`:responseId;
+ await durable.write(path.join(directory,key+".json"),JSON.stringify(record)+"\n");cache.set(key,record);if(cache.size>4096)cache.delete(cache.keys().next().value);
 }
 function proxyMetadata(record){
- if(record.provider!=="openai-compatible-aitool-antigravity-acp")return null;
- if(!record.response_headers)return{usage_known:false};
- const headers=record.response_headers,key=Object.keys(headers).find(key=>key.toLowerCase()==="x-aitool-acp-response-id"),value=key&&headers[key],id=Array.isArray(value)?value[0]:value;
+ const relay=["aitool-acp-responses","plugin-aitool-acp-responses"].includes(record.provider);
+ if(!relay&&record.provider!=="openai-compatible-aitool-antigravity-acp")return null;
+ if(UUID.test(record.acp_response_id||"")&&UUID.test(record.acp_execution_id||"")&&typeof record.usage_known==="boolean")return null;
+ // The native executor publishes the inbound trace ID and omits response
+ // headers from RESP usage. The Chat adapter carries the response ID instead.
+ const headers=record.response_headers||{},header=Object.keys(headers).find(key=>key.toLowerCase()==="x-aitool-acp-response-id");
+ const value=relay?(record.trace_id||record.request_id):headers[header],id=Array.isArray(value)?value[0]:value;
  if(!UUID.test(id||""))return{usage_known:false};
- let receipt=cache.get(id);if(!receipt)try{receipt=bounded(path.join(rootOf({}),"receipts",id+".json"),4096);}catch{return{usage_known:false};}
- if(receipt.version!==1||receipt.responseId!==id||!UUID.test(receipt.executionId||"")||typeof receipt.usageKnown!=="boolean")return{usage_known:false};
- return{usage_known:receipt.usageKnown,acp_response_id:id,acp_execution_id:receipt.executionId,...(UUID.test(receipt.nativeSessionId||"")?{native_session_id:receipt.nativeSessionId}:{})};
+ const key=relay?`core-${id}`:id;
+ let receipt=cache.get(key);if(!receipt)try{receipt=bounded(path.join(rootOf({}),"receipts",key+".json"),4096);}catch{return{usage_known:false};}
+ if(receipt.version!==1||(relay?receipt.coreTraceId:receipt.responseId)!==id||!UUID.test(receipt.responseId||"")||!UUID.test(receipt.executionId||"")||typeof receipt.usageKnown!=="boolean")return{usage_known:false};
+ return{usage_known:receipt.usageKnown,acp_response_id:receipt.responseId,acp_execution_id:receipt.executionId,...(UUID.test(receipt.nativeSessionId||"")?{native_session_id:receipt.nativeSessionId}:{})};
 }
-module.exports={markerPath,readMarker,marker,response,proxyMetadata};
+module.exports={markerPath,readMarker,marker,response,proxyMetadata,covers};

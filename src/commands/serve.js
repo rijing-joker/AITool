@@ -304,6 +304,9 @@ async function cmdServe(argv) {
   }
 
   await maybeShowStarCta({ trackerDir });
+  const stopOllamaProxy = require("../lib/ollama-proxy").manageOllamaProxy(trackerDir, error => {
+    process.stderr.write(`Ollama usage proxy: ${error.message}\n`);
+  });
 
   // The Windows desktop app keeps this server alive even when the dashboard
   // window is closed. Provider hooks are the fast path, but they can be removed
@@ -341,6 +344,7 @@ async function cmdServe(argv) {
   const shutdown = () => {
     process.stdout.write("\nShutting down...\n");
     nativeBackgroundSync?.stop();
+    stopOllamaProxy();
     Promise.allSettled([
       handleApi.close(),
       require("../lib/proxy/manager").stop(),

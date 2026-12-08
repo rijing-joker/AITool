@@ -1356,6 +1356,19 @@ PRESETS.dsh = [PI_DEEPSEEK, PI_CUSTOM].map(row => {
   return { ...row, id: row.id.replace(/^pi_/, "dsh_"), settingsConfig: { ...row.settingsConfig, provider: entry }, formFields: row.formFields.map(field => ({ ...field, path: field.path.replace("baseUrl", "baseURL") })) };
 });
 
+for (const app of require("./qoder").apps) PRESETS[app] = [{
+  id: `${app}_custom`, nameKey: "pswitch.preset.custom", group: "custom", icon: "boxes",
+  settingsConfig: { slotKey: "custom", provider: { type: "openai-compatible", protocol: "openai", baseUrl: "", apiKey: "", model: "" } },
+  formFields: [
+    { id: "base_url", path: "providers.$slot.baseUrl", labelKey: "pswitch.field.endpoint" },
+    { id: "api_key", path: "providers.$slot.apiKey", labelKey: "pswitch.field.api_key", secret: true },
+    { id: "model", path: "providers.$slot.model", labelKey: "pswitch.field.default_model" },
+    { id: "protocol", type: "select", path: "providers.$slot.protocol", labelKey: "pswitch.advanced.api_format",
+      options: [["openai", "openai_chat"], ["openai-responses", "openai_responses"], ["anthropic", "anthropic"]]
+        .map(([value, label]) => ({ value, labelKey: `pswitch.advanced.format_${label}` })) },
+  ],
+}];
+
 function listPresets(app) {
   const preset = require("./opencode-free-preset").freePreset(app);
   const items = PRESETS[app] || [];

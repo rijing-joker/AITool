@@ -1011,6 +1011,7 @@ async function parseClaudeIncremental({
   onProgress,
   source,
   publicRepoResolver,
+  recoverSkippedSdkUsage = false,
 }) {
   await ensureDir(path.dirname(queuePath));
   let filesProcessed = 0;
@@ -1036,6 +1037,17 @@ async function parseClaudeIncremental({
   const prevHashes = Array.isArray(cursors.claudeHashes) ? cursors.claudeHashes : [];
   const seenMessageHashes = new Set(prevHashes);
   const defaultSource = normalizeSourceInput(source) || "claude";
+  const omoResponseIds = new Set(cursors.omo?.claudeResponseIds || []);
+  const hasSdkPrefix = recoverSkippedSdkUsage && files.some((entry) => {
+    const filePath = typeof entry === "string" ? entry : entry?.path;
+    const fileSource = normalizeSourceInput(entry?.source) || defaultSource;
+    const previous = cursors.files?.[filePath];
+    return fileSource === "claude" && previous?.offset > 0 && !previous.duplicateOf && !previous.claudeSdkRecoveryDone;
+  });
+  const occupiedSdkWindows = hasSdkPrefix
+    ? await readOccupiedClaudeSdkWindows([queuePath, projectQueuePath], hourlyState, projectState)
+    : null;
+  let sdkRecoveryDeferred = 0;
   // Resolve all changed-file lineage before counting: fork files may sort first.
   const forkTimes = new Map();
   const forkAliases = await collectClaudeForkAliases(files, cursors,
@@ -1185,7 +1197,9 @@ async function parseClaudeIncremental({
     const projectSettled =
       !projectEnabled || (idle && projectKnownAbsent) || projectContextFresh;
 
-    if (idle && projectSettled) {
+    const recoverSdkPrefix = occupiedSdkWindows && fileSource === "claude" && startOffset > 0 &&
+      !prev?.duplicateOf && !prev?.claudeSdkRecoveryDone;
+    if (idle && projectSettled && !recoverSdkPrefix) {
       if (cb) {
         cb({
           index: idx + 1,
@@ -1239,12 +1253,15 @@ async function parseClaudeIncremental({
       projectKey,
       seenMessageHashes,
       forkAliases,
+      omoResponseIds,
+      occupiedSdkWindows: recoverSdkPrefix ? occupiedSdkWindows : null,
     });
 
     cursors.files[key] = {
       inode,
       offset: result.endOffset,
       claudeForkIndexed: true,
+      ...(recoverSdkPrefix || startOffset === 0 || prev?.claudeSdkRecoveryDone ? { claudeSdkRecoveryDone: true } : {}),
       updatedAt: new Date().toISOString(),
       ...(fileId ? { fileId, fileIdSize: st.size } : {}),
       ...(projectEnabled
@@ -1259,6 +1276,7 @@ async function parseClaudeIncremental({
 
     filesProcessed += 1;
     eventsAggregated += result.eventsAggregated;
+    sdkRecoveryDeferred += result.sdkRecoveryDeferred || 0;
 
     if (cb) {
       cb({
@@ -1288,7 +1306,34 @@ async function parseClaudeIncremental({
   cursors.claudeHashes =
     allHashes.length > 100_000 ? allHashes.slice(allHashes.length - 100_000) : allHashes;
 
-  return { filesProcessed, eventsAggregated, bucketsQueued, projectBucketsQueued };
+  return { filesProcessed, eventsAggregated, bucketsQueued, projectBucketsQueued, sdkRecoveryDeferred };
+}
+
+async function readOccupiedClaudeSdkWindows(queuePaths, hourlyState, projectState) {
+  const occupied = new Set();
+  const remember = (source, hour, tokens) => {
+    if (["claude", "claude-mem", "omo"].includes(source) && typeof hour === "string" && Number(tokens) > 0) occupied.add(hour);
+  };
+  for (const [key, bucket] of Object.entries(hourlyState.buckets)) {
+    const { source, hourStart } = parseBucketKey(key);
+    remember(source, hourStart, bucket?.totals?.total_tokens);
+  }
+  for (const bucket of Object.values(projectState?.buckets || {})) {
+    remember(bucket.source, bucket.hour_start, bucket.totals?.total_tokens);
+  }
+  for (const queue of queuePaths.filter(Boolean)) {
+    try {
+      const input = fssync.createReadStream(queue);
+      for await (const line of readline.createInterface({ input, crlfDelay: Infinity })) {
+        if (!line.trim()) continue;
+        const row = JSON.parse(line);
+        remember(row?.source, row?.hour_start, row?.total_tokens);
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") return null;
+    }
+  }
+  return occupied;
 }
 
 async function parseGeminiIncremental({
@@ -2867,28 +2912,34 @@ async function parseClaudeFile({
   projectKey,
   seenMessageHashes,
   forkAliases,
+  omoResponseIds,
+  occupiedSdkWindows,
 }) {
   const st = fileStat || (await fs.stat(filePath).catch(() => null));
   if (!st || !st.isFile()) return { endOffset: startOffset, eventsAggregated: 0 };
 
   const endOffset = st.size;
-  if (startOffset >= endOffset) return { endOffset, eventsAggregated: 0 };
-
-  const stream = fssync.createReadStream(filePath, { encoding: "utf8", start: startOffset });
-  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  const readOffset = occupiedSdkWindows ? 0 : startOffset;
+  if (readOffset >= endOffset) return { endOffset, eventsAggregated: 0 };
 
   let eventsAggregated = 0;
+  let sdkRecoveryDeferred = 0;
   // Separator-agnostic: WSL installs are scanned over \\wsl$ UNC paths where
   // path.join produces backslashes, and a forward-slash-only check would
   // misclassify subagent transcripts as main sessions (#307).
   const isMainSession = !/[\\/]subagents[\\/]/.test(filePath);
-  for await (const line of rl) {
+  let position = readOffset;
+  const stream = fssync.createReadStream(filePath, { start: readOffset, end: endOffset - 1 });
+  for await (const record of physicalJsonlRecords(stream, { invalidUtf8: "record", maxRecordBytes: endOffset })) {
+    const historical = position < startOffset;
+    position += record.physicalBytes;
+    const line = record.line;
     if (!line) continue;
 
     // Count user-typed messages as conversations (main sessions only).
     // Exclude tool_result messages — those are auto-generated by tool calls,
     // not manually typed by the user. Only count messages with a "text" block.
-    if (isMainSession && line.includes('"type":"user"')) {
+    if (!historical && isMainSession && line.includes('"type":"user"')) {
       let userObj;
       try {
         userObj = JSON.parse(line);
@@ -2927,7 +2978,10 @@ async function parseClaudeFile({
       continue;
     }
 
-    if (isOmOClaudeSdkMirror(obj)) continue;
+    const sdk = wasSkippedByClaudeSdkFilter(obj);
+    const responseId = normalizeModelInput(obj?.message?.id);
+    if (sdk && responseId && omoResponseIds.has(responseId)) continue;
+    if (historical && !sdk) continue;
 
     const usage = obj?.message?.usage || obj?.usage;
     if (!usage || typeof usage !== "object") continue;
@@ -2942,11 +2996,14 @@ async function parseClaudeFile({
     const delta = normalizeClaudeUsage(usage);
     if (!delta || isAllZeroUsage(delta)) continue;
 
-    if (dedupHash) seenMessageHashes.add(dedupHash);
-    delta.conversation_count = 0;
-
     const bucketStart = toUtcHalfHourStart(tokenTimestamp);
     if (!bucketStart) continue;
+    if (historical && (!responseId || Date.parse(tokenTimestamp) < CLAUDE_SDK_FILTER_INTRODUCED_MS || occupiedSdkWindows.has(bucketStart))) {
+      sdkRecoveryDeferred++;
+      continue;
+    }
+    if (dedupHash) seenMessageHashes.add(dedupHash);
+    delta.conversation_count = 0;
 
     const bucket = getHourlyBucket(hourlyState, source, model, bucketStart);
     addTotals(bucket.totals, delta);
@@ -2965,9 +3022,7 @@ async function parseClaudeFile({
     eventsAggregated += 1;
   }
 
-  rl.close();
-  stream.close?.();
-  return { endOffset, eventsAggregated };
+  return { endOffset, eventsAggregated, sdkRecoveryDeferred };
 }
 
 async function parseGeminiFile({
@@ -5137,11 +5192,10 @@ function normalizeUsage(u) {
 // backward compatibility for the (msgId, reqId) format already persisted in
 // cursors.claudeHashes (msgId strings don't contain `:`, so the two formats
 // share the same Set without collision).
-// OmO Native routes Anthropic-subscription turns through the Claude Agent SDK,
-// which mirrors the same usage into ~/.claude/projects with entrypoint "sdk-ts"
-// and userType "external". OmO's passive reader already counts those turns
-// under source=omo — skip the mirrored Claude transcript copy (#726).
-function isOmOClaudeSdkMirror(obj) {
+// The flags also occur in unrelated Claude SDK clients. They identify the
+// historical filter, while only an accounted OmO response proves a mirror.
+const CLAUDE_SDK_FILTER_INTRODUCED_MS = Date.parse("2026-10-16T02:09:14Z");
+function wasSkippedByClaudeSdkFilter(obj) {
   return obj?.entrypoint === "sdk-ts" && obj?.userType === "external";
 }
 
@@ -16253,14 +16307,14 @@ async function scanOmpLikeTranscript(filePath, startOffset, maxRecordBytes, onEn
         if (record.oversized || !record.utf8Valid || !record.line || !record.line.trim()) continue;
         let entry;
         try { entry = JSON.parse(record.line); } catch { continue; }
-        onEntry(entry);
+        onEntry(entry, committedEndOffset);
         continue;
       }
       // A final incomplete record may still be in the process of being written.
       if (record.oversized || !record.utf8Valid || !record.line || !record.line.trim()) break;
       let entry;
       try { entry = JSON.parse(record.line); } catch { break; }
-      onEntry(entry);
+      onEntry(entry, scannedEndOffset);
       committedEndOffset = scannedEndOffset;
       break;
     }
@@ -16301,6 +16355,10 @@ async function parseOmpLikeIncremental({
   const providerState =
     cursors[stateKey] && typeof cursors[stateKey] === "object" ? cursors[stateKey] : {};
   const seenIds = new Set(Array.isArray(providerState.seenIds) ? providerState.seenIds : []);
+  const omoResponseIds = stateKey === "omo" ? new Set(Array.isArray(providerState.claudeResponseIds) ? providerState.claudeResponseIds : []) : null;
+  const claudeResponseIds = omoResponseIds ? new Set((cursors.claudeHashes || [])
+    .filter(key => typeof key === "string" && !key.startsWith("user:"))
+    .map(key => key.split(":", 1)[0])) : null;
   const projectSeenIds = new Set(
     Array.isArray(providerState.projectSeenIds) ? providerState.projectSeenIds : [],
   );
@@ -16370,9 +16428,10 @@ async function parseOmpLikeIncremental({
     // Re-read from start if file shrunk (truncate/rewrite) or inode changed.
     const inodeChanged = typeof prevIno === "number" && prevIno !== stat.ino;
     const startOffset = stat.size < prevSize || inodeChanged ? 0 : prevSize;
-    if (stat.size <= startOffset) continue;
+    const indexPrefix = omoResponseIds && startOffset > 0 && prevIno === stat.ino && !prevEntry.claudeResponseIdsIndexed;
+    if (stat.size <= startOffset && !indexPrefix) continue;
 
-    const committedEndOffset = await scanOmpLikeTranscript(filePath, startOffset, maxRecordBytes, (entry) => {
+    const committedEndOffset = await scanOmpLikeTranscript(filePath, indexPrefix ? 0 : startOffset, maxRecordBytes, (entry, end) => {
       // First line of each file is type:"session" (header) — skip all
       // non-message records.
       if (!entry || entry.type !== "message") return;
@@ -16387,9 +16446,9 @@ async function parseOmpLikeIncremental({
       // Dedup by top-level entry id (8-char string assigned by oh-my-pi).
       const entryId = typeof entry.id === "string" && entry.id ? entry.id : null;
       if (!entryId) return;
-      if (seenIds.has(entryId)) return;
-
-      recordsProcessed++;
+      const historical = end <= startOffset;
+      if (seenIds.has(entryId) !== historical) return;
+      if (!historical) recordsProcessed++;
 
       const input = toNonNegativeInt(usage.input);
       const output = toNonNegativeInt(usage.output);
@@ -16411,7 +16470,7 @@ async function parseOmpLikeIncremental({
       // Entries with no resolvable timestamp are skipped — they cannot be
       // placed in a bucket.
       const tsMs = ompEntryTimestampMs(msg, entry);
-      if (tsMs == null) {
+      if (tsMs == null || !Number.isFinite(new Date(tsMs).getTime())) {
         seenIds.add(entryId);
         return;
       }
@@ -16419,6 +16478,16 @@ async function parseOmpLikeIncremental({
       const tsIso = new Date(tsMs).toISOString();
       const bucketStart = toUtcHalfHourStart(tsIso);
       if (!bucketStart) return;
+
+      const responseId = omoResponseIds ? normalizeModelInput(msg.responseId) : null;
+      if (historical) {
+        if (responseId && !claudeResponseIds.has(responseId)) omoResponseIds.add(responseId);
+        return;
+      }
+      if (responseId && claudeResponseIds.has(responseId)) {
+        seenIds.add(entryId);
+        return;
+      }
 
       // Use provided totalTokens when available; otherwise sum all components.
       // OmO folds reasoning into output, so the fallback must not add it again.
@@ -16444,6 +16513,7 @@ async function parseOmpLikeIncremental({
       addTotals(bucket.totals, delta);
       touchedBuckets.add(bucketKey(source, model, bucketStart));
       seenIds.add(entryId);
+      if (responseId) omoResponseIds.add(responseId);
       eventsAggregated++;
 
       if (cb) {
@@ -16458,9 +16528,10 @@ async function parseOmpLikeIncremental({
     });
 
     fileOffsets[filePath] = {
-      size: committedEndOffset,
+      size: Math.max(startOffset, committedEndOffset),
       mtimeMs: stat.mtimeMs,
       ino: stat.ino,
+      ...(omoResponseIds ? { claudeResponseIdsIndexed: true } : {}),
     };
   }
 
@@ -16503,6 +16574,11 @@ async function parseOmpLikeIncremental({
 
           const entryId = typeof entry.id === "string" && entry.id ? entry.id : null;
           if (!entryId || projectSeenIds.has(entryId)) return;
+          const responseId = omoResponseIds ? normalizeModelInput(msg.responseId) : null;
+          if (responseId && !omoResponseIds.has(responseId) && claudeResponseIds.has(responseId)) {
+            projectSeenIds.add(entryId);
+            return;
+          }
 
           const input = toNonNegativeInt(usage.input);
           const output = toNonNegativeInt(usage.output);
@@ -16598,6 +16674,7 @@ async function parseOmpLikeIncremental({
     ...providerState,
     seenIds: cappedSeen,
     fileOffsets,
+    ...(omoResponseIds ? { claudeResponseIds: [...omoResponseIds].slice(-100000) } : {}),
     ...(projectEnabled
       ? {
           projectSeenIds: cappedProjectSeen,
@@ -21500,7 +21577,9 @@ const ANTIGRAVITY_CURSOR_VERSION = 2;
 // Bump when extractAntigravityGenInfo starts reading records it used to
 // discard. Kept apart from the cursor version: a cursor-version mismatch routes
 // to the legacy migration, which treats the cursor as having no per-file ledger.
-const ANTIGRAVITY_EXTRACTOR_REVISION = 3;
+const ANTIGRAVITY_EXTRACTOR_REVISION = 4;
+const antigravityHasReportedUsage = bytes => bytes?.includes('"input_tokens"') ||
+  bytes?.includes('"output_tokens"') || bytes?.includes('"cache_read_tokens"') || bytes?.includes('"cache_write_tokens"');
 const ANTIGRAVITY_MAX_CONTRIBUTIONS = 4096;
 
 function hashAntigravityTranscript(buffer) {
@@ -21781,13 +21860,13 @@ async function parseAntigravityIncremental({
       const dbPath = resolveAntigravityDbPath(readPathOf(filePath));
       const dbIdentity = await statAntigravityDatabase(dbPath);
       const sameInode = st && prev.inode === (st.ino || 0);
+      const bytes = st && await readAntigravityTranscriptBytes(readPathOf(filePath));
       const transcriptCanAppend =
         sameInode &&
         (Number.isFinite(st.size) ? st.size : 0) >= Number(prev.size || 0) &&
-        antigravityTranscriptPrefixMatches(
-          await readAntigravityTranscriptBytes(readPathOf(filePath)),
-          prev,
-        );
+        antigravityTranscriptPrefixMatches(bytes, prev);
+      const exactTranscriptChanged = (prev.stepAccounting || antigravityHasReportedUsage(bytes)) &&
+        bytes && hashAntigravityTranscript(bytes) !== prev.transcriptHash;
       const sameSource =
         !fileSourceByPath.has(filePath) ||
         (prev.source == null ? defaultSource : prev.source) === fileSourceByPath.get(filePath);
@@ -21804,7 +21883,7 @@ async function parseAntigravityIncremental({
         });
         projectChanged = antigravityProjectAssignmentChanged(prev, projectContext);
       }
-      if (!transcriptCanAppend || !sameDb || staleExtractor || !sameSource || projectChanged) {
+      if (!transcriptCanAppend || exactTranscriptChanged || !sameDb || staleExtractor || !sameSource || projectChanged) {
         if (!inventoryComplete) {
           deferredIncompletePaths.add(filePath);
         } else {
@@ -22032,6 +22111,7 @@ async function parseAntigravityIncremental({
         !sameSource ||
         projectChanged ||
         (path.basename(readPathOf(filePath)) === "transcript_full.jsonl" && !sameTranscriptContent) ||
+        (!sameTranscriptContent && (prev.stepAccounting || antigravityHasReportedUsage(transcriptBytes))) ||
         (!sameTranscriptContent && !transcriptCanAppend));
 
     // Reconciliation reparses the complete transcript. Even when stat metadata
@@ -22233,6 +22313,7 @@ async function parseAntigravityIncremental({
       lastPlannerModel: result.lastPlannerModel,
       usageSource: result.usageSource,
       dbReadOk: result.dbReadOk !== false,
+      stepAccounting: result.stepAccounting === true,
       contributions: contributionState.contributions,
       contributionsComplete: contributionState.complete,
       updatedAt: new Date().toISOString(),
@@ -22269,7 +22350,8 @@ async function parseAntigravityIncremental({
 }
 
 // Generation decoding and role resolution are shared with the local transcript reader.
-const { decodeAntigravityVarint, findAntigravityProtoFields, extractAntigravityGenInfo, readGenerationsSync } = require("./antigravity-native");
+const antigravityNative = require("./antigravity-native");
+const { decodeAntigravityVarint, findAntigravityProtoFields, extractAntigravityGenInfo, readGenerationsSync } = antigravityNative;
 
 function resolveAntigravityDbPath(transcriptPath) {
   return require("./antigravity-native").resolveDatabasePath(transcriptPath);
@@ -22303,7 +22385,7 @@ function readAntigravityConversationDb(dbPath) {
   }
   try {
     if (!fssync.existsSync(effectiveDbPath)) return null;
-    const stepMap = readGenerationsSync(effectiveDbPath, readSqliteJsonRows);
+    const stepMap = readGenerationsSync(effectiveDbPath, readSqliteJsonRows, path.basename(dbPath, ".db"));
     // An empty map means the database was read successfully but has no usable
     // metadata yet. Keep it distinct from null, which signals a transient read
     // failure and must be retried on the next sync.
@@ -22342,20 +22424,6 @@ async function parseAntigravityFile({
   if (raw === null) {
     throw new Error(`Antigravity transcript could not be read: ${filePath}`);
   }
-  if (!raw.trim()) {
-    return {
-      lastLine: 0,
-      eventsAggregated: 0,
-      contextTokens: 0,
-      previousContextTokens: 0,
-      currentModel: null,
-      lastPlannerModel: null,
-      usageSource: "estimated",
-      dbReadOk: true,
-      contributions: {},
-    };
-  }
-
   const allLines = raw
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -22389,7 +22457,37 @@ async function parseAntigravityFile({
   const contributions = {};
   const dbPath = resolveAntigravityDbPath(filePath);
   const stepMap = dbPath ? readAntigravityConversationDb(dbPath) : null;
-  const acpAccounting = require("./proxy/extensions/acp/accounting").readMarker(filePath);
+  const acp = require("./proxy/extensions/acp/accounting");
+  const acpAccounting = acp.readMarker(filePath);
+  const coveredByProxy = info => acp.covers(acpAccounting, info?.generationIndex);
+  const reportedPlanner = (row, info) => row.type === "PLANNER_RESPONSE" && (!row.status || row.status === "DONE")
+    ? info?.stepUsage ?? antigravityNative.reportedUsage({ ...row, reasoning_tokens: row.reasoning_tokens ?? info?.reasoningOutput })
+    : null;
+  const exactLines = new Map(), matchedSteps = new Set();
+  const nativeRecorded = [...stepMap?.values() ?? []].some(info => info.stepUsage);
+  if (!fullSnapshot && (nativeRecorded || antigravityHasReportedUsage(raw))) {
+    for (const [index, line] of lines.entries()) {
+      if (!line.includes("PLANNER_RESPONSE")) continue;
+      let row;
+      try { row = JSON.parse(line); } catch { break; }
+      if (Number.isSafeInteger(row.step_index) && row.step_index >= 0 && reportedPlanner(row, stepMap?.get(row.step_index))) {
+        exactLines.set(row.step_index, index);
+      }
+    }
+  }
+  let stepAccounting = nativeRecorded || exactLines.size > 0;
+  const addContribution = (model, bucketStart, delta) => {
+    const cKey = `${source}|${model}|${bucketStart}|${projectKey || ""}`;
+    const entry = contributions[cKey] ??= { source, model, bucketStart, projectKey: projectKey || null, projectRef: projectRef || null, totals: initTotals() };
+    addTotals(entry.totals, delta);
+    if (applyBuckets === false || !hourlyState || !touchedBuckets) return;
+    addTotals(getHourlyBucket(hourlyState, source, model, bucketStart).totals, delta);
+    touchedBuckets.add(bucketKey(source, model, bucketStart));
+    if (projectKey && projectState && projectTouchedBuckets) {
+      addTotals(getProjectBucket(projectState, projectKey, source, bucketStart, projectRef).totals, delta);
+      projectTouchedBuckets.add(projectBucketKey(projectKey, source, bucketStart));
+    }
+  };
   // Resume cached context-token total + model so historical lines (i < lastLine)
   // don't need to be re-tokenized on every sync. Falls back to a full re-walk
   // when the cached state is missing (legacy cursor) or the file rotated.
@@ -22463,15 +22561,27 @@ async function parseAntigravityFile({
       parsed.type === "PLANNER_RESPONSE" && stepMap && Number.isFinite(parsed.step_index)
         ? stepMap.get(parsed.step_index)
         : null;
+    const exact = reportedPlanner(parsed, dbTurn);
+    if (parsed.type === "PLANNER_RESPONSE" && (dbTurn?.borrowed ||
+      (exactLines.has(parsed.step_index) && exactLines.get(parsed.step_index) !== i))) {
+      lastCompletedLine = i + 1;
+      continue;
+    }
+    if (exact) {
+      stepAccounting = true;
+      if (dbTurn?.stepUsage) matchedSteps.add(parsed.step_index);
+    }
     const dbContextTokens = dbTurn && dbTurn.contextTokens > 0 ? dbTurn.contextTokens : 0;
     if (dbTurn && dbTurn.model) {
       const norm = /\s/.test(dbTurn.model) ? require("./antigravity-native").modelIdOf(dbTurn.model) : dbTurn.model.trim();
       if (norm) currentModel = norm;
+    } else if (exact && typeof parsed.model === "string" && parsed.model.trim()) {
+      currentModel = normalizeAntigravityTranscriptModel(parsed.model) || currentModel;
     }
 
     // Exclude only generations proven to belong to this exact ACP execution.
     // A later native resume of the same UUID can add new generation indices.
-    if (acpAccounting?.phase === "known" && dbTurn && Number.isSafeInteger(dbTurn.generationIndex) && dbTurn.generationIndex <= acpAccounting.maxGeneration) {
+    if (coveredByProxy(dbTurn)) {
       contextTokens = dbContextTokens || (dbTurn.uncachedInput || 0) + (dbTurn.cachedInput || 0);
       previousContextTokens = contextTokens; lastPlannerModel = currentModel;
       lastCompletedLine = i + 1; continue;
@@ -22479,7 +22589,9 @@ async function parseAntigravityFile({
 
     if (!isNewEvent) {
       if (parsed.type === "PLANNER_RESPONSE") {
-        if (dbTurn?.hasUsageMetadata) {
+        if (exact) {
+          contextTokens = dbContextTokens || exact.input_tokens + exact.cache_read_tokens;
+        } else if (dbTurn?.hasUsageMetadata) {
           contextTokens =
             dbContextTokens > 0
               ? dbContextTokens
@@ -22497,7 +22609,7 @@ async function parseAntigravityFile({
       continue;
     }
 
-    const timestamp = parsed.created_at;
+    const timestamp = dbTurn?.stepTimeMs || parsed.created_at;
     if (!timestamp) {
       contextTokens += eventContextTokens;
       lastCompletedLine = i + 1;
@@ -22516,7 +22628,11 @@ async function parseAntigravityFile({
     let billedPlanner = false;
 
     if (parsed.type === "PLANNER_RESPONSE") {
-      if (dbTurn?.hasUsageMetadata) {
+      if (exact) {
+        delta = antigravityExactTotals(exact);
+        billedPlanner = true;
+        contextTokens = dbContextTokens || exact.input_tokens + exact.cache_read_tokens;
+      } else if (dbTurn?.hasUsageMetadata) {
         const uncached = dbTurn.uncachedInput || 0;
         const cached = dbTurn.cachedInput || 0;
         const reasoning = dbTurn.reasoningOutput || 0;
@@ -22573,36 +22689,7 @@ async function parseAntigravityFile({
       continue;
     }
 
-    const cKey = `${source}|${model}|${bucketStart}|${projectKey || ""}`;
-    if (!contributions[cKey]) {
-      contributions[cKey] = {
-        source,
-        model,
-        bucketStart,
-        projectKey: projectKey || null,
-        projectRef: projectRef || null,
-        totals: initTotals(),
-      };
-    }
-    addTotals(contributions[cKey].totals, delta);
-
-    if (applyBuckets !== false && hourlyState && touchedBuckets) {
-      const bucket = getHourlyBucket(hourlyState, source, model, bucketStart);
-      addTotals(bucket.totals, delta);
-      touchedBuckets.add(bucketKey(source, model, bucketStart));
-
-      if (projectKey && projectState && projectTouchedBuckets) {
-        const projectBucket = getProjectBucket(
-          projectState,
-          projectKey,
-          source,
-          bucketStart,
-          projectRef,
-        );
-        addTotals(projectBucket.totals, delta);
-        projectTouchedBuckets.add(projectBucketKey(projectKey, source, bucketStart));
-      }
-    }
+    addContribution(model, bucketStart, delta);
     const isNewForCounter = watermarkLine > 0 ? i >= watermarkLine : true;
     if (isNewForCounter) {
       eventsAggregated += 1;
@@ -22617,6 +22704,21 @@ async function parseAntigravityFile({
     lastCompletedLine = i + 1;
   }
 
+  // Only a full parse that owns the ledger may account for database-only steps.
+  if (lastLine === 0 && baselineLine === 0 && maxLine === null) {
+    for (const [index, info] of stepMap ?? []) {
+      if (!info.stepUsage || !info.stepTimeMs || matchedSteps.has(index) || coveredByProxy(info)) continue;
+      // A marker with unknown generation bounds cannot prove this is a later,
+      // separately billable native turn.
+      if (acpAccounting && !Number.isSafeInteger(info.generationIndex)) continue;
+      const bucketStart = toUtcHalfHourStart(info.stepTimeMs);
+      if (!bucketStart) continue;
+      const model = antigravityNative.modelIdOf(info.model) || "antigravity-unknown";
+      addContribution(model, bucketStart, antigravityExactTotals(info.stepUsage));
+      if (watermarkLine === 0) eventsAggregated++;
+    }
+  }
+
   return {
     lastLine: fullSnapshot ? completeLineLimit : lastCompletedLine,
     eventsAggregated,
@@ -22626,8 +22728,22 @@ async function parseAntigravityFile({
     lastPlannerModel,
     usageSource: hasSqliteMetadata ? "sqlite" : "estimated",
     dbReadOk: !dbPath || stepMap !== null,
+    stepAccounting,
     contributions,
   };
+}
+
+function antigravityExactTotals(usage) {
+  const delta = initTotals();
+  delta.input_tokens = usage.input_tokens;
+  delta.cached_input_tokens = usage.cache_read_tokens;
+  delta.cache_creation_input_tokens = usage.cache_write_tokens;
+  delta.reasoning_output_tokens = usage.reasoning_tokens;
+  delta.output_tokens = usage.output_tokens - usage.reasoning_tokens;
+  delta.total_tokens = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens + usage.output_tokens;
+  delta.billable_total_tokens = delta.total_tokens;
+  delta.conversation_count = 1;
+  return delta;
 }
 
 async function readAntigravityDefaultModel(filePath) {
@@ -25464,7 +25580,55 @@ function withCursorTransaction(parse) {
   };
 }
 
+// Ollama and MLX-LM publish only model and token observations to their local
+// usage ledgers. Complete physical lines commit with the hourly snapshot.
+async function parseLocalModelUsage({ source, ledgerPath, cursors, queuePath }) {
+  if (!["ollama", "mlx"].includes(source)) throw new Error("Unknown local model runtime");
+  const empty = { recordsProcessed: 0, eventsAggregated: 0, bucketsQueued: 0 };
+  let file;
+  try { file = await fs.open(ledgerPath, fssync.constants.O_RDONLY | (fssync.constants.O_NOFOLLOW || 0) | fssync.constants.O_NONBLOCK); }
+  catch (error) { if (error.code === "ENOENT") return empty; throw error; }
+  const previous = cursors[source] || {};
+  const seen = new Set(Array.isArray(previous.seen) ? previous.seen : []);
+  const hourlyState = normalizeHourlyState(cursors.hourly);
+  const touched = new Set();
+  let recordsProcessed = 0, eventsAggregated = 0, offset;
+  let stat;
+  try {
+    stat = await file.stat();
+    if (!stat.isFile()) throw new Error("Local model usage ledger must be a regular file");
+    offset = previous.inode === stat.ino && previous.device === stat.dev && Number.isSafeInteger(previous.offset) &&
+      previous.offset >= 0 && previous.offset <= stat.size ? previous.offset : 0;
+    if (offset === stat.size) return empty;
+    const input = fssync.createReadStream(ledgerPath, { fd: file.fd, autoClose: false, start: offset, end: stat.size - 1 });
+    for await (const record of physicalJsonlRecords(input, { invalidUtf8: "record", maxRecordBytes: 65536 })) {
+      if (!record.terminated) break;
+      offset += record.physicalBytes;
+      recordsProcessed++;
+      if (record.oversized || !record.line) continue;
+      let row;
+      try { row = JSON.parse(record.line); } catch { continue; }
+      const totals = row && normalizeLocalStudioTokens(row);
+      const bucketStart = typeof row?.at === "string" ? toUtcHalfHourStart(row.at) : null;
+      const model = typeof row?.model === "string" ? row.model.trim().replace(/[\x00-\x1f\x7f]/g, "").slice(0, 200) : "";
+      const id = typeof row?.id === "string" && /^[a-f0-9-]{36}$/i.test(row.id) ? row.id : null;
+      if (!totals || !bucketStart || !model || id && seen.has(id)) continue;
+      addTotals(getHourlyBucket(hourlyState, source, model, bucketStart).totals, totals);
+      touched.add(bucketKey(source, model, bucketStart));
+      if (id) seen.add(id);
+      eventsAggregated++;
+    }
+  } finally { await file.close(); }
+  const bucketsQueued = await enqueueTouchedBuckets({ queuePath, hourlyState, touchedBuckets: touched });
+  const updatedAt = new Date().toISOString();
+  hourlyState.updatedAt = updatedAt;
+  cursors.hourly = hourlyState;
+  cursors[source] = { device: stat.dev, inode: stat.ino, offset, seen: [...seen].slice(-50000), updatedAt };
+  return { recordsProcessed, eventsAggregated, bucketsQueued };
+}
+
 module.exports = {
+  parseLocalModelUsage: withCursorTransaction(parseLocalModelUsage),
   parseTraeIncremental: withCursorTransaction(parseTraeIncremental),
   listRolloutFiles,
   isRolloutFileName,

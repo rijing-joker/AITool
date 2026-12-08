@@ -42,17 +42,22 @@ test("native reader joins steps and generation metadata in one bounded read quer
   const sql = [];
   const calls = await performance.readCalls("/fixture/native.db", async (file, query, options) => {
     assert.equal(file, "/fixture/native.db"); assert.equal(options.readOnly, true); assert.equal(options.throwOnReadFailure, true); assert.ok(options.maxBuffer <= 64 * 1024 * 1024);
-    sql.push(query); return query.includes("sqlite_master") ? [{ name: "steps" }, { name: "gen_metadata" }] : query.includes("metadata_bytes") ? [{ row_count: 2, metadata_bytes: 500 }] : [generation(), step(0)];
+    sql.push(query);
+    if (query.includes("sqlite_master")) return [{ name: "steps" }, { name: "gen_metadata" }];
+    if (query.startsWith("PRAGMA")) return ["idx", "step_type", "metadata", "status"].map(name => ({ name }));
+    if (query.includes("metadata_bytes")) return [{ row_count: 2, metadata_bytes: 500 }];
+    return [generation(), step(0)];
   }, { completedSteps: new Set([0]) });
-  assert.equal(sql.length, 3); assert.match(sql[2], /UNION ALL/); assert.match(sql[2], /LIMIT 100001/); assert.equal(calls[0].eligible, true);
+  assert.equal(sql.length, 4); assert.match(sql[3], /UNION ALL/); assert.match(sql[3], /LIMIT 100001/); assert.equal(calls[0].eligible, true);
 });
 test("native read rejects excessive row/blob budgets before materializing the metadata", async () => {
   for (const budget of [{ row_count: 100001, metadata_bytes: 1 }, { row_count: 1, metadata_bytes: 24 * 1024 * 1024 + 1 }]) {
     let reads = 0;
     await assert.rejects(performance.readCalls('/fixture/native.db', async (file, query) => {
       reads++; if (query.includes('sqlite_master')) return [{ name: 'steps' }, { name: 'gen_metadata' }];
+      if (query.startsWith('PRAGMA')) return ['idx', 'step_type', 'metadata'].map(name => ({ name }));
       assert.match(query, /metadata_bytes/); return [budget];
     }), /read limit exceeded/);
-    assert.equal(reads, 2);
+    assert.equal(reads, 3);
   }
 });

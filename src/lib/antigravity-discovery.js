@@ -32,7 +32,11 @@ function specification({ home = os.homedir(), env = process.env, geminiHomes, pl
   const override = trimmed(env.TOKENTRACKER_ANTIGRAVITY_HOME);
   if (override && path.isAbsolute(override)) roots.unshift({ path: path.normalize(override), kind: "explicit-native", scope: override, source: "antigravity" });
   const profileHomes = [...new Set([...(nativeAllowed ? [home] : []), ...homes.filter(gemini => wsl.wslUncRoot(gemini) && path.basename(gemini) === ".gemini").map(gemini => path.dirname(gemini))])];
-  const t3Override = trimmed(env.TOKENTRACKER_T3_HOME), t3Homes = t3Override ? [t3Override] : profileHomes.map(hostHome => path.join(hostHome, ".t3"));
+  const t3Override = trimmed(env.TOKENTRACKER_T3_HOME);
+  const t3Native = trimmed(env.T3CODE_HOME);
+  const t3Homes = t3Override ? [t3Override] : t3Native
+    ? [path.resolve(home, t3Native.replace(/^~[/\\]/, ""))]
+    : profileHomes.map(hostHome => path.join(hostHome, ".t3"));
   return { roots, scopes: profileHomes.map(hostHome => path.join(hostHome, ".aitool", "provider-switch", "environments")), profiles: [
     ...profileHomes.map(hostHome => ({ path: path.join(hostHome, ".aitool", "provider-switch", "agy"), boundary: path.join(hostHome, ".aitool", "provider-switch"), leaf: "antigravity-cli", kind: "managed-cli" })),
     ...profileHomes.map(hostHome => ({ path: path.join(hostHome, ".aitool", "proxy", "antigravity-acp", "accounts"), boundary: path.join(hostHome, ".aitool", "proxy", "antigravity-acp"), leaf: path.join(".gemini", "antigravity-cli"), kind: "aitool-acp" })),

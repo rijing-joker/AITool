@@ -59,6 +59,8 @@ export type ProviderSwitchApp =
   | "kimi"
   | "omp"
   | "dsh"
+  | "qoder"
+  | "qoder-cn"
   | "copilot";
 
 export interface CodexGlobalSubagents { enabled: boolean; maxConcurrentThreadsPerSession: number | null; interruptMessage: boolean }
@@ -117,6 +119,10 @@ export interface ProviderSwitchQuota {
   credentialStatus?: "valid" | "expired" | "error";
   error?: string;
   cached?: boolean;
+  stale?: boolean;
+  checkedAt?: string;
+  retryAt?: string;
+  balanceGroups?: Array<{ label: string; models: string[]; used: number | null; limit: number | null; resetAt: string | null }>;
 }
 
 // Port of cc-switch's ProviderMeta, reduced to the keys this port consumes.
@@ -181,6 +187,7 @@ export interface ProviderSwitchAppState {
   current: string | null;
   providers: ProviderSwitchProvider[];
   files: ProviderSwitchTargetFile[];
+  qoder?: { model: string | null; entries: string[]; invalid?: boolean };
   claudeEnv?: { state: "updating" | "needsReview" } | null;
 }
 
@@ -346,6 +353,9 @@ export const piPromptFilesApi = {  get(kind: PiPromptFileKind) {
 };
 
 export const providerSwitchApi = {
+  qoderAction(app: ProviderSwitchApp, action: "import" | "add" | "remove" | "auto", id?: string) {
+    return mutate<{ ok: true; imported?: number; skipped?: number }>("/api/provider-switch/qoder/action", "POST", { app, action, id });
+  },
   diagnostic(app: ProviderSwitchApp, signal?: AbortSignal): Promise<{ ok: true; diagnostic: ProviderDiagnostic }> {
     return get(`/api/provider-switch/diagnostics?app=${encodeURIComponent(app)}`, signal);
   },
@@ -436,10 +446,11 @@ export const providerSwitchApi = {
   getQuota(
     app: ProviderSwitchApp,
     id: string,
-    opts?: { nocache?: boolean },
+    opts?: { nocache?: boolean; custom?: boolean },
   ): Promise<{ ok: true; app: string; id: string; quota: ProviderSwitchQuota }> {
     const nocache = opts?.nocache ? "&nocache=1" : "";
-    return get(`/api/provider-switch/quota?app=${encodeURIComponent(app)}&id=${encodeURIComponent(id)}${nocache}`);
+    const path = `/api/provider-switch/quota?app=${encodeURIComponent(app)}&id=${encodeURIComponent(id)}${nocache}`;
+    return opts?.custom ? mutate(path, "POST") : get(path);
   },
 
   getEditorView(

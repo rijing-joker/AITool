@@ -6,9 +6,10 @@ const messages=[{role:"user",content:"Use client tools."}];
 async function fixture(t,extra={}){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),"aitool-acp-service-")),clients=[];let groups=[],revision=0,requests=0;
  const request=async(method,route,options)=>{requests++;assert.equal(route,"/v8/management/config/api-keys/openai-compatibility");if(method==="GET")return{ok:true,data:structuredClone(groups),etag:`"${revision}"`};assert.equal(options.ifMatch,`"${revision}"`);groups=structuredClone(options.body);revision++;return{ok:true};};
- const service=createService({root,request,resolve:async()=>process.execPath,clientFactory:options=>{const client=rpc.createClient(options);clients.push(client);return client;},clientOptions:{testCommand:{binary:process.execPath,args:[path.join(__dirname,"fixtures/acp-native-fixture.cjs")]}},...extra});
+ const create = () => createService({root,request,resolve:async()=>process.execPath,clientFactory:options=>{const client=rpc.createClient(options);clients.push(client);return client;},clientOptions:{testCommand:{binary:process.execPath,args:[path.join(__dirname,"fixtures/acp-native-fixture.cjs")]}},...extra});
+ const service = create();
  t.after(async()=>{await service.close();await fs.rm(root,{recursive:true,force:true});});
- return{root,service,clients,groups:()=>groups,requests:()=>requests,add:async()=>{const data=await service.status();return service.configure({action:"add-account",label:"Fixture account",revision:data.revision});},enable:async()=>{await service.enable((await service.status()).revision);}};
+ return{root,service,clients,create,groups:()=>groups,requests:()=>requests,add:async()=>{const data=await service.status();return service.configure({action:"add-account",label:"Fixture account",revision:data.revision});},enable:async()=>{await service.enable((await service.status()).revision);}};
 }
 function follow(first,calls=first.message.tool_calls){return{model:"acp/native-a",tools:clientTools,messages:[...messages,first.message,...calls.map(call=>({role:"tool",tool_call_id:call.id,content:"RESULT "+call.function.name}))]};}
 test("ACP status is local, login/refresh cannot enable API and only explicit enable creates the group",async t=>{
@@ -70,6 +71,31 @@ test("unknown native usage stays unknown and pause/restart cleans owned PIDs wit
  const result=await f.service.forward({model:"native-a",messages:[{role:"user",content:"Text"}]});assert.equal(result.usage,null);
  await f.service.forward({model:"native-a",tools:clientTools,messages});const pid=f.clients.at(-1).pid;
  await f.service.pause();assert.throws(()=>process.kill(pid,0),{code:"ESRCH"});assert.equal((await f.service.status()).enabled,true);assert.equal((await f.service.status()).running,false);await f.service.startEnabled();assert.equal((await f.service.status()).running,true);
+});
+test("a second ACP runtime preserves the live group and its pending tool results", async t => {
+  const f = await fixture(t);
+  const contender = f.create();
+  try {
+    await f.add();
+    await f.enable();
+    const first = await f.service.forward({ model: "native-a", tools: clientTools, messages });
+    const group = structuredClone(f.groups()[0]), requests = f.requests();
+
+    await contender.startEnabled();
+    await contender.close();
+    assert.equal((await contender.status()).running, false);
+    assert.equal(f.requests(), requests);
+    assert.deepEqual(f.groups(), [group]);
+    const resumed = await f.service.forward(follow(first));
+    assert.equal(resumed.executionId, first.executionId);
+
+    await f.service.pause();
+    await contender.startEnabled();
+    assert.equal((await contender.status()).running, true);
+    assert.equal((await f.service.status()).running, false);
+  } finally {
+    await contender.close();
+  }
 });
 test("new native controls clear prior errors and text-check usage requires its own verified response receipt",async t=>{
  let unavailable=false;const f=await fixture(t,{resolve:async()=>{if(unavailable)throw Object.assign(new Error("ACP_CLI_UNAVAILABLE"),{code:"ACP_CLI_UNAVAILABLE"});return process.execPath;},proxyTest:async()=>({model:"acp/native-b",choices:[{message:{content:"Previous fixture check"}}],usage:{total_tokens:0}})});await f.add();await f.enable();

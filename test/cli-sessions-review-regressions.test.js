@@ -164,7 +164,7 @@ test("OpenClaw batch deletion updates its shared index once and preserves other 
   await fs.access(items[2].sourcePath);
 });
 
-test("batch deletion API authenticates and strips client home/environment overrides", async t => {
+test("batch deletion API authenticates, strips path overrides and preserves success after index cleanup fails", async t => {
   const api = require("../src/lib/cli-sessions-api");
   let received, reads = 0, reply;
   const forgotten = [];
@@ -178,7 +178,10 @@ test("batch deletion API authenticates and strips client home/environment overri
     json: (_res, body, status) => { reply = { body, status }; },
     isAuthorizedLocalMutation: () => false,
     readJsonBody: async () => { reads++; return { items }; },
-    sessionSearch: { forget: async (app, sourcePath) => forgotten.push([app, sourcePath]) },
+    sessionSearch: { forget: async (app, sourcePath) => {
+      forgotten.push([app, sourcePath]);
+      if (sourcePath === "/fixture/a") throw new Error("Index cleanup failed");
+    } },
   };
   const req = { method: "POST" }, url = new URL("http://localhost/api/cli-sessions/delete");
   await api.handle(req, {}, url, context);
@@ -189,6 +192,7 @@ test("batch deletion API authenticates and strips client home/environment overri
   assert.deepEqual(received, items.map(({ home: _home, env: _env, ...item }) => item));
   assert.deepEqual(forgotten, [["hermes", "/fixture/a"], ["hermes", "/fixture/b"]]);
   assert.deepEqual(reply.body.outcomes.map(row => row.ok), [true, true]);
+  assert.deepEqual(reply.body.outcomes.map(row => row.indexCleanupFailed), [true, undefined]);
 });
 
 test("Pi-format images round-trip through lazy references in Pi, OMP and OpenClaw", async t => {

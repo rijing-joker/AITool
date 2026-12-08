@@ -2866,6 +2866,7 @@
   "clisessions.delete_hint": "這會刪除所選應用的原生會話記錄，保留已有用量統計。",
   "clisessions.delete_confirm": "刪除會話",
   "clisessions.deleted": "已刪除 {{count}} 個會話",
+  "clisessions.deleted_index_cleanup_failed": "已刪除 {{count}} 個會話。請在訊息搜尋設定中重建索引以完成清理。",
   "clisessions.delete_reason.agy": "請在 Antigravity 中刪除此會話。",
   "clisessions.delete_reason.mcode": "請在 MiniMax Code 中刪除此會話。",
   "clisessions.delete_reason.dsh": "請在 DeepSeek Harness 中刪除此會話。",

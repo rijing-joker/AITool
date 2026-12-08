@@ -3957,6 +3957,7 @@ clisessions.delete_title,clisessions,CliSessionsPage,CliSessionsPage,delete_titl
 clisessions.delete_hint,clisessions,CliSessionsPage,CliSessionsPage,delete_hint,This removes the selected native session history. Existing usage statistics are kept.,,active
 clisessions.delete_confirm,clisessions,CliSessionsPage,CliSessionsPage,delete_confirm,Delete sessions,,active
 clisessions.deleted,clisessions,CliSessionsPage,CliSessionsPage,deleted,Deleted {{count}} sessions,,active
+clisessions.deleted_index_cleanup_failed,clisessions,CliSessionsPage,CliSessionsPage,deleted_index_cleanup_failed,Deleted {{count}} sessions. Rebuild the index from the message search settings to finish cleanup.,,active
 clisessions.delete_reason.agy,clisessions,CliSessionsPage,CliSessionsPage,agy,Delete this session in Antigravity.,,active
 clisessions.delete_reason.mcode,clisessions,CliSessionsPage,CliSessionsPage,mcode,Delete this session in MiniMax Code.,,active
 clisessions.delete_reason.dsh,clisessions,CliSessionsPage,CliSessionsPage,dsh,Delete this session in DeepSeek Harness.,,active

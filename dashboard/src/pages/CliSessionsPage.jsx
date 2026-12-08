@@ -583,8 +583,10 @@ function LocalCliSessionsPage() {
       if (selected && removed.has(sessionKey(selected))) backToList();
       const failures = data.outcomes.filter((row) => !row.ok);
       if (failures.length) setDeletion({ items: [], errors: failures });
-      else {
-        setDeletion(null);
+      else setDeletion(null);
+      if (data.outcomes.some((row) => row.indexCleanupFailed)) {
+        setNotice(copy("clisessions.deleted_index_cleanup_failed", { count: removed.size }));
+      } else if (!failures.length) {
         setNotice(copy("clisessions.deleted", { count: removed.size }));
       }
       if (data.outcomes.some(row => row.app === "agy")) await loadRecovery();

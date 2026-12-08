@@ -563,6 +563,11 @@ function normalizeRepo(repo) {
   return { ...source, owner: source.namespace, name: source.repository, branch: source.ref };
 }
 
+function repositoryLookupKey(source) {
+  const key = repositories.configKey(source);
+  return source.legacyMainFallback ? JSON.stringify([key, true]) : key;
+}
+
 async function discoverRepoSkills(repoInput) {
   const repo = normalizeRepo(repoInput);
   if (!repo.owner || !repo.name || !repo.enabled) return [];
@@ -632,7 +637,7 @@ async function discoverSkills({ force = false } = {}) {
   if (!enabled.length) return { skills: [], cached: false, generatedAt: Date.now() };
 
   const fingerprint = enabled
-    .map(repositories.configKey)
+    .map(repositoryLookupKey)
     .sort()
     .join("|");
 
@@ -896,7 +901,7 @@ async function installSkill(
   if (!sourceDir || !installName) throw new Error("Invalid skill directory");
   const sourceKey = repositories.skillKey(source, sourceDir);
   const assertSource = current => {
-    if (current && (repositories.configKey(repositories.fromSkill(current)) !== repositories.configKey(source) || (current.sourceDirectory || current.directory) !== sourceDir)) throw new Error("Skill source changed; reload before updating");
+    if (current && (repositoryLookupKey(repositories.fromSkill(current)) !== repositoryLookupKey(source) || (current.sourceDirectory || current.directory) !== sourceDir)) throw new Error("Skill source changed; reload before updating");
   };
   if (previous) assertSource(previous);
   const assertDestination = registry => {
@@ -1324,7 +1329,7 @@ function managedUpdateCandidates(registry) {
 
 function updateFingerprint(managed) {
   return managed
-    .map((skill) => `${skill.id}@${skill.sourceSignature}@${repositories.configKey(repositories.fromSkill(skill))}:${skill.sourceDirectory || skill.directory}`)
+    .map((skill) => `${skill.id}@${skill.sourceSignature}@${repositoryLookupKey(repositories.fromSkill(skill))}:${skill.sourceDirectory || skill.directory}`)
     .sort()
     .join("|");
 }
@@ -1379,7 +1384,7 @@ function groupSkillsByRepo(skills) {
   for (const skill of skills) {
     const source = repositories.fromSkill(skill);
     delete source.commit;
-    const key = repositories.configKey(source);
+    const key = repositoryLookupKey(source);
     if (!byRepo.has(key)) {
       byRepo.set(key, { ...normalizeRepo(source), skills: [] });
     }
@@ -1479,10 +1484,9 @@ async function updateSkills(ids = []) {
   }
 
   for (const repo of groupSkillsByRepo(managed)) {
-    let branch, tree, snapshot;
+    let snapshot;
     try {
       snapshot = await getRepoTree(repo);
-      ({ branch, tree } = snapshot);
     } catch (error) {
       if (error instanceof RateLimitError) {
         rateLimited = error;
@@ -1496,7 +1500,7 @@ async function updateSkills(ids = []) {
 
     for (const skill of repo.skills) {
       const sourceDir = skill.sourceDirectory || skill.directory;
-      const fresh = sourceSignatureFromTree(tree, sourceDir);
+      const fresh = sourceSignatureFromTree(snapshot.tree, sourceDir);
       if (skill.sourceSignature && fresh === skill.sourceSignature) {
         results.push({ id: skill.id, name: skill.name, ok: true, skipped: true });
         verdicts[skill.id] = false;
@@ -1511,18 +1515,7 @@ async function updateSkills(ids = []) {
       }
       try {
         await installSkill(
-          {
-            key: skill.key,
-            name: skill.name,
-            description: skill.description,
-            // installSkill() wants the repo path, not the flat install name.
-            directory: sourceDir,
-            readmeUrl: skill.readmeUrl,
-            repoOwner: skill.repoOwner,
-            repoName: skill.repoName,
-            repoBranch: branch,
-            ...repositories.skillFields(snapshot.source),
-          },
+          { ...skill, directory: sourceDir },
           skill.targets || [],
           snapshot,
           { expectExistingId: skill.id },

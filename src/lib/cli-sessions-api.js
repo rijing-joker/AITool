@@ -244,10 +244,8 @@ async function handle(req, res, url, ctx) {
         for (const row of outcomes.filter(row => row.ok)) {
           try {
             await ctx.sessionSearch.forget(row.app, row.sourcePath);
-          } catch (error) {
-            Object.assign(row, {
-              ok: false, error: error.message, status: error.status || 400,
-            });
+          } catch {
+            row.indexCleanupFailed = true;
           }
         }
         ctx.json(res, { ok: true, outcomes });

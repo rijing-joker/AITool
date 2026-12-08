@@ -16,11 +16,23 @@ function storedState(value) {
 function createService(options = {}) {
   const root = options.root || path.join(require("./paths").proxyRoot, "fixed-tasks"), instance = crypto.randomUUID();
   const previews = new Map(), queued = [], jobs = new Map(); let pumping = null, closed = false, active = null, retry = null, preparing = 0;
+  const writes = new Map();
   const getNative = options.getNative || (async () => require("./management").request("GET", "/v8/management/config", { timeoutMs: 5000 }));
   const binary = () => options.binary || process.env.AITOOL_CORE_BIN || require("./paths").binPath;
   const version = options.getVersion || (() => new Promise(resolve => execFile(binary(), ["-h"], { timeout: 5000, maxBuffer: 64 * 1024, windowsHide: true }, (_error, stdout) => resolve(String(stdout || "").match(/CLIProxyAPI Version:\s*(\d+\.\d+\.\d+)/)?.[1] || null))));
   const file = id => { if (!UUID.test(id)) throw safeError("FIXED_TASK_INVALID_ID"); return path.join(root, id + ".json"); };
-  async function write(job) { await fs.mkdir(root, { recursive: true, mode: 0o700 }); await writeFileAtomic(file(job.id), JSON.stringify(job) + "\n", { mode: 0o600 }); }
+  async function write(job) {
+    const { id } = job;
+    const body = JSON.stringify(job) + "\n";
+    const previous = writes.get(id) || Promise.resolve();
+    const pending = previous.catch(() => {}).then(async () => {
+      await fs.mkdir(root, { recursive: true, mode: 0o700 });
+      await writeFileAtomic(file(id), body, { mode: 0o600 });
+    });
+    writes.set(id, pending);
+    try { await pending; }
+    finally { if (writes.get(id) === pending) writes.delete(id); }
+  }
   async function read(id) {
     const target = file(id); let stat; try { stat = await fs.lstat(target); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 256 * 1024) throw safeError("FIXED_TASK_STATE_UNAVAILABLE");
@@ -95,6 +107,7 @@ function createService(options = {}) {
     if (closed || job.phase !== "queued") return;
     if (!selected || native.etag !== preview.etag || sha256Hex(JSON.stringify([job.target, selected.group, selected.key])) !== preview.identity) throw safeError("FIXED_TASK_TARGET_CHANGED");
     job.phase = "running"; job.startedAt = new Date().toISOString(); await write(job);
+    if (job.phase !== "running") return;
     if (closed) { job.phase = "canceled"; job.finishedAt = new Date().toISOString(); await write(job); return; }
     const child = (options.fork || fork)(path.join(__dirname, "fixed-task-worker.js"), [], { stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
     let pending = Promise.resolve(), completed = false; const nativeRows = new Map();
@@ -129,12 +142,15 @@ function createService(options = {}) {
     pumping = (async () => {
       while (queued.length && !closed) {
         const item = queued[0];
-        try { await withFileLock(path.join(root, "active"), () => execute(item), { timeoutMs: 250, retryMs: 25 }); queued.shift(); jobs.delete(item.job.id); }
+        try { await withFileLock(path.join(root, "active"), () => execute(item), { timeoutMs: 250, retryMs: 25 }); }
         catch (error) {
           if (closed) break;
-          if (error.message.startsWith("Timed out waiting to update file:")) { retry = setTimeout(() => { retry = null; void pump(); }, 1000); retry.unref?.(); break; }
-          item.job.phase = "failed"; item.job.error = error.code === "FIXED_TASK_TARGET_CHANGED" ? error.code : "FIXED_TASK_START_FAILED"; item.job.finishedAt = new Date().toISOString(); await write(item.job); queued.shift(); jobs.delete(item.job.id);
+          if (item.job.phase !== "canceled") {
+            if (error.message.startsWith("Timed out waiting to update file:")) { retry = setTimeout(() => { retry = null; void pump(); }, 1000); retry.unref?.(); break; }
+            item.job.phase = "failed"; item.job.error = error.code === "FIXED_TASK_TARGET_CHANGED" ? error.code : "FIXED_TASK_START_FAILED"; item.job.finishedAt = new Date().toISOString(); await write(item.job);
+          }
         }
+        queued.shift(); jobs.delete(item.job.id);
       }
     })().finally(() => { pumping = null; }); return pumping;
   }

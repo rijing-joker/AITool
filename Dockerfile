@@ -42,6 +42,7 @@ FROM node:24-bookworm-slim AS core
 WORKDIR /app
 COPY core-version.txt ./
 COPY scripts/fetch-core.cjs ./scripts/
+COPY src/lib/system-ca.js ./src/lib/
 COPY src/lib/proxy/paths.js ./src/lib/proxy/
 RUN node scripts/fetch-core.cjs \
     && mkdir -p /opt/aitool \

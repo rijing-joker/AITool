@@ -69,6 +69,11 @@ function normalizeRepository(input) {
   if (KNOWN[host] && KNOWN[host] !== forge) throw new Error("Hosting type does not match the known repository host");
   if (!namespace.split("/").every(part => SEGMENT.test(part)) || !SEGMENT.test(repository) || (forge !== "gitlab" && namespace.includes("/"))) throw new Error("Invalid repository owner and name (namespace)");
   const result = { forge, host, namespace, repository, ref: safeRef(ref || (!row.url && !row.forge || row.url && !String(row.url).includes("://") ? "main" : "HEAD")), directory: safePath(directory, true), enabled: row.enabled !== false };
+  // Keep the legacy branch fallback through normalization and persistence.
+  if (forge === "github" && host === "github.com" && result.ref === "main" && !refPath &&
+      (row.legacyMainFallback === true || (!row.forge && !row.url && !row.ref))) {
+    result.legacyMainFallback = true;
+  }
   if (refPath) result.refPath = safePath(refPath);
   if (row.commit) { if (!COMMIT.test(row.commit)) throw new Error("Invalid repository commit"); result.commit = row.commit.toLowerCase(); }
   return result;
@@ -121,8 +126,7 @@ function createOperation({ transport = (...args) => fetch(...args), limits = {} 
     const candidates = s.refPath ? s.refPath.split("/") : null;
     if (candidates && candidates.length > cap.refAttempts) throw new Error("Repository ref URL is too ambiguous; enter ref and directory separately");
     const tries = candidates ? candidates.map((_, i) => candidates.slice(0, candidates.length - i).join("/")) : [ref];
-    // Legacy GitHub sources defaulted to main and fell back to master.
-    if (!candidates && !input.forge && !input.url && ref === "main" && s.host === "github.com") tries.push("master");
+    if (s.legacyMainFallback) tries.push("master");
     for (let i = 0; i < tries.length; i++) {
       const candidate = safeRef(tries[i]);
       try {
@@ -131,7 +135,9 @@ function createOperation({ transport = (...args) => fetch(...args), limits = {} 
         const commit = s.forge === "gitlab" ? data.id : data.sha;
         if (!COMMIT.test(commit || "")) throw new Error("Repository did not return an immutable commit");
         const directory = candidates && s.directory === "." ? candidates.slice(candidate.split("/").length).join("/") || "." : s.directory;
-        return { ...s, ref: candidate, directory: safePath(directory, true), refPath: undefined, commit: commit.toLowerCase() };
+        const source = { ...s, ref: candidate, directory: safePath(directory, true), refPath: undefined, commit: commit.toLowerCase() };
+        if (candidate !== "main") delete source.legacyMainFallback;
+        return source;
       } catch (error) { if (error.status !== 404 || i === tries.length - 1) throw error; }
     }
     throw new Error("Repository ref not found");

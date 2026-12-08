@@ -1,10 +1,38 @@
 "use strict";
 const path=require("node:path"),crypto=require("node:crypto"),http=require("node:http");
 const {createStore,fail}=require("./state"),rpc=require("./rpc"),protocol=require("./protocol"),{Execution}=require("./execution");
+const { acquire } = require("../../../native-advisory-lock");
 const GROUP="aitool-antigravity-acp";
 function createService(options={}) {
  const store=createStore(options),turns=new Set(),pending=new Map(),testRequests=new Set();let slot,server,armed=false,phase="off",lastError=null,lastInference=null,lastTest=null,testOperation,groupQueue=Promise.resolve(),closed=false,optedOut=false,intentEpoch=0;
  const offFile=path.join(store.root,"disabled.json"),intentLock=path.join(store.root,"intent"),durable=require("../../../native-recovery-file");
+ const runtimeLock = path.join(store.root, "runtime.lock");
+ let runtimeLease, runtimeUsers = 0, releasingRuntime = Promise.resolve();
+ async function acquireRuntime() {
+  await releasingRuntime.catch(() => {});
+  await store.prepare(store.root);
+  try { return await acquire(runtimeLock); }
+  catch (error) {
+   if (error.code === "NATIVE_LOCK_BUSY") return null;
+   throw error;
+  }
+ }
+ // Keep ownership through native operations and while this listener serves the
+ // shared core. A second process cannot refresh or remove the live group.
+ async function withRuntime(action, { skipIfBusy = false } = {}) {
+  runtimeUsers++;
+  const current = runtimeLease ||= acquireRuntime();
+  try {
+   if (await current) return await action();
+   if (!skipIfBusy) throw fail("ACP_BUSY", 429);
+  } finally {
+   if (--runtimeUsers === 0 && !armed) {
+    runtimeLease = null;
+    releasingRuntime = current.then(lease => lease?.release(), () => {});
+    await releasingRuntime;
+   }
+  }
+ }
  const hasOff=async()=>Boolean(await require("node:fs/promises").lstat(offFile).catch(error=>{if(error.code==="ENOENT")return null;throw error;}));
  const withIntent=async action=>{await store.prepare(store.root);return require("../../../fs").withFileLock(intentLock,action);};
  const groupOptions={root:path.join(store.root,"managed"),...(options.request?{request:options.request}:{})};
@@ -13,8 +41,23 @@ function createService(options={}) {
  function reserve(owner){if(closed)throw fail("ACP_CLOSED",503);if(slot)throw fail("ACP_BUSY",429);slot=owner;}
  const release=owner=>{if(slot===owner)slot=null;};
  async function assertIntent(generation){const {state}=await store.load();if(closed||optedOut||await hasOff()||!state.enabled||state.generation!==generation)throw fail("ACP_INTENT_CHANGED");return state;}
- function syncGroup(group,generation){
-  const next=groupQueue.catch(()=>{}).then(async()=>{if(group)await assertIntent(generation);await store.prepare(groupOptions.root);let result;try{result=await require("../../managed-upstream").configure(GROUP,group,groupOptions);}catch(error){error.code||= /changed outside/.test(error.message)?"ACP_GROUP_CONFLICT":/^PROXY_CONFIG_/.test(error.message)?error.message:"ACP_GROUP_FAILED";throw error;}if(group)await assertIntent(generation);return result;});groupQueue=next;return next;
+ function syncGroup(group, generation) {
+  const next = groupQueue.catch(() => {}).then(async () => {
+   const lease = await runtimeLease;
+   await lease.assertHeld();
+   if (group) await assertIntent(generation);
+   await store.prepare(groupOptions.root);
+   let result;
+   try { result = await require("../../managed-upstream").configure(GROUP, group, groupOptions); }
+   catch (error) {
+    error.code ||= /changed outside/.test(error.message) ? "ACP_GROUP_CONFLICT" : /^PROXY_CONFIG_/.test(error.message) ? error.message : "ACP_GROUP_FAILED";
+    throw error;
+   }
+   if (group) await assertIntent(generation);
+   return result;
+  });
+  groupQueue = next;
+  return next;
  }
  async function stopWork(){
   for(const controller of testRequests)controller.abort();
@@ -61,11 +104,26 @@ function createService(options={}) {
  }
  async function listener(generation){
   const state=await assertIntent(generation);
-  if(!server){const current=http.createServer((req,res)=>handleInference(req,res).catch(error=>{if(!res.headersSent)sendJson(res,{error:{code:error.code==="payload_too_large"?"ACP_REQUEST_LIMIT":error.code||"ACP_FAILED",message:error.code==="payload_too_large"?"ACP_REQUEST_LIMIT":error.code||"ACP_FAILED"}},error.status||error.statusCode||502);else res.destroy();}));
-   current.requestTimeout=120000;server=current;await new Promise((resolve,reject)=>{current.once("error",reject);current.listen(0,"127.0.0.1",resolve);});}
   const row=state.accounts.find(row=>row.id===state.active);if(!row?.authenticated||!row.models.length)throw fail("ACP_ACCOUNT_REQUIRED",503);
-  await syncGroup({"base-url":`http://127.0.0.1:${server.address().port}/v1`,keys:[{"api-key":state.token,"proxy-url":"direct"}],models:row.models.map(model=>({name:model.id,alias:`acp/${model.id}`}))},generation);
-  await assertIntent(generation);armed=true;phase="running";lastError=null;return status();
+  const current = server || http.createServer((req, res) => handleInference(req, res).catch(error => {
+   if (res.headersSent) return res.destroy();
+   const code = error.code === "payload_too_large" ? "ACP_REQUEST_LIMIT" : error.code || "ACP_FAILED";
+   sendJson(res, { error: { code, message: code } }, error.status || error.statusCode || 502);
+  }));
+  try {
+   if (!server) {
+    current.requestTimeout = 120000;
+    server = current;
+    await new Promise((resolve, reject) => { current.once("error", reject); current.listen(0, "127.0.0.1", resolve); });
+   }
+   await syncGroup({"base-url":`http://127.0.0.1:${current.address().port}/v1`,keys:[{"api-key":state.token,"proxy-url":"direct"}],models:row.models.map(model=>({name:model.id,alias:`acp/${model.id}`}))},generation);
+   await assertIntent(generation);
+   if (server !== current) throw fail("ACP_INTENT_CHANGED");
+   armed=true;phase="running";lastError=null;return status();
+  } catch (error) {
+   if (server === current) await stopListener();
+   throw error;
+  }
  }
  async function enable(revision){
   if(slot)throw fail("ACP_BUSY",429);
@@ -77,6 +135,7 @@ function createService(options={}) {
  async function disable(){
   ++intentEpoch;optedOut=true;
   try{await withIntent(async()=>{await require("../../../provider-switch/agy-account-store").boundary(offFile);await durable.write(offFile,JSON.stringify({version:1,disabled:true,id:crypto.randomUUID()})+"\n");for(let i=0;i<3;i++){let snapshot;try{snapshot=await store.load();}catch(error){if(error.code==="ACP_STATE_INVALID"){lastError=error.code;return;}throw error;}try{await store.update(snapshot.revision,state=>{state.enabled=false;state.generation++;return state;});return;}catch(error){if(error.code!=="ACP_STATE_CHANGED")throw error;}}throw fail("ACP_STATE_CHANGED");});}catch(error){armed=false;await stopWork();await stopListener();phase="recovery-required";throw error;}
+  optedOut=false; // The durable flag now carries the intent across owners.
   phase="stopping";armed=false;await stopWork();await stopListener();
   try{await syncGroup(null);phase="off";lastError=null;}catch(error){phase="recovery-required";lastError=error.code||"ACP_GROUP_RECOVERY_REQUIRED";throw error;}return status();
  }
@@ -153,10 +212,52 @@ function createService(options={}) {
    else sendJson(res,{id,object:"chat.completion",created,model:output.model,choices:[{index:0,message:output.message,finish_reason:output.finish}],...(output.usage?{usage:output.usage}:{})});
   }finally{res.off("close",disconnect);}
  }
- async function pause(){const cleanup=Boolean(server||turns.size)||await ownsGroup();armed=false;await stopWork();await stopListener();if(cleanup)await syncGroup(null);phase="off";}
+ async function pause() {
+  if (!runtimeLease && !await ownsGroup()) return;
+  return withRuntime(async () => {
+   const cleanup = Boolean(server || turns.size) || await ownsGroup();
+   armed = false;
+   await stopWork();
+   await stopListener();
+   if (cleanup) await syncGroup(null);
+   phase = "off";
+  }, { skipIfBusy: true });
+ }
  async function close(){closed=true;try{await pause();}catch(error){lastError=error.code||"ACP_GROUP_RECOVERY_REQUIRED";phase="off";}}
- async function startEnabled(){if(optedOut||await hasOff()){if(await ownsGroup())await syncGroup(null);return;}const snapshot=await store.load();if(snapshot.state.enabled&&!armed){closed=false;phase="starting";await control("refresh",{revision:snapshot.revision});await listener(snapshot.state.generation);}else if(!snapshot.state.enabled&&await ownsGroup())await syncGroup(null);}
- return {store,status,enable,disable,configure,connect,cancel,test,forward,pause,close,startEnabled};
+ async function startEnabled() {
+  if (armed || slot) return;
+  if (!await ownsGroup() && (optedOut || await hasOff() || !(await store.load()).state.enabled)) return;
+  return withRuntime(async () => {
+   if (armed || slot) return;
+   if (optedOut || await hasOff()) {
+    if (await ownsGroup()) await syncGroup(null);
+    return;
+   }
+   const snapshot = await store.load();
+   if (!snapshot.state.enabled) {
+    if (await ownsGroup()) await syncGroup(null);
+    return;
+   }
+   closed = false;
+   phase = "starting";
+   await control("refresh", { revision: snapshot.revision });
+   try { await listener(snapshot.state.generation); }
+   catch (error) {
+    if (!closed && (await store.load()).state.generation === snapshot.state.generation) {
+     phase = "recovery-required";
+     lastError = error.code || "ACP_START_FAILED";
+    }
+    throw error;
+   }
+  }, { skipIfBusy: true });
+ }
+ return {
+  store, status, cancel, test, forward, pause, close, startEnabled,
+  enable: revision => withRuntime(() => enable(revision)),
+  disable: () => withRuntime(disable),
+  configure: input => withRuntime(() => configure(input)),
+  connect: (action, input) => withRuntime(() => connect(action, input)),
+ };
 }
 let singleton;
 module.exports={createService,GROUP,service:()=>singleton||=createService(),currentService:()=>singleton};

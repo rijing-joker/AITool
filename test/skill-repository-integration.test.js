@@ -22,6 +22,59 @@ fs.mkdirSync(path.dirname(registryFile), { recursive: true }); fs.writeFileSync(
 const readRegistry = () => JSON.parse(fs.readFileSync(registryFile));
 const source = (forge, host = "forge.test:8443") => ({ forge, host, namespace: forge === "gitlab" ? "team/nested" : "o", repository: "review", ref: "release/x" });
 
+test("legacy GitHub discovery and updates fall back to master while explicit main stays exact", async t => {
+  const saved = readRegistry();
+  const fetch = global.fetch;
+  t.after(() => {
+    global.fetch = fetch;
+    fs.writeFileSync(registryFile, JSON.stringify(saved));
+  });
+  const legacy = { owner: "o", name: "legacy", branch: "main" };
+  fs.writeFileSync(registryFile, JSON.stringify({ ...saved, repos: [legacy] }));
+  manager.addRepo({ forge: "github", namespace: "o", repository: "explicit", ref: "main" });
+
+  let commit = SHA;
+  const urls = [];
+  global.fetch = async raw => {
+    const url = new URL(raw);
+    urls.push(url);
+    if (url.pathname.endsWith("/commits/main")) return new Response(null, { status: 404 });
+    if (url.pathname.endsWith("/commits/master")) return Response.json({ sha: commit });
+    if (url.pathname.includes("/git/trees/")) {
+      return Response.json({ tree: [{ path: "SKILL.md", type: "blob", mode: "100644", sha: commit }] });
+    }
+    assert.equal(url.host, "raw.githubusercontent.com");
+    assert.equal(url.pathname, `/o/legacy/${commit}/SKILL.md`);
+    return new Response(`---\nname: Legacy\n---\n\n${commit}\n`);
+  };
+
+  const discovered = await manager.discoverSkills({ force: true });
+  assert.equal(discovered.skills.length, 1);
+  assert.equal(discovered.errors.length, 1);
+  assert.equal(discovered.errors[0].source, "https://github.com/o/explicit");
+  assert.equal(discovered.skills[0].repositorySource.ref, "master");
+  assert.ok(urls.some(url => url.pathname === "/repos/o/legacy/commits/master"));
+  assert.ok(!urls.some(url => url.pathname === "/repos/o/explicit/commits/master"));
+
+  const installed = await manager.installSkill(discovered.skills[0], ["claude"]);
+  const registry = readRegistry();
+  const old = registry.skills.find(row => row.id === installed.id);
+  delete old.repositorySource;
+  delete old.repoForge;
+  delete old.repoHost;
+  old.repoBranch = "main";
+  fs.writeFileSync(registryFile, JSON.stringify(registry));
+
+  commit = NEXT;
+  assert.equal((await manager.checkUpdates({ force: true })).updates[installed.id], true);
+  assert.equal((await manager.updateSkills([installed.id])).updated, 1);
+  const updated = readRegistry().skills.find(row => row.id === installed.id);
+  assert.equal(updated.repositorySource.ref, "master");
+  assert.equal(updated.repositorySource.commit, NEXT);
+  assert.deepEqual(updated.targets, ["claude"]);
+  assert.ok(urls.filter(url => url.pathname.includes("/git/trees/")).every(url => /\/[ab]{40}$/.test(url.pathname)));
+});
+
 test("actual manager discovery/install/update/restore preserve forge identity and old GitHub IDs", async () => {
   manager.addRepo({ owner: "o", name: "review", branch: "release/x" });
   manager.addRepo(source("gitea")); manager.addRepo(source("gitlab", "gitlab.test"));

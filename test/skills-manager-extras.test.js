@@ -486,6 +486,7 @@ describe("updateSkills cache priming", () => {
       name: dir,
       directory: dir,
       sourceDirectory: dir,
+      repoForge: "github",
       repoOwner,
       repoName,
       repoBranch: "main",

@@ -1089,12 +1089,12 @@ it("offers recovery for an unknown session without reading a URL-supplied file p
   expect(screen.queryByText("clisessions.unavailable")).not.toBeInTheDocument();
 });
 
-it("requires a fresh deletion preview and sends its revision only after confirmation", async () => {
+it.each([false, true])("deletes after a fresh confirmation (index cleanup failed: %s)", async (indexCleanupFailed) => {
   const fetchMock = vi.fn(async (url, options) => {
     if (url === "/api/cli-sessions") return { json: async () => ({ ok: true, schemaVersion: 2, apps: [{ id: "claude", available: true }] }) };
     if (String(url).startsWith("/api/cli-sessions/list")) return { json: async () => ({ ok: true, sessions: [session] }) };
     if (url === "/api/cli-sessions/delete-preview") return { ok: true, json: async () => ({ ok: true, outcomes: [{ app: "claude", sessionId: session.sessionId, sourcePath: session.sourcePath, title: session.title, revision: "confirmed-v1", ok: true }] }) };
-    if (url === "/api/cli-sessions/delete") return { ok: true, json: async () => ({ ok: true, outcomes: [{ app: "claude", sessionId: session.sessionId, sourcePath: session.sourcePath, ok: true }] }) };
+    if (url === "/api/cli-sessions/delete") return { ok: true, json: async () => ({ ok: true, outcomes: [{ app: "claude", sessionId: session.sessionId, sourcePath: session.sourcePath, ok: true, indexCleanupFailed }] }) };
     return { ok: true, json: async () => ({ ok: true, enabled: false, terminals: [], preferredTerminal: "auto" }) };
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -1107,6 +1107,9 @@ it("requires a fresh deletion preview and sends its revision only after confirma
   expect(fetchMock.mock.calls.filter(([url]) => url === "/api/cli-sessions/delete")).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "clisessions.delete_confirm" }));
   await screen.findByText("clisessions.empty");
+  const notice = indexCleanupFailed ? "clisessions.deleted_index_cleanup_failed" : "clisessions.deleted";
+  expect(screen.getByText(`${notice}:{"count":1}`)).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "clisessions.delete_title" })).not.toBeInTheDocument();
   const request = fetchMock.mock.calls.find(([url]) => url === "/api/cli-sessions/delete");
   expect(JSON.parse(request[1].body).items[0]).toEqual({ app: "claude", sessionId: session.sessionId, sourcePath: session.sourcePath, revision: "confirmed-v1" });
 });

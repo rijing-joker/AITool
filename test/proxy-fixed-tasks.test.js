@@ -71,6 +71,29 @@ test("closing during a queued native recheck cannot spawn a late worker", async 
   const closing = f.service.close(); release(); await closing;
   assert.equal((await f.service.get(job.id)).phase, "canceled"); assert.equal(f.forks(), 0);
 });
+test("cancel during the running-state write prevents worker startup and stays canceled", async t => {
+  const f = await fixture(t);
+  const writing = Promise.withResolvers(), resume = Promise.withResolvers();
+  const rename = fs.rename;
+  t.mock.method(fs, "rename", async (from, to) => {
+    if (path.dirname(to) === f.root && to.endsWith(".json") &&
+        JSON.parse(await fs.readFile(from, "utf8")).phase === "running") {
+      writing.resolve();
+      await resume.promise;
+    }
+    return rename(from, to);
+  });
+
+  const preview = await f.service.prepare(target);
+  const job = await f.service.start({ previewId: preview.id });
+  await writing.promise;
+  const canceling = f.service.cancel(job.id);
+  resume.resolve();
+  assert.equal((await canceling).phase, "canceled");
+  await withFileLock(path.join(f.root, "active"), () => {});
+  assert.equal(f.forks(), 0);
+  assert.equal((await f.service.get(job.id)).phase, "canceled");
+});
 test("default pricing reads the scoped snapshot and prices response models without an injected calculator", async t => {
   const priceRoot = await fs.mkdtemp(path.join(os.tmpdir(), "aitool-fixed-pricing-")), pricingPath = path.join(priceRoot, "prices.json");
   t.after(() => fs.rm(priceRoot, { recursive: true, force: true }));

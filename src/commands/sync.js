@@ -152,6 +152,7 @@ const {
   coerceEpochMs,
 } = require("../lib/rollout");
 const { computeClaudeGroundTruthBuckets } = require("../lib/claude-categorizer");
+const { usageDirectory: claudeAutoModeUsageDirectory } = require("../lib/claude-auto-mode-usage");
 const { createProgress, renderBar, formatNumber, formatBytes } = require("../lib/progress");
 const {
   DEFAULTS: AUTO_UPLOAD_DEFAULTS,
@@ -719,9 +720,13 @@ async function cmdSync(argv, context = {}) {
     // projects/ level: two profiles may symlink one projects/ dir, and reading
     // it under both spellings would double-parse every file, leaving
     // correctness to the bounded claudeHashes layer.
+    const claudeAutoModeDir = claudeAutoModeUsageDirectory(trackerDir);
     const claudeProjectsDirs = appendUniqueDirs(
       claudeInstallHomes.map((h) => path.join(h, "projects")),
-      extraScanRootPaths(scanRoots.claude).map((h) => path.join(h, "projects")),
+      [
+        ...extraScanRootPaths(scanRoots.claude).map((h) => path.join(h, "projects")),
+        claudeAutoModeDir,
+      ],
     );
     const xdgDataHome = process.env.XDG_DATA_HOME || path.join(home, ".local", "share");
     const kiloHome = process.env.KILO_HOME || path.join(xdgDataHome, "kilo");
@@ -1198,18 +1203,16 @@ async function cmdSync(argv, context = {}) {
     openclawResult.eventsAggregated += openclawFallback.eventsAggregated;
     openclawResult.bucketsQueued += openclawFallback.bucketsQueued;
 
-    let claudeFiles = [];
-    if (sourceAllowed("claude")) {
-      const seenClaudeFiles = new Set();
-      for (const dir of claudeProjectsDirs) {
-        for (const f of await listClaudeProjectFiles(dir)) {
-          if (!seenClaudeFiles.has(f)) {
-            seenClaudeFiles.add(f);
-            claudeFiles.push(f);
-          }
-        }
+    const seenClaudeFiles = new Set();
+    const claudeDirsToScan = sourceAllowed("claude")
+      ? claudeProjectsDirs
+      : isBackgroundLightweightSync && !autoSourceScope ? [claudeAutoModeDir] : [];
+    for (const dir of claudeDirsToScan) {
+      for (const file of await listClaudeProjectFiles(dir)) {
+        seenClaudeFiles.add(file);
       }
     }
+    const claudeFiles = [...seenClaudeFiles];
     await repairCacheSource("claude", claudeFiles, claudeProjectsDirs);
     if (isFullSourceScan && cursors.migrations?.[CACHE_REPAIR_KEYS.claude]?.status === "complete") {
       await reincludeClaudeMemObserverFiles({ cursors, claudeFiles, queuePath, queueStatePath });
@@ -7343,7 +7346,7 @@ async function repairClaudeQueueFromGroundTruth({
     console.error("[sync] claude ground-truth repair: scan failed:", e?.message || e);
     return false;
   }
-  const { rows, seenHashes, fileList } = result;
+  const { rows, seenHashes, fileCursors } = result;
 
   // 1. Atomic rewrite of queue.jsonl: keep non-claude rows, drop existing
   //    claude/claude-mem rows, append truth rows. Atomic via tmp + rename.
@@ -7459,18 +7462,8 @@ async function repairClaudeQueueFromGroundTruth({
   cursors.files ||= {};
   let filesReset = 0;
   const nowIso = new Date().toISOString();
-  for (const fp of fileList) {
-    let st;
-    try {
-      st = fssync.statSync(fp);
-    } catch (_e) {
-      continue;
-    }
-    cursors.files[fp] = {
-      inode: st.ino || 0,
-      offset: st.size,
-      updatedAt: nowIso,
-    };
+  for (const [fp, cursor] of fileCursors) {
+    cursors.files[fp] = { ...cursor, updatedAt: nowIso };
     filesReset += 1;
   }
   cursors.claudeHashes = seenHashes;

@@ -13,7 +13,7 @@ const { isDeepStrictEqual } = require("node:util");
 
 const crypto = require("node:crypto");
 const { ensureDir, writeJson, chmod600IfPossible } = require("./fs");
-const { physicalJsonlRecords } = require("./jsonl-lines");
+const { completeJsonlRecords, physicalJsonlRecords } = require("./jsonl-lines");
 const qoderRuntime = require("./qoder-runtime-models");
 const { readSqliteJsonRows, readSqliteJsonRowsAsync } = require("./sqlite-reader");
 const wsl = require("./wsl-probe");
@@ -2918,9 +2918,8 @@ async function parseClaudeFile({
   const st = fileStat || (await fs.stat(filePath).catch(() => null));
   if (!st || !st.isFile()) return { endOffset: startOffset, eventsAggregated: 0 };
 
-  const endOffset = st.size;
   const readOffset = occupiedSdkWindows ? 0 : startOffset;
-  if (readOffset >= endOffset) return { endOffset, eventsAggregated: 0 };
+  if (readOffset >= st.size) return { endOffset: st.size, eventsAggregated: 0 };
 
   let eventsAggregated = 0;
   let sdkRecoveryDeferred = 0;
@@ -2928,9 +2927,11 @@ async function parseClaudeFile({
   // path.join produces backslashes, and a forward-slash-only check would
   // misclassify subagent transcripts as main sessions (#307).
   const isMainSession = !/[\\/]subagents[\\/]/.test(filePath);
+  // The cursor follows the records actually consumed, so a trailing partial
+  // write stays pending and the next scan resumes at its beginning.
   let position = readOffset;
-  const stream = fssync.createReadStream(filePath, { start: readOffset, end: endOffset - 1 });
-  for await (const record of physicalJsonlRecords(stream, { invalidUtf8: "record", maxRecordBytes: endOffset })) {
+  const stream = fssync.createReadStream(filePath, { start: readOffset, end: st.size - 1 });
+  for await (const record of completeJsonlRecords(stream, { invalidUtf8: "record", maxRecordBytes: st.size })) {
     const historical = position < startOffset;
     position += record.physicalBytes;
     const line = record.line;
@@ -3022,7 +3023,7 @@ async function parseClaudeFile({
     eventsAggregated += 1;
   }
 
-  return { endOffset, eventsAggregated, sdkRecoveryDeferred };
+  return { endOffset: position, eventsAggregated, sdkRecoveryDeferred };
 }
 
 async function parseGeminiFile({

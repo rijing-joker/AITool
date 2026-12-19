@@ -30,6 +30,7 @@ const {
   allocateByLargestRemainder,
 } = require("./categorizer-utils");
 const { claudeMessageDedupKey } = require("./rollout");
+const { completeJsonlRecords } = require("./jsonl-lines");
 
 const CATEGORY_KEYS = [
   "system_prefix",
@@ -1216,20 +1217,20 @@ async function computeClaudeGroundTruthBuckets({ rootDir = null, rootDirs = null
   const seenHashes = new Set();
   const userMessageBuckets = new Map(); // for conversation_count tracking
   const forkAliases = await collectClaudeForkAliases(files);
+  const fileCursors = new Map();
 
   for (const fp of files) {
-    let stream;
-    try {
-      stream = fssync.createReadStream(fp, { encoding: "utf8" });
-    } catch (_e) {
-      continue;
-    }
-    const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    const st = await fssync.promises.stat(fp);
+    const cursor = { inode: st.ino || 0, offset: 0 };
+    fileCursors.set(fp, cursor);
+    if (st.size === 0) continue;
+    const stream = fssync.createReadStream(fp, { end: st.size - 1 });
     // Separator-agnostic: WSL roots are UNC paths where path.join produces
     // backslashes (mirrors the same check in rollout.js parseClaudeFile).
     const isMainSession = !/[\\/]subagents[\\/]/.test(fp);
 
-    for await (const line of rl) {
+    for await (const { line, physicalBytes } of completeJsonlRecords(stream, { invalidUtf8: "record" })) {
+      cursor.offset += physicalBytes;
       if (!line) continue;
 
       // Conversation count = main-session user messages with text content
@@ -1297,8 +1298,6 @@ async function computeClaudeGroundTruthBuckets({ rootDir = null, rootDirs = null
       acc.reasoning_output_tokens += totals.reasoning_output_tokens;
       acc.total_tokens += totals.total_tokens;
     }
-    rl.close();
-    stream.close?.();
   }
 
   // Stitch user-message conversation counts onto the unknown-model bucket
@@ -1331,6 +1330,7 @@ async function computeClaudeGroundTruthBuckets({ rootDir = null, rootDirs = null
     seenHashes: Array.from(seenHashes),
     forkAliases,
     fileList: files,
+    fileCursors,
   };
 }
 

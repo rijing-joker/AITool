@@ -128,7 +128,20 @@ async function* physicalJsonlRecords(input, {
   }
 }
 
+// Legacy logs can end with a complete object and omit the newline. Keep a
+// partial final write pending so the next scan can resume at its beginning.
+async function* completeJsonlRecords(input, options) {
+  for await (const record of physicalJsonlRecords(input, options)) {
+    if (!record.terminated) {
+      if (!record.line) return;
+      try { JSON.parse(record.line); } catch { return; }
+    }
+    yield record;
+  }
+}
+
 module.exports = {
   PhysicalJsonlLimitError,
   physicalJsonlRecords,
+  completeJsonlRecords,
 };

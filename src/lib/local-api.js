@@ -17,6 +17,7 @@ const { accountSlugFor, fetchAccountUsage, mintAccessToken, invalidateCloudAccou
 const { getOrCreateMachineId, computeStableMachineId } = require("./machine-id");
 const { functionUrlFor, fetchFunctionResponse } = require("./function-url");
 const { createCloudDeviceTokenStore } = require("./cloud-device-token");
+const claudeAutoModeUsage = require("./claude-auto-mode-usage");
 
 const SYNC_RESPONSE_WAIT_MS = 120_000;
 // A failed account-view request should not stall every dashboard refresh
@@ -1619,6 +1620,45 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
       return true;
     }
     if (p.startsWith("/api/mcp/hub/") && await require("./provider-switch/mcp-hub-http").handle(req, res, url)) return;
+
+    if (p === claudeAutoModeUsage.TRACE_PATH) {
+      if (req.method !== "POST") {
+        json(res, { error: "Method Not Allowed" }, 405);
+        return true;
+      }
+      const peer = req.socket?.remoteAddress?.replace(/^::ffff:/, "");
+      if (!isLoopbackHostname(peer) || !isLoopbackHostname(url.hostname) ||
+          req.headers.origin || req.headers["sec-fetch-site"] || !hasAllowedLoopbackOrigin(req.headers)) {
+        json(res, { error: "Loopback OTLP clients only" }, 403);
+        return true;
+      }
+      const contentType = req.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase();
+      const encoding = req.headers["content-encoding"] || "identity";
+      if (contentType !== "application/json" || encoding !== "identity") {
+        json(res, { error: "Use uncompressed OTLP HTTP/JSON" }, 415);
+        return true;
+      }
+
+      const raw = await readBodyLimited(req, claudeAutoModeUsage.MAX_TRACE_BYTES).catch(() => null);
+      if (!raw) {
+        json(res, { error: "Trace payload too large" }, 413);
+        return true;
+      }
+      let body;
+      try { body = JSON.parse(raw); } catch {}
+      if (!body || typeof body !== "object" || Array.isArray(body) ||
+          (body.resourceSpans !== undefined && !Array.isArray(body.resourceSpans))) {
+        json(res, { error: "Invalid OTLP trace payload" }, 400);
+        return true;
+      }
+      try {
+        await claudeAutoModeUsage.recordTraces(path.dirname(qp), body);
+        json(res, {});
+      } catch {
+        json(res, { error: "Could not save Claude Auto Mode usage" }, 503);
+      }
+      return true;
+    }
 
     // Container liveness should not spawn the proxy binary or authenticate
     // against the management API. Proxy readiness remains in /api/proxy/status.

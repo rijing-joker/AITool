@@ -157,6 +157,24 @@ aitool doctor     # 健康检查
 
 Ollama 和 MLX-LM 的统计启用方式见[本地模型计量](./docs/local-model-metering.md)。
 
+### Claude Code Auto Mode 分类器用量
+
+当 Claude Code 在客户端发起分类器请求时（例如兼容网关上设置了 `CLAUDE_CODE_AUTO_MODE_SERVER=0`），会话 JSONL 可能只有主对话用量。AiTool 可以通过本机 OpenTelemetry Trace 将分类器的请求计入 **Tokens → Claude Code**。Claude Code 仍可沿用当前的网关。
+
+从源码使用时，在 AiTool 仓库运行 `node bin/tracker.js serve --no-sync` 启动仪表盘。再在终端用下面的环境变量启动新的 Claude Code 进程。端口用仪表盘实际显示的端口。这组配置已在 Claude Code 2.1.280 上验证。
+
+```bash
+CLAUDE_CODE_ENABLE_TELEMETRY=1 \
+CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 \
+OTEL_LOGS_EXPORTER=none OTEL_METRICS_EXPORTER=none \
+OTEL_TRACES_EXPORTER=otlp \
+OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/json \
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:7680/api/claude-auto-mode/v1/traces \
+claude --permission-mode auto
+```
+
+AiTool 从成功的 `auto_mode` 请求中保存模型、时间、去重标识和 token 计数。触发一次分类器检查后，等 Trace 导出，再在仪表盘同步用量。启用前的分类器请求需从网关明细找回。通过 AiTool 代理采集同一批请求时，用代理的请求日志查看用量即可。[Claude Code 监控文档](https://code.claude.com/docs/en/monitoring-usage#traces-beta)
+
 ## 项目结构
 
 ```

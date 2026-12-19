@@ -1193,6 +1193,7 @@ function localDataApiPlugin() {
     }
   }
   const { createLocalApiHandler, resolveQueuePath } = esmRequire("../src/lib/local-api");
+  const { TRACE_PATH: claudeAutoModeTracePath } = esmRequire("../src/lib/claude-auto-mode-usage");
   const handleRepoLocalApi = createLocalApiHandler({ queuePath: resolveQueuePath() });
 
   return {
@@ -1240,7 +1241,7 @@ function localDataApiPlugin() {
         // Serve the checkout implementation so a stale packaged desktop app (or
         // Windows DoSvc occupying :7680) cannot hide newly supported tool roots.
         const isRepoSkillsApi = url.pathname === "/functions/tokentracker-skills";
-        if (isRepoPetApi || isRepoProjectUsageApi || isRepoSessionAnalyticsApi || isRepoSkillsApi) {
+        if (isRepoPetApi || isRepoProjectUsageApi || isRepoSessionAnalyticsApi || isRepoSkillsApi || url.pathname === claudeAutoModeTracePath) {
           Promise.resolve(handleRepoLocalApi(req, res, url))
             .then((handled) => { if (!handled) next(); })
             .catch(next);

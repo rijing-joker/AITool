@@ -55,6 +55,7 @@
 
 | 记录 | 用途 |
 | --- | --- |
+| [2026-12-19 五上游融合实施记录](upstream-integration-2026-12-19.md) | Command Code 会话头、v0→v8 管理 API、定价与 matcher、provider-config/dashboard/本地 API/代理运行时修复、核心 8.1.31 验收 |
 | [2026-11-18 五上游候选审阅](upstream-review-2026-11-18.md)、[实施计划](upstream-implementation-plan-2026-11-18.md)、[实施进度](upstream-integration-2026-11-18.md) | Kimi 子代理池、Qoder/Gemini/健康检查、定价与核心 8.0.76，以及 T3/Skill/ACP 等候选与分阶段验收 |
 | [November 14 upstream integration](upstream-integration-2026-11-14.md)、[实施计划](upstream-implementation-plan-2026-11-14.md) | 核心 8.0.69、Qoder/Codex/ZCode 修复、定价别名、Tool Search、Kimi Work/Pi 和角色仓库导入 |
 | [2026-11-14 五上游候选审阅](upstream-review-2026-11-14.md) | Qoder 缓存计量、Codex profile、ZCode 校验、代理定价别名、核心 8.0.69，以及 Tool Search/Kimi Work/角色导入候选 |

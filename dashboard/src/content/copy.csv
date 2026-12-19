@@ -2317,6 +2317,7 @@ proxy.requests.detail.cacheCreation,proxy,ProxyPage,Proxy,detail_cacheCreation,"
 proxy.requests.detail.serviceTier,proxy,ProxyPage,Proxy,detail_serviceTier,"Service tier",,active
 proxy.requests.detail.total,proxy,ProxyPage,Proxy,detail_total,"Total",,active
 proxy.requests.detail.failureMessage,proxy,ProxyPage,Proxy,detail_failureMessage,"Failure message",,active
+proxy.requests.detail.sessionRequired,proxy,ProxyPage,Proxy,detail_sessionRequired,"Command Code rejected this request with session_id_required. Update the proxy core to 8.1.8 or newer so AiTool can add the session rule.",,active
 proxy.requests.range.1h,proxy,ProxyPage,Proxy,range_1h,"1h",,active
 proxy.requests.range.24h,proxy,ProxyPage,Proxy,range_24h,"24h",,active
 proxy.requests.range.7d,proxy,ProxyPage,Proxy,range_7d,"7d",,active
@@ -4246,6 +4247,8 @@ proxy.fixed.latency,proxy,ProxyPage,FixedTaskPanel,latency,Total time: {{value}}
 proxy.fixed.call_canceled,proxy,ProxyPage,FixedTaskPanel,call_canceled,Call canceled,,active
 proxy.fixed.call_timeout,proxy,ProxyPage,FixedTaskPanel,call_timeout,Call timed out,,active
 proxy.fixed.call_failed,proxy,ProxyPage,FixedTaskPanel,call_failed,Call failed,,active
+proxy.fixed.call_session_required,proxy,ProxyPage,FixedTaskPanel,call_session_required,Command Code requires a session id header (session_id_required).,,active
+proxy.fixed.error_session,proxy,ProxyPage,FixedTaskPanel,error_session,Command Code requires a session id header. Update the proxy core to 8.1.8 or newer and retry.,,active
 proxy.fixed.error_changed,proxy,ProxyPage,FixedTaskPanel,error_changed,The target changed or the preview expired. Refresh targets and preview checks again.,,active
 proxy.fixed.error_update,proxy,ProxyPage,FixedTaskPanel,error_update,"Core 8.0.76 or newer is required. Install a supported core, then refresh targets.",,active
 proxy.fixed.error_limit,proxy,ProxyPage,FixedTaskPanel,error_limit,"The local check limit was reached. Wait for active checks or cancel one, then retry.",,active

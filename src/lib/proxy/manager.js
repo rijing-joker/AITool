@@ -293,6 +293,11 @@ async function startImpl() {
   catch (error) { warnOptionalUpstream("start", error, "Antigravity ACP"); }
   try { await require("./tls-proxy").startEnabled(); }
   catch (error) { warnOptionalUpstream("start", error, "TLS reverse proxy"); }
+  // Command Code refuses proxied requests without a conversation id from
+  // 2026-12-23. Upstreams that already exist get the core's session rule
+  // here; later dashboard writes add it as they are saved.
+  try { await require("../commandcode-session").reconcileCore(); }
+  catch (error) { warnOptionalUpstream("start", error, "Command Code session rule"); }
   return result;
 }
 

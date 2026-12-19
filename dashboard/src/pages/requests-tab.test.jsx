@@ -423,6 +423,20 @@ it("refreshes filter labels while retaining exact key and upstream selections", 
   expect(recordsCalls().at(-1)[0]).toContain("upstream=auth%3AAccountA");
 });
 
+it("names a Command Code session_id_required refusal in the failure detail", async () => {
+  const failure = '{"error":{"type":"invalid_request_error","code":"session_id_required"}}';
+  await setup({ records: [{ ...response.records[0], failed: true, failure_status: 400, failure_body: failure }] });
+  expect(screen.queryByText("proxy.requests.detail.sessionRequired")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "proxy.requests.detail.toggle" }));
+  const detail = screen.getByRole("region", { name: "proxy.requests.detail.title" });
+  expect(within(detail).getByText("proxy.requests.detail.sessionRequired")).toBeInTheDocument();
+  expect(within(detail).getByText(/session_id_required/)).toBeInTheDocument();
+  cleanup();
+  await setup({ records: [{ ...response.records[0], failed: true, failure_status: 400, failure_body: '{"error":{"code":"model_not_found"}}' }] });
+  await userEvent.click(screen.getByRole("button", { name: "proxy.requests.detail.toggle" }));
+  expect(within(screen.getByRole("region", { name: "proxy.requests.detail.title" })).queryByText("proxy.requests.detail.sessionRequired")).not.toBeInTheDocument();
+});
+
 it("masks displayed errors but copies and exports the original details", async () => {
   setProxyPrivacy(true);
   const failure = "Expired account alice@example.com";

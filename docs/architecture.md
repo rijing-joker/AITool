@@ -117,6 +117,7 @@ Antigravity 官方多账号切换目前仅 macOS 支持；额度查询和删除�
 | `/api/health` | 本地服务存活检查，不拉起 core | `src/lib/local-api.js` |
 | `/api/local-auth` | 本地浏览器/原生壳取得变更授权 token | `src/lib/local-api.js` |
 | core `/v8/management/*` | provider groups、OAuth 凭据、key、设置；内置 `/v0/management` 于 2027-01-01 退役，仅对旧核心的插件路由保留 404 回退 | `src/lib/proxy/management.js` → core |
+| Command Code 会话头 | 2026-12-23 起 Command Code 要求 `CommandCode-Session-Id`；启动对账与仪表盘保存时对核心 ≥ 8.1.8 写入 `$CPA-SESSION-ID` 规则，固定任务隔离核心用每任务静态 ID，直连健康探测发送新 ID | `src/lib/commandcode-session.js` |
 | core `/v1/chat/completions`、`/v1/messages`、`/v1beta/models` | 客户端兼容推理入口 | core，默认 `127.0.0.1:8318` |
 
 本地 API 默认绑定回环，读取接口按本机信任模型开放；配置变更要求本地 token 和允许的 loopback Origin。core 管理 API 使用独立 Bearer key，明文留在 `proxy/settings.json`，core 对 `config.yaml` 中的副本做哈希。配置保存通过强 ETag/If-Match，冲突保留草稿。

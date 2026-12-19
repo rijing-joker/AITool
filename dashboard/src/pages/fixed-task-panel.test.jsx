@@ -70,6 +70,15 @@ it("disables an expired preview and rejects changed native revisions while retai
   fixedTaskApi.targets.mockResolvedValueOnce({ ...inventory, revision: '"two"' }); await userEvent.click(screen.getByRole("button", { name: copy("proxy.fixed.refresh_targets") }));
   await waitFor(() => expect(screen.getByRole("button", { name: copy("proxy.fixed.prepare") })).toBeDisabled());
 });
+it("names a Command Code session refusal on the failed call", async () => {
+  const refused = { ...job, phase: "failed", calls: [{ callId: "call", task: "arithmetic", repeat: 1, turn: 1, requestedModel: "public-model", responseModel: null, nativeExecutions: [], attribution: "unknown", usageKnown: false, outputTokens: null, ttftMs: null, latencyMs: null, decodeTps: null, timingSource: "unknown", costUsd: null, error: "FIXED_TASK_SESSION_ID_REQUIRED", httpStatus: 400 }] };
+  fixedTaskApi.list.mockResolvedValue({ jobs: [refused] });
+  render(<FixedTaskPanel />); await open();
+  await userEvent.click(await screen.findByRole("button", { name: copy("proxy.fixed.inspect_job", { source: source.label, model: target.model }) }));
+  const detail = screen.getByRole("region", { name: copy("proxy.fixed.detail") });
+  expect(within(detail).getByText(text => text.includes(copy("proxy.fixed.call_session_required")))).toBeInTheDocument();
+  expect(within(detail).getByText(text => text.includes(copy("proxy.performance.http_status", { status: 400 })))).toBeInTheDocument();
+});
 it("shows native model/source facts, unknown usage, client timing and cancellation without exposing bodies", async () => {
   const active = { ...job, phase: "running", calls: [{ callId: "call", task: "arithmetic", repeat: 1, turn: 1, requestedModel: "public-model", responseModel: "reported-model", nativeExecutions: [{ executionId: "native-exec", provider: "fixture" }], attribution: "verified", usageKnown: false, outputTokens: null, ttftMs: 100, latencyMs: 250, decodeTps: null, timingSource: "client", costUsd: null, error: "timeout", request_body: "PRIVATE_BODY" }] };
   fixedTaskApi.list.mockResolvedValue({ jobs: [active] }); fixedTaskApi.cancel.mockResolvedValue({ job: { ...active, phase: "canceled" } });

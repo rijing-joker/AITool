@@ -17,7 +17,7 @@ async function freePort() {
   const reservation = http.createServer(); await new Promise((resolve, reject) => { reservation.once("error", reject); reservation.listen(0, "127.0.0.1", resolve); });
   const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve)); return port;
 }
-async function runCall({ document, target, binary, body, signal, onUsage = () => {} }) {
+async function runCall({ document, target, binary, body, signal, onUsage = () => {}, sessionId = null }) {
   signal?.throwIfAborted();
   if (typeof binary !== "string" || !path.isAbsolute(binary)) throw new Error("FIXED_TASK_CORE_REQUIRED");
   const stat = await fs.stat(binary); if (!stat.isFile()) throw new Error("FIXED_TASK_CORE_REQUIRED");
@@ -28,7 +28,7 @@ async function runCall({ document, target, binary, body, signal, onUsage = () =>
   try {
     const port = await freePort(), managementKey = crypto.randomBytes(24).toString("hex"), clientKey = crypto.randomBytes(24).toString("hex");
     const authDirectory = path.join(directory, "auths"); await fs.mkdir(authDirectory, { mode: 0o700 });
-    const isolated = isolatedConfig(document, target, { port, managementKey, clientKey, directory: authDirectory });
+    const isolated = isolatedConfig(document, target, { port, managementKey, clientKey, directory: authDirectory, sessionId });
     const file = path.join(directory, "config.yaml"); await fs.writeFile(file, YAML.stringify(isolated.config), { mode: 0o600 });
     child = spawn(binary, ["-config", file, "-local-model"], { cwd: directory, stdio: "ignore", windowsHide: true }); children.add(child);
     let spawnFailure; child.once("error", error => { spawnFailure = error; });

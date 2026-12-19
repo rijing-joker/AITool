@@ -1,5 +1,6 @@
 // Bounded streaming text probe. Health has no analytics side effects.
 const { jsonHasText, hasError, createDecoder, createBudgetEvidence } = require("./health-stream");
+const session = require("../commandcode-session");
 const MAX_STREAM_BYTES = 256 * 1024;
 const MAX_PROBE_CONCURRENCY = 4;
 const SUPPORTED_PROTOCOLS = new Set(["openai-chat", "openai-responses", "claude", "gemini", "interactions"]);
@@ -61,9 +62,13 @@ async function probe(request, { signal } = {}) {
     const startedAt = process.hrtime.bigint();
     const elapsed = () => Math.max(1, Math.round(Number(process.hrtime.bigint() - startedAt) / 1e6));
     let response;
+    // Probes reach the provider directly, so the core's session rule cannot
+    // cover Command Code; a fresh conversation id is sent unless one is set.
+    let header = { ...(request?.header || {}) };
+    if (session.isCommandCodeUrl(parsed) && session.headerValue(header) == null) header = session.withSessionHeader(header);
     try {
       response = await doFetch(parsed, {
-        method: "POST", headers: { ...(request?.header || {}) }, body: data,
+        method: "POST", headers: header, body: data,
         signal: controller.signal, redirect: "manual", ...(dispatcher ? { dispatcher } : {}),
       });
     } catch (error) {
@@ -71,7 +76,18 @@ async function probe(request, { signal } = {}) {
       throw new Error(`Health check request failed: ${error?.cause?.code || error?.message || error}`);
     }
     // Do not echo an upstream body: it can contain credentials or prompts.
-    if (!response.ok) { await response.body?.cancel(); throw new Error(`Upstream returned HTTP ${response.status}`); }
+    if (!response.ok) {
+      const status = response.status;
+      let refused = "";
+      if (status === 400 && response.body) {
+        const refusalReader = response.body.getReader();
+        try { const chunk = await refusalReader.read(); if (!chunk.done) refused = new TextDecoder().decode(chunk.value); }
+        catch { refused = ""; }
+        finally { await refusalReader.cancel().catch(() => {}); }
+      } else await response.body?.cancel();
+      if (session.isSessionRequired(status, refused)) throw new Error("Upstream requires a Command Code session id (session_id_required)");
+      throw new Error(`Upstream returned HTTP ${status}`);
+    }
     const contentType = response.headers.get("content-type") || "";
     if (!isStreamingContentType(contentType)) { await response.body?.cancel(); throw new Error("Upstream did not return a streaming response; time to first token cannot be measured"); }
     reader = response.body.getReader();

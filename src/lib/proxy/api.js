@@ -1166,6 +1166,14 @@ async function handleProxyApiRequest(req, res, url, ctx) {
         timeoutMs,
         ifMatch: body.ifMatch,
       };
+      // Command Code upstreams need the core's session rule from their first
+      // request, so it is added as the group is saved instead of at the next
+      // start. Only a core that understands dynamic header values gets it.
+      const keyFamily = verb !== "GET" && /^\/?config\/api-keys\/(openai-compatibility|claude|codex)(?:\/\d+)?$/.exec(route);
+      if (keyFamily && body.body != null) {
+        const session = require("../commandcode-session");
+        if (session.coreSupportsRule(await management.probeServerVersion())) options.body = session.withGroupRules(keyFamily[1], body.body).value;
+      }
       let result = await management.request(verb, `/v8/management/${route.replace(/^\/+/, "")}`, options);
       // Older cores expose plugin operations only on the legacy namespace.
       // Never retry permission, account or upstream failures on another route.

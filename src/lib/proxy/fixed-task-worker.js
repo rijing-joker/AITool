@@ -10,6 +10,8 @@ async function run(spec) {
   if (busy) return; busy = true; controller = new AbortController();
   if (!Number.isInteger(spec.repeats) || spec.repeats < 1 || spec.repeats > 3 || !Number.isInteger(spec.timeoutMs) || spec.timeoutMs < 1000 || spec.timeoutMs > 60000) throw new Error("FIXED_TASK_INVALID_OPTIONS");
   let sent = Promise.resolve(), completed = 0;
+  // One conversation id for the whole job; a Command Code target carries it on every call.
+  const sessionId = crypto.randomUUID();
   try {
     for (let repeat = 0; repeat < spec.repeats; repeat++) for (const task of protocol.TASKS) {
       if (controller.signal.aborted) break;
@@ -18,7 +20,7 @@ async function run(spec) {
         const callId = crypto.randomUUID(), signal = AbortSignal.any([controller.signal, AbortSignal.timeout(spec.timeoutMs)]), startedAt = new Date().toISOString();
         await post({ event: "call-start", callId, taskId, task: task.id, repeat: repeat + 1, turn, startedAt });
         let result, failure;
-        try { result = await runtime.runCall({ document: spec.document, target: spec.target, binary: spec.binary, body: protocol.request(task, spec.target.model, history), signal,
+        try { result = await runtime.runCall({ document: spec.document, target: spec.target, binary: spec.binary, body: protocol.request(task, spec.target.model, history), signal, sessionId,
           onUsage: record => { sent = sent.then(() => post({ event: "usage", callId, record })); } }); }
         catch (error) { failure = error; }
         await sent;

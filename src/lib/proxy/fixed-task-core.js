@@ -1,5 +1,6 @@
 "use strict";
 const { createDecoder, hasError } = require("./health-stream");
+const session = require("../commandcode-session");
 const SECTIONS = new Set(["openai-compatibility", "codex", "claude", "gemini", "xai", "meta", "vertex", "interactions"]);
 function select(document, target) {
   if (!document || document["config-version"] !== 8 || !SECTIONS.has(target?.section)) throw new Error("FIXED_TASK_NATIVE_CONFIG_REQUIRED");
@@ -13,14 +14,17 @@ function select(document, target) {
   const prefix = typeof group.prefix === "string" && group.prefix.trim() ? group.prefix.trim().replace(/\/$/, "") + "/" : "";
   return { group, key, model, routeModel: prefix + target.model, nativeIndex: key.auth_index || key["auth-index"] || null };
 }
-function isolatedConfig(document, target, { port, managementKey, clientKey, directory }) {
+function isolatedConfig(document, target, { port, managementKey, clientKey, directory, sessionId = null }) {
   const selected = select(document, target), clone = structuredClone(selected.group);
   const key = structuredClone(selected.key); for (const field of ["auth_index", "auth-index", "test-model", "testModel"]) delete key[field];
   for (const field of ["auth_index", "auth-index", "test-model", "testModel"]) delete clone[field];
   clone.keys = [key]; clone["request-retry"] = 0;
+  // A private core serves this job alone, so Command Code gets a plain
+  // conversation id instead of the rule the shared core expands.
+  const group = session.withStaticSession(target.section, clone, sessionId);
   const cfg = { "config-version": 8, server: { host: "127.0.0.1", port },
     management: { "secret-key": managementKey, "allow-remote": false, "disable-control-panel": true, "disable-auto-update-panel": true },
-    access: { "api-keys": [clientKey] }, oauth: { "auth-dir": directory }, "api-keys": { [target.section]: [clone] },
+    access: { "api-keys": [clientKey] }, oauth: { "auth-dir": directory }, "api-keys": { [target.section]: [group] },
     requests: { ...structuredClone(document.requests || {}), streaming: { ...structuredClone(document.requests?.streaming || {}), "bootstrap-retries": 0 }, "passthrough-headers": false },
     upstream: structuredClone(document.upstream || {}), models: structuredClone(document.models || {}), payload: structuredClone(document.payload || {}),
     routing: { retry: { "request-retry": 0 }, "session-affinity-rebind-on": "never" },
@@ -30,7 +34,14 @@ function isolatedConfig(document, target, { port, managementKey, clientKey, dire
 // Accept only complete Chat stream observations. No transport bytes or response
 // bodies are returned as saved facts; content/tool messages remain in memory.
 async function readChat(response, { signal, maxBytes = 256 * 1024, onFirst } = {}) {
-  if (!response.ok) { await response.body?.cancel(); const error = new Error("FIXED_TASK_HTTP_ERROR"); error.status = response.status; throw error; }
+  if (!response.ok) {
+    // A refusal is read only far enough to name it; the text is never saved.
+    const status = response.status;
+    const text = status === 400 ? await peekBody(response) : "";
+    if (status !== 400) await response.body?.cancel();
+    const refused = status === 400 && session.isSessionRequired(400, text);
+    const error = new Error(refused ? "FIXED_TASK_SESSION_ID_REQUIRED" : "FIXED_TASK_HTTP_ERROR"); error.status = status; throw error;
+  }
   if (!/text\/event-stream/i.test(response.headers.get("content-type") || "")) { await response.body?.cancel(); throw new Error("FIXED_TASK_STREAM_REQUIRED"); }
   const reader = response.body.getReader(), decoder = createDecoder("text/event-stream"), calls = new Map();
   let bytes = 0, content = "", model = null, finish = null, usage = null, first = false;
@@ -62,5 +73,18 @@ async function readChat(response, { signal, maxBytes = 256 * 1024, onFirst } = {
     if (!finish) throw new Error("FIXED_TASK_TRUNCATED_STREAM");
     return { content, calls: [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, call]) => call), model, finish, usage };
   } finally { await reader.cancel().catch(() => {}); }
+}
+async function peekBody(response, limit = 4096) {
+  const reader = response.body?.getReader?.(); if (!reader) return "";
+  const decoder = new TextDecoder(); let text = "", bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      bytes += value.byteLength; text += decoder.decode(value, { stream: true });
+      if (bytes >= limit) break;
+    }
+  } catch { return ""; }
+  finally { await reader.cancel().catch(() => {}); }
+  return text.slice(0, limit);
 }
 module.exports = { select, isolatedConfig, readChat };

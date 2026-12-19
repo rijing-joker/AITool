@@ -84,25 +84,30 @@ test("MODEL_PRICING + getModelPricing are byte-identical across all 5 edge files
   }
 });
 
-test("Gemini introductory pricing expires for reasoning suffixes in every edge function", () => {
-  const { getRowPricing: localPricing } = require("../src/lib/pricing");
-  const before = "2026-12-31T23:59:59.999Z", after = "2027-01-01T00:00:00Z";
-  for (const name of [CANONICAL, ...MIRRORS]) {
-    const { code } = transformSync(extractBlock(name), { loader: "ts", target: "es2020" });
-    const edgePricing = vm.runInNewContext(`${code}\ngetModelPricing;`);
-    for (const version of ["3.6", "3.7", "3.8"]) for (const suffix of ["", "-thinking", "-high", "-thinking-high"]) {
-      const model = `gemini-${version}-flash${suffix}`;
-      for (const hour_start of [before, after]) {
-        const expected = localPricing({ source: "antigravity", model, hour_start });
-        const actual = edgePricing(model, "antigravity", Date.parse(hour_start));
-        assert.equal(expected.input, hour_start === before ? 0.75 : 0, model);
-        assert.equal(actual.input, expected.input, `${name}: ${model} at ${hour_start}`);
-        assert.equal(actual.output, expected.output, `${name}: ${model} at ${hour_start}`);
+test("Gemini introductory pricing ends for reasoning suffixes in every edge function and falls to the standard list", () => {
+    const { getRowPricing: localPricing } = require("../src/lib/pricing");
+    const before = "2026-12-31T23:59:59.999Z", after = "2027-01-01T00:00:00Z";
+    // Introductory $0.75/$3.75/$0.075 through 2026-12-31, then the published
+    // standard list $1.50/$7.50/$0.15 (cloud.google.com/model-garden/pricing).
+    const standard = { [before]: { input: 0.75, output: 3.75, cache_read: 0.075 }, [after]: { input: 1.5, output: 7.5, cache_read: 0.15 } };
+    for (const name of [CANONICAL, ...MIRRORS]) {
+      const { code } = transformSync(extractBlock(name), { loader: "ts", target: "es2020" });
+      const edgePricing = vm.runInNewContext(`${code}\ngetModelPricing;`);
+      for (const version of ["3.6", "3.7", "3.8"]) for (const suffix of ["", "-thinking", "-high", "-thinking-high"]) {
+        const model = `gemini-${version}-flash${suffix}`;
+        for (const hour_start of [before, after]) {
+          const expected = localPricing({ source: "antigravity", model, hour_start });
+          const actual = edgePricing(model, "antigravity", Date.parse(hour_start));
+          assert.equal(expected.input, standard[hour_start].input, model);
+          assert.equal(actual.input, expected.input, `${name}: ${model} at ${hour_start}`);
+          assert.equal(actual.output, expected.output, `${name}: ${model} at ${hour_start}`);
+          assert.equal(actual.cache_read, standard[hour_start].cache_read, `${name}: ${model} at ${hour_start}`);
+        }
       }
+      assert.equal(edgePricing("gemini-3.5-flash-thinking", "antigravity", Date.parse(after)).input, 1.5);
     }
-    assert.equal(edgePricing("gemini-3.5-flash-thinking", "antigravity", Date.parse(after)).input, 1.5);
-  }
-});
+  });
+
 
 test("reviewed OpenCode free IDs retain zero prices across local and every edge table", () => {
   const { VERIFIED_FREE_IDS } = require("../src/lib/proxy/opencode-free/catalog");

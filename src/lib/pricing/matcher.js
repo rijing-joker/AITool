@@ -104,8 +104,8 @@ function normalizeClaudeModel(model) {
     .replace(/^-+|-+$/g, "")
     .replace(/-{2,}/g, "-");
 
-  if (/^claude-(sonnet|opus|haiku|fable)-\d+\.\d+/.test(m)) {
-    return m.replace(/^(claude-(?:sonnet|opus|haiku|fable)-\d+)\.(\d+)/, "$1-$2");
+  if (/^claude-(sonnet|opus|haiku|fable|mythos)-\d+\.\d+/.test(m)) {
+    return m.replace(/^(claude-(?:sonnet|opus|haiku|fable|mythos)-\d+)\.(\d+)/, "$1-$2");
   }
   if (/^(sonnet|opus|haiku)-\d+[.-]\d+/.test(m)) {
     return m
@@ -255,11 +255,16 @@ function lookupContainedExactCaseInsensitive(table, model) {
     // is a separate SKU from Opus 5). Dated and provider suffixes still work.
     const suffix = lower.slice(start + key.length);
     if (/^[.\d]/.test(suffix)) continue;
-    // Alternate SKU markers (preview/next/exp/…) must not inherit the base
-    // exact rate, including when they follow a date snapshot
+    // Alternate SKU markers (preview/next/exp/fast/…) must not inherit the
+    // base exact rate, including when they follow a date snapshot
     // (`qwen3.8-max-2026-09-02-preview`, `qwen3-8-max-0902-preview`).
-    // Plain dated (-0902 / -YYYY-MM-DD) and provider-qualified suffixes still match.
-    if (/(?:^|-)(?:preview|next|exp|experimental|beta|alpha)(?:-|$)/.test(suffix)) continue;
+    // `-fast` is a separate 2x SKU for Fable/Opus, not a dated or provider
+    // suffix: without it the longer provider-qualified base key
+    // (`anthropic/claude-fable-5-2`) wins contained matching over the bare
+    // `claude-fable-5-2-fast` exact key, and the fast id bills at the
+    // standard rate. Plain dated (-0902 / -YYYY-MM-DD) and provider-qualified
+    // suffixes still match.
+    if (/(?:^|-)(?:preview|next|exp|experimental|beta|alpha|fast)(?:-|$)/.test(suffix)) continue;
     return table[key];
   }
   return null;
@@ -277,11 +282,18 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
     typeof source === "string" ? SOURCE_MODEL_NORMALIZERS[source.toLowerCase()] : null;
   const lookupModel = normalize ? normalize(model) : model;
   const lower = lookupModel.toLowerCase();
-  const flashId = stripReasoningSuffix(lower.split("/").pop());
-  if (/^gemini-3\.[876]-flash$/.test(flashId) && curated.exact?.[flashId]?.valid_until &&
-      atMs > Date.parse(curated.exact[flashId].valid_until)) return { hit: false, source: "expired", value: null };
-  if (/^gemini-3\.[5-8]-flash-/.test(flashId) && !curated.exact?.[flashId] && !litellm?.[flashId]) return { hit: false, source: "miss", value: null };
+  // Reasoning suffixes and dash-normalized spellings (gemini-3-8-flash) name
+  // the same dated entry as the dotted id.
   const dotForm = buildDotRestoredModel(lookupModel);
+  const flashId = stripReasoningSuffix((dotForm || lower).split("/").pop());
+  const flashEntry = /^gemini-3\.[876]-flash$/.test(flashId) ? curated.exact?.[flashId] : null;
+  if (flashEntry?.valid_until && atMs > Date.parse(flashEntry.valid_until)) {
+    return flashEntry.after_valid_until
+      ? { hit: true, source: "curated:exact", value: flashEntry.after_valid_until }
+      : { hit: false, source: "expired", value: null };
+  }
+  // -free continues to the shared free-suffix rule so it keeps that status.
+  if (/^gemini-3\.[5-8]-flash-/.test(flashId) && !flashId.endsWith("-free") && !curated.exact?.[flashId] && !litellm?.[flashId]) return { hit: false, source: "miss", value: null };
 
   // 0. CURATED source exact. Source-specific prices apply only to their source,
   // preventing collisions with public prices for same-named models from other CLIs.
@@ -317,6 +329,12 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
   }
   const rawLive = lookupExactCaseInsensitive(litellm, model);
   if (rawLive) return { hit: true, source: "litellm:exact", value: rawLive };
+  // Official API id qwen4-max only. The optional dated suffix is for
+  // provider-qualified snapshots of that exact SKU; -preview, -plus,
+  // -flash and any other qwen4-* suffix must not inherit the Max API rate.
+  if (/(?:^|\/)qwen4-max(?:-\d{4}-\d{2}-\d{2})?$/.test(lower.trim()) && curated.exact?.["qwen4-max"]) {
+    return { hit: true, source: "curated:exact", value: curated.exact["qwen4-max"] };
+  }
   const { knownPricingAliases, blocksFamilyFallback } = require("./lookup-aliases");
   if (blocksFamilyFallback(model)) return { hit: false, source: "miss", value: null };
   for (const alias of knownPricingAliases(model)) {
@@ -331,6 +349,21 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
       const expired = entry.valid_until && atMs > Date.parse(entry.valid_until);
       if (expired && !entry.after_valid_until) return { hit: false, source: "expired", value: null };
       return { hit: true, source: "curated:exact", value: expired ? entry.after_valid_until : entry };
+    }
+  }
+  // Gemini 4 Neon and Gemini Helium Standard rates are flat across the
+  // published thinking levels and provider-qualified ids. Any other suffix
+  // (-preview, -lite, -batch, a dated snapshot) names another SKU: stop here
+  // so contained/fuzzy matching cannot hand it the Standard rate. Cline's
+  // gateway namespaces fall through to their zero-rate fuzzy rules.
+  const clineGateway = /(?:^|\/)cline-(?:free|pass)\//.test(model.toLowerCase()) || /cline-(?:free|pass)[/-]/.test(lower);
+  const geminiStandard = !clineGateway && lower.trim().match(/(?:^|[^a-z0-9])(gemini-4[.-]neon|gemini-helium)(.*)$/);
+  if (geminiStandard) {
+    // -free continues to the shared free-suffix rule so it keeps that status.
+    if (geminiStandard[2] !== "-free") {
+      if (!/^(?:-(?:minimal|low|medium|high|xhigh))?$/.test(geminiStandard[2])) return { hit: false, source: "miss", value: null };
+      const entry = curated.exact?.[geminiStandard[1].replace("4.", "4-")];
+      if (entry) return { hit: true, source: "curated:exact", value: entry };
     }
   }
 
@@ -382,6 +415,13 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
   if (/(?:^|\/)claude-fable-latest(?:$|[^a-z0-9])/.test(lower)) {
     return { hit: false, source: "miss", value: null };
   }
+  // Floating Mythos aliases (`claude-mythos-latest`) and the preview SKU
+  // (`claude-mythos-preview`) are not pinned to a versioned list rate. Stop
+  // here, after the exact lookups, so the mythos fuzzy needles below cannot
+  // price them.
+  if (/(?:^|\/)claude-mythos-(?:latest|preview)(?:$|[^a-z0-9])/.test(lower)) {
+    return { hit: false, source: "miss", value: null };
+  }
   // Parser stores bare `k2.8`; raw `kimicoding` / `kimi-k2.8` / `kimicoding/k2.8` may still
   // appear in lookups, including dash-normalized `kimi-k2-8` forms. Check the fuzzy
   // dot-restored form too, since that matcher would otherwise rejoin `k2-8` → `k2.8`.
@@ -421,13 +461,20 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
       if (!match || !ref) continue;
       const needle = match.toLowerCase();
       if (!curated.exact[ref]) continue;
-      if (fuzzyContains(lower, needle)) {
+      // The bare mythos-5 needle also refuses a following hyphen: mythos-5-1,
+      // mythos-5-20 and dated ids are other versions, not Mythos 5.
+      const tight = needle === "mythos-5";
+      if (fuzzyContains(lower, needle, tight)) {
         return { hit: true, source: "curated:fuzzy", value: curated.exact[ref] };
       }
-      if (dotForm && fuzzyContains(dotForm, needle)) {
+      if (dotForm && fuzzyContains(dotForm, needle, tight)) {
         return { hit: true, source: "curated:fuzzy", value: curated.exact[ref] };
       }
-      if (/^fable-5[.-]2(?:-fast)?$/.test(needle) && fuzzyContains(lower.replace(/[^a-z0-9.]+/g, "-"), needle)) {
+      // Display names ("Claude Mythos 5.2", "Mythos 5.2 Fast") only reach
+      // this scan when no source normalizer ran. Fold spaces for the pinned
+      // version-bounded needles only — a general fold would price unrelated
+      // display names.
+      if (/^(?:fable-5[.-]2|mythos-5(?:[.-][12])?)(?:-fast)?$/.test(needle) && fuzzyContains(lower.replace(/[^a-z0-9.]+/g, "-"), needle, tight)) {
         return { hit: true, source: "curated:fuzzy", value: curated.exact[ref] };
       }
     }
@@ -480,12 +527,14 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
 // a longer number or dotted segment — "haiku-5-5" inside "claude-haiku-5-50",
 // "gpt-5.1" inside "gpt-5.10" — would price an unknown version with the
 // needle's rate. Dashes stay open so dated/variant suffixes ("…-20241022",
-// "glm-5.1-0") keep resolving. Same rule as lookupContainedExactCaseInsensitive.
-function fuzzyContains(haystack, needle) {
+// "glm-5.1-0") keep resolving, unless `tight` closes them for a needle whose
+// hyphenated continuations are other versions ("mythos-5-1", "mythos-5-20").
+// Same rule as lookupContainedExactCaseInsensitive.
+function fuzzyContains(haystack, needle, tight = false) {
   let at = haystack.indexOf(needle);
   while (at !== -1) {
     const next = haystack[at + needle.length];
-    if (next === undefined || !/[\d.]/.test(next)) return true;
+    if (next === undefined || !(tight ? /[\d.-]/ : /[\d.]/).test(next)) return true;
     at = haystack.indexOf(needle, at + 1);
   }
   return false;

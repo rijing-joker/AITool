@@ -7,9 +7,9 @@
   },
   "exact": {
     "gemini-3.5-flash": {"input": 1.5, "output": 9, "cache_read": 0.15, "note": "Standard USD/MTok. Imported from TokenTracker 42102e024e88, which cites Google pricing verified 2026-11-08. 3.6/3.7/3.8 Flash introductory rate ends 2026-12-31; expiry is enforced. Direct official-page verification was unavailable in this environment."},
-    "gemini-3.6-flash": {"input": 0.75, "output": 3.75, "cache_read": 0.075, "valid_until": "2026-12-31T23:59:59.999Z", "note": "Standard USD/MTok. Imported from TokenTracker 42102e024e88, which cites Google pricing verified 2026-11-08. 3.6/3.7/3.8 Flash introductory rate ends 2026-12-31; expiry is enforced. Direct official-page verification was unavailable in this environment."},
-    "gemini-3.7-flash": {"input": 0.75, "output": 3.75, "cache_read": 0.075, "valid_until": "2026-12-31T23:59:59.999Z", "note": "Standard USD/MTok. Imported from TokenTracker 42102e024e88, which cites Google pricing verified 2026-11-08. 3.6/3.7/3.8 Flash introductory rate ends 2026-12-31; expiry is enforced. Direct official-page verification was unavailable in this environment."},
-    "gemini-3.8-flash": {"input": 0.75, "output": 3.75, "cache_read": 0.075, "valid_until": "2026-12-31T23:59:59.999Z", "note": "Standard USD/MTok. Imported from TokenTracker 42102e024e88, which cites Google pricing verified 2026-11-08. 3.6/3.7/3.8 Flash introductory rate ends 2026-12-31; expiry is enforced. Direct official-page verification was unavailable in this environment."},
+    "gemini-3.6-flash": {"input": 0.75, "output": 3.75, "cache_read": 0.075, "valid_until": "2026-12-31T23:59:59.999Z", "after_valid_until": {"input": 1.5, "output": 7.5, "cache_read": 0.15}, "note": "Standard USD/MTok. Imported from TokenTracker 42102e024e88, which cites Google pricing verified 2026-11-08. Introductory $0.75/$3.75/$0.075 (input/output/cache read) through 2026-12-31; from 2027-01-01 the published standard list is $1.50/$7.50/$0.15 (after_valid_until), verified 2026-12-19 at https://cloud.google.com/model-garden/pricing (Global, Standard) and https://aistudio.google.com/docs/pricing . Expiry and the successor price are enforced by event date. No published per-token cache-write rate; context-cache storage ($0.50 rising to $1.00 per 1M tokens per hour on 2027-01-01) cannot fit this entry."},
+    "gemini-3.7-flash": {"input": 0.75, "output": 3.75, "cache_read": 0.075, "valid_until": "2026-12-31T23:59:59.999Z", "after_valid_until": {"input": 1.5, "output": 7.5, "cache_read": 0.15}, "note": "Standard USD/MTok. Imported from TokenTracker 42102e024e88, which cites Google pricing verified 2026-11-08. Introductory $0.75/$3.75/$0.075 (input/output/cache read) through 2026-12-31; from 2027-01-01 the published standard list is $1.50/$7.50/$0.15 (after_valid_until), verified 2026-12-19 at https://cloud.google.com/model-garden/pricing (Global, Standard). The AI Studio pricing page no longer lists 3.7 Flash: it is deprecated and its requests route to gemini-3.8-flash (https://aistudio.google.com/docs/deprecations). Expiry and the successor price are enforced by event date. No published per-token cache-write rate."},
+    "gemini-3.8-flash": {"input": 0.75, "output": 3.75, "cache_read": 0.075, "valid_until": "2026-12-31T23:59:59.999Z", "after_valid_until": {"input": 1.5, "output": 7.5, "cache_read": 0.15}, "note": "Standard USD/MTok. Imported from TokenTracker 42102e024e88, which cites Google pricing verified 2026-11-08. Introductory $0.75/$3.75/$0.075 (input/output/cache read) through 2026-12-31; from 2027-01-01 the published standard list is $1.50/$7.50/$0.15 (after_valid_until), verified 2026-12-19 at https://cloud.google.com/model-garden/pricing (Global, Standard) and https://aistudio.google.com/docs/pricing . Expiry and the successor price are enforced by event date. No published per-token cache-write rate; context-cache storage ($0.50 rising to $1.00 per 1M tokens per hour on 2027-01-01) cannot fit this entry."},
     "claude-opus-4-5": {"input": 5, "output": 25, "cache_read": 0.5, "cache_write": 6.25, "note": "Canonical undated Opus 4.5 alias (LiteLLM bare key, sourced from https://platform.claude.com/docs/en/about-claude/pricing, cached 2026-10-31): standard Opus tier $5/$25 per MTok, cache_read 0.1x, cache_write 1.25x — same rates as claude-opus-4-5-20250414. Previously LiteLLM-only; promoted so cloud account views price the bare id (issue #929)."},
     "claude-opus-4-6": {"input": 5, "output": 25, "cache_read": 0.5, "cache_write": 6.25, "note": "Opus 4.6 standard tier (LiteLLM entry sourced from https://platform.claude.com/docs/en/about-claude/pricing, cached 2026-10-31): $5/$25 per MTok, cache_read 0.1x, cache_write 1.25x. The edge table pins the same rate; curated pins it so local billing and -thinking variants no longer depend on LiteLLM fuzzy matching (issue #929)."},
     "claude-sonnet-4-6": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75, "note": "Sonnet 4.6 standard tier (LiteLLM entry sourced from https://platform.claude.com/docs/en/about-claude/pricing, cached 2026-10-31): $3/$15 per MTok, cache_read 0.1x, cache_write 1.25x. The edge table pins the same rate; curated pins it so local billing no longer depends on the LiteLLM cache (issue #929)."},
@@ -149,6 +149,55 @@
       "cache_read": 1,
       "cache_write": 12.5,
       "note": "Fable 5 \u2014 Anthropic's top tier above Opus. Not yet in LiteLLM. $10/$50 per MTok; cache_read 0.1x, cache_write 1.25x. Remove once LiteLLM carries it."
+    },
+    "claude-mythos-5-2": {
+      "input": 8,
+      "output": 40,
+      "cache_read": 0.2,
+      "cache_write": 10,
+      "note": "Source: TokenTracker c2e0585e88, upstream price verification 2026-11-18. Claude Mythos 5.2 standard tier, re-verified 2026-12-19 at https://platform.claude.com/docs/en/about-claude/pricing (limited availability): Base input $8, 5m cache writes $10, cache hits $0.20, output $40 per MTok; the 1-hour write ($16) cannot fit this single field. Official API id claude-mythos-5-2. Channel prefixes (anthropic/, bedrock/, vertex_ai/, azure_ai/, openrouter/, github_copilot/, \u2026) do not change the rate. Fast mode is a separate SKU at $16/$80 \u2014 see claude-mythos-5-2-fast. The page publishes no pay-as-you-go price for claude-mythos-preview and documents no -latest alias; neither is pinned. Version-bounded matchers must not let mythos-5, mythos-5.1, mythos-5-20 or dated ids inherit these 5.2 rates."
+    },
+    "claude-mythos-5.2": {
+      "input": 8,
+      "output": 40,
+      "cache_read": 0.2,
+      "cache_write": 10,
+      "note": "Source: TokenTracker c2e0585e88, upstream price verification 2026-11-18. Dotted spelling of claude-mythos-5-2. Same standard-tier rates. Its own exact key for lookups that never run the Claude normalizer (the edge tables have none)."
+    },
+    "claude-mythos-5-2-fast": {
+      "input": 16,
+      "output": 80,
+      "cache_read": 0.4,
+      "cache_write": 20,
+      "note": "Source: TokenTracker c2e0585e88, upstream price verification 2026-11-18. Claude Mythos 5.2 fast mode, official id claude-mythos-5-2-fast (also speed=fast on the Claude API). Input/output are the published fast rates, 2x standard: $16 / $80 per MTok, re-verified 2026-12-19 at https://platform.claude.com/docs/en/about-claude/pricing and https://platform.claude.com/docs/en/build-with-claude/fast-mode. Those pages publish no standalone fast-mode cache dollar amounts; they say prompt-caching multipliers apply on top of fast-mode pricing, so cache_read/cache_write apply the Mythos 5.2 standard multipliers to the fast input price (0.025x \u2192 $0.40, 5-minute 1.25x \u2192 $20), as claude-fable-5-2-fast does. The 1-hour fast write cannot fit this single field. Do not bill this id at the $8/$40 standard rate."
+    },
+    "claude-mythos-5.2-fast": {
+      "input": 16,
+      "output": 80,
+      "cache_read": 0.4,
+      "cache_write": 20,
+      "note": "Source: TokenTracker c2e0585e88, upstream price verification 2026-11-18. Dotted spelling of claude-mythos-5-2-fast. Same fast-mode rates. Its own exact key because the dotted form is not rewritten to the hyphenated one on every lookup path."
+    },
+    "claude-mythos-5-1": {
+      "input": 10,
+      "output": 50,
+      "cache_read": 0.25,
+      "cache_write": 12.5,
+      "note": "Source: TokenTracker c2e0585e88, upstream price verification 2026-11-18. Claude Mythos 5.1 standard tier, re-verified 2026-12-19 at https://platform.claude.com/docs/en/about-claude/pricing (limited availability): Base input $10, 5m cache writes $12.50, cache hits $0.25, output $50 per MTok; the 1-hour write ($20) cannot fit this single field. Official API id claude-mythos-5-1. Must not inherit Mythos 5.2 or Mythos 5 rates."
+    },
+    "claude-mythos-5.1": {
+      "input": 10,
+      "output": 50,
+      "cache_read": 0.25,
+      "cache_write": 12.5,
+      "note": "Source: TokenTracker c2e0585e88, upstream price verification 2026-11-18. Dotted spelling of claude-mythos-5-1. Same official Mythos 5.1 rates."
+    },
+    "claude-mythos-5": {
+      "input": 10,
+      "output": 50,
+      "cache_read": 1,
+      "cache_write": 12.5,
+      "note": "Source: TokenTracker c2e0585e88, upstream price verification 2026-11-18. Claude Mythos 5 standard tier, re-verified 2026-12-19 at https://platform.claude.com/docs/en/about-claude/pricing (limited availability): Base input $10, 5m cache writes $12.50, cache hits $1, output $50 per MTok; the 1-hour write ($20) cannot fit this single field. Official API id claude-mythos-5. cache_read is 0.1x here, unlike Mythos 5.1/5.2. mythos-5.1, mythos-5-2, mythos-5-20 and dated ids must not inherit this entry."
     },
     "claude-opus-5": {
       "input": 5,
@@ -367,6 +416,20 @@
       "cache_write": 0,
       "note": "USD/MTok Standard, verified 2026-11-18 at https://cursor.com/docs/models/gemini-4-hydrogen . All four effort levels share this rate; no cache-write price. API-equivalent estimate, not subscription quota."
     },
+    "gemini-4-neon": {
+      "input": 3,
+      "output": 15,
+      "cache_read": 0.15,
+      "cache_write": 0,
+      "note": "Source: TokenTracker fea3574, upstream price verification 2026-11-19. Google Gemini 4 Neon Standard paid-tier list rate, re-verified 2026-12-19 at https://aistudio.google.com/docs/pricing : Input $3.00, Output (including thinking tokens) $15.00, Context caching $0.15 per MTok, flat across the 1M context window; no free tier. Implicit caching only (explicit caching is not supported), so cache_write is 0. Published thinking levels share this rate. Batch, Flex and Priority are separate delivery rates and are not represented."
+    },
+    "gemini-helium": {
+      "input": 1.5,
+      "output": 7.5,
+      "cache_read": 0.075,
+      "cache_write": 0,
+      "note": "Source: TokenTracker a4f93d3, upstream price verification 2026-12-19. Google Gemini Helium Standard paid-tier list rate, re-verified 2026-12-19 at https://aistudio.google.com/docs/pricing : Input $1.50, Output (including thinking tokens) $7.50, Context caching $0.075 per MTok, flat across the 1M context window; succeeds gemini-4-hydrogen. Implicit caching only, so cache_write is 0. Published thinking levels (minimal/low/medium/high/xhigh) share this rate. Batch, Flex and Priority are not represented."
+    },
     "muse-wonder-1.0": {
       "input": 4,
       "output": 20,
@@ -398,6 +461,27 @@
       "output": 1.2,
       "cache_read": 0.06,
       "cache_write": 0
+    },
+    "MiniMax-M4": {
+      "input": 0.8,
+      "output": 3.1,
+      "cache_read": 0.05,
+      "cache_write": 0.8,
+      "note": "Source: TokenTracker 4a7f4a9. Input $0.80 / Output $3.10 / Prompt caching Read $0.05 per MTok, re-verified 2026-12-19 at https://platform.minimax.io/docs/pricing/overview . The page lists no cache-creation price; cache_write mirrors the input rate (upstream convention, not a published figure)."
+    },
+    "MiniMax-M4-Highspeed": {
+      "input": 1.6,
+      "output": 6.2,
+      "cache_read": 0.1,
+      "cache_write": 1.6,
+      "note": "Source: TokenTracker 18d4d78. Input $1.60 / Output $6.20 / Prompt caching Read $0.10 per MTok, re-verified 2026-12-19 at https://platform.minimax.io/docs/pricing/overview . Official id keeps its capitalization (MiniMax-M4-Highspeed); the fuzzy rule matches lowercased ids. The page lists no cache-creation price; cache_write mirrors the input rate (upstream convention, not a published figure)."
+    },
+    "MiniMax-M3.1-Flash": {
+      "input": 0.15,
+      "output": 0.6,
+      "cache_read": 0.015,
+      "cache_write": 0.15,
+      "note": "Source: TokenTracker 4a7f4a9. Input $0.15 / Output $0.60 / Prompt caching Read $0.015 per MTok, re-verified 2026-12-19 at https://platform.minimax.io/docs/pricing/overview . A distinct cheap SKU: the dashed Droid id minimax-m3-1-flash used to inherit MiniMax-M3 rates. The page lists no cache-creation price; cache_write mirrors the input rate (upstream convention, not a published figure)."
     },
     "deepseek-v4-flash": {
       "input": 0.44,
@@ -621,6 +705,24 @@
       "output": 0.5,
       "cache_read": 0.03
     },
+    "glm-5.4": {
+      "input": 1.4,
+      "output": 4.4,
+      "cache_read": 0.26,
+      "note": "Source: TokenTracker e993d1a. Official Z.AI USD pay-as-you-go pricing, re-verified 2026-12-19 at https://docs.z.ai/guides/overview/pricing : GLM-5.4 Input $1.4 / Cached Input $0.26 / Output $4.4 per MTok, cached-input storage limited-time free. Without this key the id fell through to glm-5 ($1/$3.2) or stayed unpriced. BigModel CN prices (CNY 8/28/2) differ and are not mixed in."
+    },
+    "glm-5.3-flashx": {
+      "input": 0.37,
+      "output": 1.25,
+      "cache_read": 0.075,
+      "note": "Source: TokenTracker e993d1a. Official Z.AI USD pay-as-you-go pricing, re-verified 2026-12-19 at https://docs.z.ai/guides/overview/pricing : GLM-5.3-FlashX Input $0.37 / Cached Input $0.075 / Output $1.25 per MTok. A distinct SKU: the substring glm-5.3-flash used to bill it at Flash rates ($0.15/$0.50)."
+    },
+    "glm-5.3-flashx-legal": {
+      "input": 0.37,
+      "output": 1.25,
+      "cache_read": 0.075,
+      "note": "Source: TokenTracker e993d1a. Official Z.AI USD pay-as-you-go pricing, re-verified 2026-12-19 at https://docs.z.ai/guides/overview/pricing : GLM-5.3-FlashX-Legal Input $0.37 / Cached Input $0.075 / Output $1.25 per MTok (Text Models table). Its own key and fuzzy needle so the id never rides on glm-5.3-flash."
+    },
     "glm-5.2": {
       "input": 1.4,
       "output": 4.4,
@@ -759,6 +861,13 @@
       "cache_write": 0,
       "note": "Grok 4.7 Fast as served in Grok Build (model id grok-4.7-build-fast in ZCode). xAI documents it as 2x the standard grok-4.7 token rates, 1.5x for long-context requests: $4 / $1 / $12 per MTok input/cached/output below 200k prompt tokens, $6 / $1.50 / $18 once the prompt reaches 200k (docs.x.ai/developers/pricing, verified 2026-11-03). It is not on the public xAI API and Grok Build's free tier excludes it. Same short-context numbers as cursor-grok-4.7-fast; the Cursor normalizer only rewrites the cursor source, so this id needs its own key. No cache-write rate is published, so cache_write stays 0. The flat rate is the short-context rate; the single-rate table cannot express the long-context tier."
     },
+    "grok-4.7-latest": {
+      "input": 2.0,
+      "output": 6.0,
+      "cache_read": 0.5,
+      "cache_write": 0,
+      "note": "Source: TokenTracker b37fc28. Official xAI alias of grok-4.7 (Aliases: grok-4.7-latest), re-verified 2026-12-19 at https://docs.x.ai/developers/models/grok-4.7 : Standard context Input tokens $2.00 / Cached input tokens $0.50 / Output tokens $6.00 per 1M tokens. Same short-context rates as grok-4.7; its own key because the floating alias was unpriced locally while the edge grok-4.7 matcher already billed it. No cache-write rate is published, so cache_write stays 0."
+    },
     "grok-4.5-build": {
       "input": 2.0,
       "output": 6.0,
@@ -869,6 +978,34 @@
       "match": "fable-5.2",
       "ref": "claude-fable-5.2"
     },
+    {
+      "match": "mythos-5-2-fast",
+      "ref": "claude-mythos-5-2-fast"
+    },
+    {
+      "match": "mythos-5.2-fast",
+      "ref": "claude-mythos-5.2-fast"
+    },
+    {
+      "match": "mythos-5-2",
+      "ref": "claude-mythos-5-2"
+    },
+    {
+      "match": "mythos-5.2",
+      "ref": "claude-mythos-5.2"
+    },
+    {
+      "match": "mythos-5-1",
+      "ref": "claude-mythos-5-1"
+    },
+    {
+      "match": "mythos-5.1",
+      "ref": "claude-mythos-5.1"
+    },
+    {
+      "match": "mythos-5",
+      "ref": "claude-mythos-5"
+    },
     {"match": "gpt-6.1-terra", "ref": "gpt-6.1-terra"},
     {
       "match": "cline-free/",
@@ -941,6 +1078,22 @@
     {
       "match": "claude-opus-4-8",
       "ref": "claude-opus-4-8"
+    },
+    {
+      "match": "minimax-m3.1-flash",
+      "ref": "MiniMax-M3.1-Flash"
+    },
+    {
+      "match": "minimax-m3-1-flash",
+      "ref": "MiniMax-M3.1-Flash"
+    },
+    {
+      "match": "minimax-m4-highspeed",
+      "ref": "MiniMax-M4-Highspeed"
+    },
+    {
+      "match": "minimax-m4",
+      "ref": "MiniMax-M4"
     },
     {
       "match": "minimax-m3",
@@ -1049,6 +1202,18 @@
     {
       "match": "glm-4.6",
       "ref": "glm-4.6"
+    },
+    {
+      "match": "glm-5.4",
+      "ref": "glm-5.4"
+    },
+    {
+      "match": "glm-5.3-flashx-legal",
+      "ref": "glm-5.3-flashx-legal"
+    },
+    {
+      "match": "glm-5.3-flashx",
+      "ref": "glm-5.3-flashx"
     },
     {
       "match": "glm-5.3-flash",

@@ -182,6 +182,19 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cache_read:
   "space-bunny-free": { input: 0, output: 0, cache_read: 0, cache_write: 0 },
   // ── Anthropic Claude ──
   "claude-fable-5": { input: 10, output: 50, cache_read: 1, cache_write: 12.5 },
+  // Mythos family, official rates re-verified 2026-12-19 at
+  // https://platform.claude.com/docs/en/about-claude/pricing. Same
+  // $8/$40/0.20/10 standard and $16/$80/0.4/20 fast rates as Fable 5.2;
+  // Mythos 5.1 is $10/$50 with cache hit $0.25; Mythos 5 is $10/$50 with
+  // cache hit $1. Dotted keys are required: the edge has no Claude
+  // normalizer. No broad mythos fallback and no -latest / -preview pin.
+  "claude-mythos-5-2": { input: 8, output: 40, cache_read: 0.2, cache_write: 10 },
+  "claude-mythos-5.2": { input: 8, output: 40, cache_read: 0.2, cache_write: 10 },
+  "claude-mythos-5-2-fast": { input: 16, output: 80, cache_read: 0.4, cache_write: 20 },
+  "claude-mythos-5.2-fast": { input: 16, output: 80, cache_read: 0.4, cache_write: 20 },
+  "claude-mythos-5-1": { input: 10, output: 50, cache_read: 0.25, cache_write: 12.5 },
+  "claude-mythos-5.1": { input: 10, output: 50, cache_read: 0.25, cache_write: 12.5 },
+  "claude-mythos-5": { input: 10, output: 50, cache_read: 1, cache_write: 12.5 },
   "claude-fable-5-2": { input: 8, output: 40, cache_read: 0.2, cache_write: 10 },
   "claude-fable-5.2": { input: 8, output: 40, cache_read: 0.2, cache_write: 10 },
   "claude-fable-5-2-fast": { input: 16, output: 80, cache_read: 0.4, cache_write: 20 },
@@ -262,6 +275,7 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cache_read:
   // Gemini 3.8/3.7/3.6 Flash Global Standard introductory list rate through
   // 2026-12-31 (issue #1063). Verified from cloud.google.com/model-garden/pricing
   // and aistudio.google.com/docs/pricing. No published per-token cache-write rate.
+  // getModelPricing switches these three ids to the standard list from 2027-01-01.
   "gemini-3.5-flash": { input: 1.5, output: 9, cache_read: 0.15 },
   "gemini-3.8-flash": { input: 0.75, output: 3.75, cache_read: 0.075 },
   "gemini-3.7-flash": { input: 0.75, output: 3.75, cache_read: 0.075 },
@@ -277,6 +291,11 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cache_read:
   "composer-2.5-fast": { input: 3, output: 15, cache_read: 0.5 },
   // Google Gemini 4 Argon (Cursor Other Models / Google introductory list rate)
   "gemini-4-argon": { input: 2, output: 10, cache_read: 0.1, cache_write: 0 },
+  // Gemini 4 Neon / Gemini Helium Standard paid-tier list rates, re-verified
+  // 2026-12-19 at https://aistudio.google.com/docs/pricing. Implicit caching
+  // only, so cache_write is 0; thinking levels share the rate.
+  "gemini-4-neon": { input: 3, output: 15, cache_read: 0.15, cache_write: 0 },
+  "gemini-helium": { input: 1.5, output: 7.5, cache_read: 0.075, cache_write: 0 },
   // ── Moonshot Kimi ──
   "kimi-for-coding": { input: 0.6, output: 2, cache_read: 0.15 },
   "kimi-k2.5": { input: 0.6, output: 2, cache_read: 0.15 },
@@ -307,6 +326,12 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cache_read:
   // (LiteLLM `zai/glm-5.3-flash`: $0.15/$0.50/$0.03 per MTok in/out/cache-read).
   "glm-5.3": { input: 1.4, output: 4.4, cache_read: 0.26 },
   "glm-5.3-flash": { input: 0.15, output: 0.5, cache_read: 0.03 },
+  // GLM-5.4 and GLM-5.3-FlashX/Legal are distinct SKUs (official Z.AI USD rates,
+  // re-verified 2026-12-19 at https://docs.z.ai/guides/overview/pricing); their
+  // matchers must precede glm-5.3-flash / glm-5 below.
+  "glm-5.4": { input: 1.4, output: 4.4, cache_read: 0.26 },
+  "glm-5.3-flashx-legal": { input: 0.37, output: 1.25, cache_read: 0.075 },
+  "glm-5.3-flashx": { input: 0.37, output: 1.25, cache_read: 0.075 },
   "glm-5.2": { input: 1.4, output: 4.4, cache_read: 0.26 },
   "glm-5.1": { input: 1.4, output: 4.4, cache_read: 0.26 },
   "glm-5": { input: 1.0, output: 3.2, cache_read: 0.2 },
@@ -324,6 +349,12 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cache_read:
   "MiniMax-M2.7": { input: 0.3, output: 1.2, cache_read: 0.06, cache_write: 0.375 },
   "MiniMax-M2.7-highspeed": { input: 0.6, output: 2.4, cache_read: 0.06, cache_write: 0.375 },
   "minimax-m3": { input: 0.3, output: 1.2, cache_read: 0.06, cache_write: 0 },
+  // MiniMax-M4 / M4-Highspeed / M3.1-Flash official ids keep their
+  // capitalization; re-verified 2026-12-19 at https://platform.minimax.io/docs/pricing/overview
+  // (no published cache-creation price; cache_write mirrors input).
+  "MiniMax-M4": { input: 0.8, output: 3.1, cache_read: 0.05, cache_write: 0.8 },
+  "MiniMax-M4-Highspeed": { input: 1.6, output: 6.2, cache_read: 0.1, cache_write: 1.6 },
+  "MiniMax-M3.1-Flash": { input: 0.15, output: 0.6, cache_read: 0.015, cache_write: 0.15 },
   "deepseek-v4-flash": { input: 0.44, output: 1.32, cache_read: 0.014, cache_write: 0.44 },
   "deepseek-v4-pro": { input: 1.32, output: 3.96, cache_read: 0.044, cache_write: 1.32 },
   "deepseek-v4-flash-vision-exp": { input: 0.44, output: 1.32, cache_read: 0.014, cache_write: 0.44 },
@@ -345,6 +376,8 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cache_read:
   "cursor-grok-4.7": { input: 2, output: 6, cache_read: 0.5, cache_write: 0 },
   "cursor-grok-4.7-fast": { input: 4, output: 12, cache_read: 1, cache_write: 0 },
   "grok-4.7": { input: 2, output: 6, cache_read: 0.5, cache_write: 0 },
+  // Official xAI alias of grok-4.7 (docs.x.ai/developers/models/grok-4.7).
+  "grok-4.7-latest": { input: 2, output: 6, cache_read: 0.5, cache_write: 0 },
   "grok-4.7-build-fast": { input: 4, output: 12, cache_read: 1, cache_write: 0 },
   "grok-4-0709": { input: 3.00, output: 15.00, cache_read: 0.75 },
   "grok-4": { input: 3.00, output: 15.00, cache_read: 0.75 },
@@ -517,8 +550,13 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
   if (gemini4) return atMs > Date.parse("2026-11-30T23:59:59.999Z")
     ? { input: 4, output: 20, cache_read: 0.2, cache_write: 0 }
     : { input: 2, output: 10, cache_read: 0.1, cache_write: 0 };
-  const flashId = model.toLowerCase().split("/").pop()?.replace(/(?:-(?:thinking|xhigh|high|medium|low|fast))+$/, "");
-  if (/^gemini-3\.[876]-flash$/.test(flashId || "") && atMs > Date.parse("2026-12-31T23:59:59.999Z")) return ZERO_PRICING;
+  // Gemini 3.8/3.7/3.6 Flash: the table holds the introductory list rate
+  // through 2026-12-31; from 2027-01-01 the published standard list applies
+  // ($1.50/$7.50/$0.15, cloud.google.com/model-garden/pricing). Gateway,
+  // -free and AStudio rows still resolve below, so only the rate is dated.
+  const flashStandard = atMs > Date.parse("2026-12-31T23:59:59.999Z")
+    ? { input: 1.5, output: 7.5, cache_read: 0.15 }
+    : null;
   if (!model) return ZERO_PRICING;
   if (source.toLowerCase() === "acode") {
     const normalized = normalizeIFlytekMaasModel(model);
@@ -528,7 +566,8 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
     if (iFlytekMaasPricing) return iFlytekMaasPricing;
   }
   const exact = MODEL_PRICING[model];
-  if (exact) return exact;
+  // Only the dated Flash ids get past the rawExact guard above.
+  if (exact) return flashStandard || exact;
   const lower = model.toLowerCase();
   if (source === "cline" && lower.endsWith(":free")) return ZERO_PRICING;
   // Free gateway SKUs append `-free` to the paid id (deepseek-v4.1-flash-free,
@@ -543,13 +582,27 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
   // reports its own positive cost still wins earlier via
   // SOURCES_WITH_AUTHORITATIVE_COST.
   if (lower.includes("cline-free/") || lower.includes("cline-pass/")) return ZERO_PRICING;
+  // Official API id qwen4-max only: provider-qualified and dated snapshots of
+  // that SKU share its rate; -preview and any other qwen4-* suffix stays
+  // unpriced (blocksFamilyFallback below).
+  if (/(?:^|\/)qwen4-max(?:-\d{4}-\d{2}-\d{2})?$/.test(lower.trim())) return MODEL_PRICING["qwen4-max"];
   if (blocksFamilyFallback(model)) return ZERO_PRICING;
   for (const alias of knownPricingAliases(model)) if (MODEL_PRICING[alias]) return MODEL_PRICING[alias];
   if (/(?:^|\/)claude-fable-latest(?:$|[^a-z0-9])/.test(lower)) return ZERO_PRICING;
+  // Floating -latest alias and the preview SKU publish no pay-as-you-go rate.
+  if (/(?:^|\/)claude-mythos-(?:latest|preview)(?:$|[^a-z0-9])/.test(lower)) return ZERO_PRICING;
   const fable = lower.replace(/[^a-z0-9./]+/g, "-");
   if (/fable-5[.-]2-fast(?:$|[^0-9.])/.test(fable)) return MODEL_PRICING["claude-fable-5-2-fast"];
   if (/fable-5[.-]2(?:$|[^0-9.])/.test(fable)) return MODEL_PRICING["claude-fable-5-2"];
   if (lower.includes("fable")) return MODEL_PRICING["claude-fable-5"];
+  // Mythos family is version-bounded the same way, with no broad mythos
+  // fallback: a generic includes("mythos") would bill Mythos 5 / 5.1 and
+  // unknown SKUs at the 5.2 rate. Bare mythos-5 also refuses a following
+  // hyphen so 5-1 / 5-20 / dated ids cannot inherit Mythos 5.
+  if (/mythos-5[.-]2-fast(?:$|[^0-9.])/.test(fable)) return MODEL_PRICING["claude-mythos-5-2-fast"];
+  if (/mythos-5[.-]2(?:$|[^0-9.])/.test(fable)) return MODEL_PRICING["claude-mythos-5-2"];
+  if (/mythos-5[.-]1(?:$|[^0-9.])/.test(fable)) return MODEL_PRICING["claude-mythos-5-1"];
+  if (/mythos-5(?:$|[^0-9.-])/.test(fable)) return MODEL_PRICING["claude-mythos-5"];
   // Opus 5 fast mode bills at 2x the standard Opus tier ($10/$50), so the
   // -fast matcher must precede both the opus-5 and the generic opus fallback.
   if (/opus-5[.-]5(?:$|[^0-9.])/.test(lower)) return MODEL_PRICING["claude-opus-5-5"];
@@ -584,6 +637,11 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
   if (lower.includes("gpt-5.1")) return MODEL_PRICING["gpt-5.1-codex"];
   if (lower.includes("gpt-5")) return MODEL_PRICING["gpt-5"];
   // gemini-4-argon must precede gemini-3 / gemini-2.5 substring matchers.
+  // Gemini 4 Neon / Gemini Helium Standard: the bare id, published thinking
+  // levels and provider-qualified forms share one flat rate. Any other suffix
+  // (-preview, -lite, -batch, dated) is another SKU and stays unpriced.
+  if (/(?:^|[^a-z0-9])gemini-4[.-]neon(?:-(?:minimal|low|medium|high|xhigh))?$/.test(lower.trim())) return MODEL_PRICING["gemini-4-neon"];
+  if (/(?:^|[^a-z0-9])gemini-helium(?:-(?:minimal|low|medium|high|xhigh))?$/.test(lower.trim())) return MODEL_PRICING["gemini-helium"];
   if (lower.includes("gemini-4-argon") || lower.includes("gemini-4.argon")) return MODEL_PRICING["gemini-4-argon"];
   // Gemini 3.8/3.7/3.6 Flash introductory Standard rates must precede the
   // gemini-3 catch-all (which bills at gemini-3-flash-preview). Alternate
@@ -593,15 +651,20 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
   // Reasoning-effort suffixes (high/medium/low/...) match the local
   // normalizeAntigravityModel strip and keep the published Flash rate.
   if (/gemini-3\.[876]-flash-(?!cyber|tts|lite|image|live|thinking|xhigh|high|medium|low|fast)[a-z0-9]/.test(lower)) return ZERO_PRICING;
-  if (/gemini-3\.8-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return MODEL_PRICING["gemini-3.8-flash"];
-  if (/gemini-3\.7-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return MODEL_PRICING["gemini-3.7-flash"];
-  if (/gemini-3\.6-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return MODEL_PRICING["gemini-3.6-flash"];
+  if (/gemini-3\.8-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return flashStandard || MODEL_PRICING["gemini-3.8-flash"];
+  if (/gemini-3\.7-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return flashStandard || MODEL_PRICING["gemini-3.7-flash"];
+  if (/gemini-3\.6-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return flashStandard || MODEL_PRICING["gemini-3.6-flash"];
   if (/gemini-3\.5-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return MODEL_PRICING["gemini-3.5-flash"];
   // gemini-3 pro tiers (gemini-3-pro, gemini-3.1-pro, -high, -customtools…)
   // must not fall through to the flash rate (4x undercount).
   if (lower.includes("gemini-3") && lower.includes("pro")) return MODEL_PRICING["gemini-3-pro-preview"];
   if (lower.includes("gemini-3")) return MODEL_PRICING["gemini-3-flash-preview"];
   if (lower.includes("gemini-2.5")) return MODEL_PRICING["gemini-2.5-pro"];
+  // MiniMax-M4 / M4-Highspeed / M3.1-Flash are separate SKUs and must precede
+  // the minimax-m3 substring matcher (2x / 4x their rates).
+  if (lower.includes("minimax-m3.1-flash") || lower.includes("minimax-m3-1-flash")) return MODEL_PRICING["MiniMax-M3.1-Flash"];
+  if (lower.includes("minimax-m4-highspeed")) return MODEL_PRICING["MiniMax-M4-Highspeed"];
+  if (lower.includes("minimax-m4")) return MODEL_PRICING["MiniMax-M4"];
   if (lower.includes("minimax-m3")) return MODEL_PRICING["minimax-m3"];
   if (lower.includes("minimax-m2.7-highspeed")) return MODEL_PRICING["MiniMax-M2.7-highspeed"];
   if (lower.includes("minimax-m2.7")) return MODEL_PRICING["MiniMax-M2.7"];
@@ -670,6 +733,11 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
   if (lower.includes("glm-4.7-flash")) return MODEL_PRICING["glm-4.7-flash"];
   if (lower.includes("glm-4.7")) return MODEL_PRICING["glm-4.7"];
   if (lower.includes("glm-4.6")) return MODEL_PRICING["glm-4.6"];
+  // GLM-5.4 and GLM-5.3-FlashX/Legal are separate SKUs: glm-5.4 must precede
+  // glm-5 and the FlashX ids must precede the glm-5.3-flash substring.
+  if (lower.includes("glm-5.4")) return MODEL_PRICING["glm-5.4"];
+  if (lower.includes("glm-5.3-flashx-legal")) return MODEL_PRICING["glm-5.3-flashx-legal"];
+  if (lower.includes("glm-5.3-flashx")) return MODEL_PRICING["glm-5.3-flashx"];
   if (lower.includes("glm-5.3-flash")) return MODEL_PRICING["glm-5.3-flash"];
   if (lower.includes("glm-5.3")) return MODEL_PRICING["glm-5.3"];
   if (lower.includes("glm-5-turbo")) return MODEL_PRICING["glm-5-turbo"];

@@ -85,7 +85,8 @@ async function call(url, options = {}) {
 const FIXTURE = {
   whoami: { org: { id: "org-1" } },
   credits: {
-    credits: { monthlyCredits: 1000, purchasedCredits: 200, freeCredits: 100, planId: "individual-pro-v1" },
+    // Pro grants 80 usage-value credits a month; 60 are left.
+    credits: { monthlyCredits: 60, purchasedCredits: 5, freeCredits: 2, planId: "individual-pro-v1" },
     windowLimits: {
       limited: true,
       fiveHour: { used: 30, cap: 100, resetAt: 1767225600000 },
@@ -261,11 +262,14 @@ test("queries whoami → credits/subscriptions → summary and parses rolling + 
   assert.deepEqual(result.tiers.map((tier) => [tier.id, tier.used_percent]), [
     ["five_hour", 30],
     ["weekly", 40],
-    ["monthly", 300 / 1600 * 100],
+    // Pro credits are usage-value units: 20 of the plan's 80 spent.
+    ["monthly", 25],
   ]);
   assert.equal(result.tiers.at(-1).reset_at, "2026-11-01T00:00:00Z");
-  assert.deepEqual(result.credits, { monthly: 1000, purchased: 200, free: 100, spent: 300 });
-  assert.ok(calls.some((url) => url.includes("/alpha/whoami?limits=1")), "whoami carries limits=1");
+  // Bought/free dollars stay out of the monthly pool and out of the
+  // units-plan credit sum (the card's "Credits" line is dollars only).
+  assert.deepEqual(result.credits, { monthly: 0, purchased: 5, free: 2, spent: 300 });
+  assert.ok(calls.some((url) => url.includes("/v1/whoami?limits=1")), "whoami carries limits=1 on /v1");
   assert.ok(calls.some((url) => url.includes("orgId=org-1")), "billing calls carry the org");
   assert.ok(calls.some((url) => url.includes("since=2026-10-01T00")), "summary is scoped to the period");
 });

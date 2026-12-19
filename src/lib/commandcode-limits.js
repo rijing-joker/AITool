@@ -3,9 +3,14 @@
 // Data source (authoritative, mirrors the CLI's own `/usage` overlay in
 // command-code 1.49.1):
 //
-//   GET https://api.commandcode.ai/alpha/whoami?limits=1
-//   GET https://api.commandcode.ai/alpha/billing/credits[?orgId=...]
-//   GET https://api.commandcode.ai/alpha/billing/subscriptions[?orgId=...]
+// Control-plane routes (command-code 1.96 moved them from /alpha to /v1):
+//
+//   GET https://api.commandcode.ai/v1/whoami?limits=1
+//   GET https://api.commandcode.ai/v1/billing/credits[?orgId=...]
+//   GET https://api.commandcode.ai/v1/billing/subscriptions[?orgId=...]
+//
+// Older servers still answer under /alpha; fetchCommandcodeRoute tries /v1
+// first and falls back to /alpha only when that route is missing (404).
 //
 // with `Authorization: Bearer <apiKey>`. The credits payload carries
 // `windowLimits: { limited, fiveHour: { used, cap, resetAt }, weekly: {...} }`
@@ -139,27 +144,36 @@ function normalizeCommandcodeWindow(raw, windowSeconds) {
 }
 
 // Plan tiers (longest prefix first, mirroring the CLI's own getPlanInfo
-// matching in command-code). Unknown ids -> null, so the Limits panel renders
-// the bare "Command Code" brand (cf. Kimi/Grok — a raw id like
-// `individual-pro-v1` reads as garbage).
+// matching in command-code, and Magpie's cmdPlans): the monthly allowance
+// each plan grants and whether its credits are usage-value units rather
+// than dollars. On Go, GOAT and Pro a credit is not a dollar (a
+// full-allowance model gets $1 of usage per credit, others draw more
+// credits per dollar); Max, Ultra and Teams Pro spend a dollar pool;
+// Provider is pay-as-you-go with no month of credits. Unknown ids -> no
+// label, no allowance, so the Limits panel renders the bare "Command Code"
+// brand (cf. Kimi/Grok — a raw id like `individual-pro-v1` reads as garbage).
 const COMMANDCODE_PLAN_TIERS = [
-  ["individual-pro-v1", "Pro"],
-  ["individual-provider", "Provider"],
-  ["individual-goat", "GOAT"],
-  ["individual-go", "Go"],
-  ["individual-pro", "Pro"],
-  ["individual-max", "Max"],
-  ["individual-ultra", "Ultra"],
-  ["teams-pro", "Teams Pro"],
+  ["individual-pro-v1", "Pro", 80, true],
+  ["individual-provider", "Provider", 0, false],
+  ["individual-goat", "GOAT", 70, true],
+  ["individual-ultra", "Ultra", 300, false],
+  ["individual-max", "Max", 150, false],
+  ["individual-pro", "Pro", 30, true],
+  ["individual-go", "Go", 10, true],
+  ["teams-pro", "Teams Pro", 40, false],
 ];
 
-function deriveCommandcodePlanLabel(rawPlanId) {
-  if (!isNonEmptyString(rawPlanId)) return null;
+function commandcodePlanInfo(rawPlanId) {
+  if (!isNonEmptyString(rawPlanId)) return { label: null, monthly: 0, units: false };
   const normalized = rawPlanId.trim().toLowerCase().replace(/_/g, "-");
-  for (const [prefix, label] of COMMANDCODE_PLAN_TIERS) {
-    if (normalized.startsWith(prefix)) return label;
+  for (const [prefix, label, monthly, units] of COMMANDCODE_PLAN_TIERS) {
+    if (normalized.startsWith(prefix)) return { label, monthly, units };
   }
-  return null;
+  return { label: null, monthly: 0, units: false };
+}
+
+function deriveCommandcodePlanLabel(rawPlanId) {
+  return commandcodePlanInfo(rawPlanId).label;
 }
 
 function normalizeCommandcodeWindowLimits(windowLimits) {
@@ -225,15 +239,44 @@ async function fetchCommandcodeJson({ url, apiKey, fetchImpl, label }) {
     throw error;
   }
   if (!response?.ok) {
-    throw new Error(
+    const error = new Error(
       `CommandCode ${label} request failed (HTTP ${response?.status ?? "?"}).`,
     );
+    error.status = response?.status;
+    throw error;
   }
   try {
     return await response.json();
   } catch {
     throw new Error(`${label} response was not JSON.`);
   }
+}
+
+// Route prefixes in preference order. The fallback never carries a key into
+// a different host: both prefixes resolve against the same validated origin.
+const COMMANDCODE_ROUTE_PREFIXES = ["/v1", "/alpha"];
+
+// Fetch one control-plane route (whoami, billing/*, usage/*), trying /v1
+// first and falling back to /alpha only when /v1 answers 404 (the route is
+// missing). 401/403 keep their AUTH_EXPIRED meaning and every other failure
+// (5xx, transport, malformed JSON) is surfaced without retrying.
+async function fetchCommandcodeRoute({ origin, path, apiKey, fetchImpl, label }) {
+  const suffix = path.startsWith("/") ? path : `/${path}`;
+  let missing = null;
+  for (const prefix of COMMANDCODE_ROUTE_PREFIXES) {
+    try {
+      return await fetchCommandcodeJson({
+        url: `${origin}${prefix}${suffix}`,
+        apiKey,
+        fetchImpl,
+        label,
+      });
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+      missing = error;
+    }
+  }
+  throw missing;
 }
 
 function withOrgParam(route, orgId) {
@@ -256,27 +299,19 @@ async function fetchCommandcodeLimits({
   if (!apiKey) return { configured: false };
 
   const origin = resolveCommandcodeOrigin(baseUrl);
-  const whoami = await fetchCommandcodeJson({
-    url: `${origin}/alpha/whoami?limits=1`,
+  const fetchRoute = (path, label) => fetchCommandcodeRoute({
+    origin,
+    path,
     apiKey,
     fetchImpl,
-    label: "account lookup",
+    label,
   });
+  const whoami = await fetchRoute("/whoami?limits=1", "account lookup");
   const orgId = whoami?.data?.org?.id ?? whoami?.org?.id ?? null;
 
   const [creditsBody, subscriptionBody] = await Promise.all([
-    fetchCommandcodeJson({
-      url: `${origin}${withOrgParam("/alpha/billing/credits", orgId)}`,
-      apiKey,
-      fetchImpl,
-      label: "credits lookup",
-    }),
-    fetchCommandcodeJson({
-      url: `${origin}${withOrgParam("/alpha/billing/subscriptions", orgId)}`,
-      apiKey,
-      fetchImpl,
-      label: "subscription lookup",
-    }),
+    fetchRoute(withOrgParam("/billing/credits", orgId), "credits lookup"),
+    fetchRoute(withOrgParam("/billing/subscriptions", orgId), "subscription lookup"),
   ]);
 
   const windows = normalizeCommandcodeWindowLimits(creditsBody?.windowLimits);
@@ -310,12 +345,14 @@ module.exports = {
   resolveCommandcodeHome,
   resolveCommandcodeAuthPath,
   readCommandcodeApiKey,
+  commandcodePlanInfo,
   deriveCommandcodePlanLabel,
   normalizeResetAt,
   normalizeCommandcodeWindow,
   normalizeCommandcodeWindowLimits,
   resolveCommandcodeOrigin,
   fetchCommandcodeJson,
+  fetchCommandcodeRoute,
   withOrgParam,
   fetchCommandcodeLimits,
 };

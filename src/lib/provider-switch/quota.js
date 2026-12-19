@@ -4,18 +4,19 @@
 // period with THAT row's API key.
 //
 // Only Command Code is covered, matching cc-switch's injection scope: the
-// /alpha control-plane endpoints are undocumented but stable (they back the
-// official CLI's /usage overlay) and the shape parsers are shared with
-// src/lib/commandcode-limits.js, which reads the same API with the CLI's own
-// login. The control plane always lives on the root domain — never reuse the
-// provider's /provider data-plane base for /alpha calls.
+// control-plane routes (/v1, with an /alpha fallback for older servers) are
+// undocumented but stable (they back the official CLI's /usage overlay) and
+// the shape parsers are shared with src/lib/commandcode-limits.js, which
+// reads the same API with the CLI's own login. The control plane always
+// lives on the root domain — never reuse the provider's /provider data-plane
+// base for control-plane calls.
 
 const {
   COMMANDCODE_API_BASE_URL,
-  deriveCommandcodePlanLabel,
+  commandcodePlanInfo,
   normalizeCommandcodeWindowLimits,
   resolveCommandcodeOrigin,
-  fetchCommandcodeJson,
+  fetchCommandcodeRoute,
 } = require("../commandcode-limits");
 
 const QUOTA_TIMEOUT_MS = 15_000;
@@ -396,7 +397,12 @@ async function queryProviderBalance({ app, provider, fetchImpl, bypassCache = fa
 }
 
 // The subscription body's currentPeriodStart scopes the usage summary to the
-// running billing period (cc-switch's query_command_code).
+// running billing period (cc-switch's query_command_code). The monthly tier
+// follows Magpie's cmdQuotaOf: Go, GOAT and Pro spend usage-value credits,
+// so only their monthly credits (against the plan's credit allowance) form
+// the pool; Max, Ultra and Teams Pro keep a dollar pool shared with bought
+// and free dollars. A plan whose unit is unknown gets no monthly tier and
+// its monthly credits never join the dollar balance.
 function parseCommandCodeQuota({ creditsBody, subscriptionBody, summaryBody }) {
   const creditRoot = creditsBody?.credits;
   if (!creditRoot || typeof creditRoot !== "object") {
@@ -406,15 +412,25 @@ function parseCommandCodeQuota({ creditsBody, subscriptionBody, summaryBody }) {
     const parsed = Number(value);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   };
-  const remaining = {
-    monthly: number(creditRoot.monthlyCredits),
-    purchased: number(creditRoot.purchasedCredits),
-    free: number(creditRoot.freeCredits),
-  };
+  const nonEmptyString = (value) => typeof value === "string" && value.trim().length > 0;
+  const numeric = (value) => typeof value === "number"
+    ? Number.isFinite(value)
+    : typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value));
+  // Upstream's cmdLeft: a reply naming none of the three pools has no known
+  // credit balance, so it gets no monthly tier instead of an invented 100%.
+  const hasBalance = numeric(creditRoot.monthlyCredits)
+    || numeric(creditRoot.purchasedCredits)
+    || numeric(creditRoot.freeCredits);
+  const monthlyLeft = number(creditRoot.monthlyCredits);
+  const purchased = number(creditRoot.purchasedCredits);
+  const free = number(creditRoot.freeCredits);
   const totalSpent = Math.max(0, number(summaryBody?.totalCost));
-  const totalPool = totalSpent + remaining.monthly + remaining.purchased + remaining.free;
 
   const subscription = subscriptionBody?.data ?? subscriptionBody ?? null;
+  const planId = nonEmptyString(creditRoot.planId)
+    ? creditRoot.planId.trim()
+    : nonEmptyString(subscription?.planId) ? subscription.planId.trim() : null;
+  const plan = commandcodePlanInfo(planId);
   const windows = normalizeCommandcodeWindowLimits(
     creditsBody.windowLimits ?? creditRoot.windowLimits,
   );
@@ -423,20 +439,39 @@ function parseCommandCodeQuota({ creditsBody, subscriptionBody, summaryBody }) {
     if (windows.fiveHour) tiers.push({ id: "five_hour", label: "5h", ...windows.fiveHour });
     if (windows.weekly) tiers.push({ id: "weekly", label: "Weekly", ...windows.weekly });
   }
-  tiers.push({
-    id: "monthly",
-    label: "Monthly",
-    used_percent: totalPool > 0 ? Math.min(100, totalSpent / totalPool * 100) : 0,
-    reset_at: subscription?.currentPeriodEnd ?? null,
-  });
+  let monthlyDollars = 0;
+  if (hasBalance && plan.monthly > 0 && plan.units) {
+    // Usage-value plans: the month's credits are their own pool; bought and
+    // free dollars are a different unit and stay out of it.
+    const pool = Math.max(plan.monthly, monthlyLeft);
+    tiers.push({
+      id: "monthly",
+      label: "Monthly",
+      used_percent: pool > 0 ? Math.min(100, Math.max(0, (pool - monthlyLeft) / pool * 100)) : 0,
+      reset_at: subscription?.currentPeriodEnd ?? null,
+    });
+  } else if (hasBalance && plan.monthly > 0) {
+    // Dollar plans: the plan's month (or what is left of it if more), plus
+    // the bought and free dollars.
+    const extra = purchased + free;
+    const pool = Math.max(plan.monthly, monthlyLeft) + extra;
+    const left = monthlyLeft + extra;
+    tiers.push({
+      id: "monthly",
+      label: "Monthly",
+      used_percent: pool > 0 ? Math.min(100, Math.max(0, (pool - left) / pool * 100)) : 0,
+      reset_at: subscription?.currentPeriodEnd ?? null,
+    });
+    monthlyDollars = monthlyLeft;
+  }
 
   return {
-    plan: deriveCommandcodePlanLabel(
-      subscription?.planId ?? creditRoot.planId ?? null,
-    ),
+    plan: plan.label,
     status: typeof subscription?.status === "string" ? subscription.status.trim() : null,
     tiers,
-    credits: { ...remaining, spent: totalSpent },
+    // Only a known dollar plan's month is dollars; elsewhere the card's
+    // "Credits" sum must not add usage-value credits to bought/free dollars.
+    credits: { monthly: monthlyDollars, purchased, free, spent: totalSpent },
   };
 }
 
@@ -448,21 +483,23 @@ async function queryQuotaProvider({ provider: quotaProvider, baseUrl, apiKey, fe
   if (quotaProvider.id === "volcengine") return require("./plan-quota").volc({ baseUrl, provider: row, fetchImpl });
   if (["zhipu", "zhipu_dev", "zhipu_en"].includes(quotaProvider.id)) return require("./plan-quota").zhipu({ baseUrl, apiKey, fetchImpl });
   if (["kimi_coding", "kimi_coding_global"].includes(quotaProvider.id)) return require("./plan-quota").kimi({ baseUrl, apiKey, fetchImpl });
-  // Resolve the org off the /alpha control plane, not the data-plane origin.
-  const fetcher = async (path, params) => fetchCommandcodeJson({
-    url: `${quotaProvider.apiBase}${path}${params?.length ? `?${new URLSearchParams(params)}` : ""}`,
+  // Resolve the org off the control plane, not the data-plane origin. The
+  // shared route helper tries /v1 and falls back to /alpha on a 404.
+  const fetcher = async (path, params) => fetchCommandcodeRoute({
+    origin: quotaProvider.apiBase,
+    path: `${path}${params?.length ? `?${new URLSearchParams(params)}` : ""}`,
     apiKey,
     fetchImpl: quotaTimeoutFetch(fetchImpl),
     label: path,
   });
 
-  const whoami = await fetcher("/alpha/whoami", [["limits", "1"]]);
+  const whoami = await fetcher("/whoami", [["limits", "1"]]);
   const orgId = whoami?.data?.org?.id ?? whoami?.org?.id ?? null;
   const orgParams = orgId ? [["orgId", String(orgId)]] : [];
 
   const [creditsBody, subscriptionBody] = await Promise.all([
-    fetcher("/alpha/billing/credits", orgParams),
-    fetcher("/alpha/billing/subscriptions", orgParams),
+    fetcher("/billing/credits", orgParams),
+    fetcher("/billing/subscriptions", orgParams),
   ]);
   const periodStart = subscriptionBody?.data?.currentPeriodStart;
   const summaryParams = [];
@@ -470,28 +507,11 @@ async function queryQuotaProvider({ provider: quotaProvider, baseUrl, apiKey, fe
   if (orgId) summaryParams.push(["orgId", String(orgId)]);
   let summaryBody = null;
   try {
-    summaryBody = await fetcher("/alpha/usage/summary", summaryParams);
+    summaryBody = await fetcher("/usage/summary", summaryParams);
   } catch {
-    // The summary only feeds the monthly tier; a failure there degrades the
-    // card instead of failing the whole query.
+    // The summary only feeds the informational `spent` amount; a failure
+    // there degrades that field instead of failing the whole query.
     summaryBody = null;
-  }
-  if (summaryBody === null) {
-    const windows = normalizeCommandcodeWindowLimits(
-      creditsBody?.windowLimits ?? creditsBody?.credits?.windowLimits,
-    );
-    if (!windows) throw new Error("Missing 'credits' field in response");
-    return {
-      plan: deriveCommandcodePlanLabel(
-        subscriptionBody?.data?.planId ?? creditsBody?.credits?.planId ?? null,
-      ),
-      status: typeof subscriptionBody?.data?.status === "string" ? subscriptionBody.data.status.trim() : null,
-      tiers: [
-        ...(windows.fiveHour ? [{ id: "five_hour", label: "5h", ...windows.fiveHour }] : []),
-        ...(windows.weekly ? [{ id: "weekly", label: "Weekly", ...windows.weekly }] : []),
-      ],
-      credits: null,
-    };
   }
   return parseCommandCodeQuota({ creditsBody, subscriptionBody, summaryBody });
 }

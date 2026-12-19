@@ -256,7 +256,9 @@ describe("fetchCommandcodeLimits", () => {
               data: { planId: "individual-pro-v1", status: "active" },
             });
           }
-          throw new Error(`unexpected url ${url}`);
+          // /alpha-only server: the /v1 routes are missing (404), so the
+          // shared route helper falls back.
+          return jsonResponse(404, {});
         },
       });
       assert.equal(out.configured, true);
@@ -300,6 +302,7 @@ describe("fetchCommandcodeLimits", () => {
               data: { planId: "individual-go", status: "active" },
             });
           }
+          return jsonResponse(404, {});
         },
       });
       assert.equal(out.configured, true);
@@ -316,12 +319,14 @@ describe("fetchCommandcodeLimits", () => {
   it("throws AUTH_EXPIRED on 401 so the aggregator can flag reauth", async () => {
     const { tmp, home } = makeAuthHome({ apiKey: "k-expired" });
     try {
+      const urls = [];
       await assert.rejects(
         fetchCommandcodeLimits({
           home,
           env: {},
           fetchImpl: async (url) => {
-            if (String(url).includes("/alpha/whoami"))
+            urls.push(String(url));
+            if (String(url).includes("/whoami"))
               return jsonResponse(401, {});
             throw new Error(`unexpected url ${url}`);
           },
@@ -329,6 +334,8 @@ describe("fetchCommandcodeLimits", () => {
         (error) =>
           error?.code === "AUTH_EXPIRED" && /cmd login/.test(error.message),
       );
+      assert.deepEqual(urls.length, 1, "401 never falls back to /alpha");
+      assert.match(urls[0], /\/v1\/whoami\?limits=1$/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -352,7 +359,7 @@ describe("fetchCommandcodeLimits", () => {
                 data: { planId: "individual-go", status: "active" },
               });
             }
-            throw new Error(`unexpected url ${url}`);
+            return jsonResponse(404, {});
           },
         }),
         /missing windowLimits/,
@@ -370,7 +377,7 @@ describe("fetchCommandcodeLimits", () => {
           home,
           env: {},
           fetchImpl: async (url) => {
-            if (String(url).includes("/alpha/whoami")) {
+            if (String(url).includes("/whoami")) {
               return {
                 ok: true,
                 status: 200,
@@ -428,7 +435,7 @@ describe("fetchCommandcodeLimits", () => {
               data: { planId: "individual-go", status: "active" },
             });
           }
-          throw new Error(`unexpected url ${url}`);
+          return jsonResponse(404, {});
         },
       });
       assert.ok(

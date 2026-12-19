@@ -48,14 +48,23 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\
 /**
  * Masks emails and URL credentials anywhere in free text. Known identities of
  * the record being rendered are masked first, including their filename forms.
+ * All identities share one longest-first match, so one that contains another
+ * never loses text to it, and a mask is never matched again.
  */
 export function maskSensitiveText(text: string, identities: readonly string[] = []): string {
   if (!text) return text;
-  let masked = text;
+  const masks = new Map<string, string>();
   for (const identity of identities) {
     for (const variant of identityVariants(identity)) {
-      masked = masked.replace(new RegExp(escapeRegExp(variant), 'gi'), maskIdentifier(identity));
+      const key = variant.toLowerCase();
+      if (!masks.has(key)) masks.set(key, maskIdentifier(identity));
     }
+  }
+  let masked = text;
+  if (masks.size > 0) {
+    const alternatives = [...masks.keys()].sort((left, right) => right.length - left.length).map(escapeRegExp);
+    // A replacer function keeps `$&`-style sequences in an identity literal.
+    masked = masked.replace(new RegExp(alternatives.join('|'), 'gi'), (match) => masks.get(match.toLowerCase()) ?? MASK);
   }
   return masked
     .replace(URL_USERINFO_PATTERN, `$1${MASK}@`)

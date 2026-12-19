@@ -1555,3 +1555,97 @@ test("usage-limits honors opt-in flags only on locally authenticated requests", 
     restore();
   }
 });
+
+// DNS rebinding: a page on http://attacker.example:7680 reaches a loopback-bound
+// server under its own domain name, and a same-origin GET carries neither
+// Origin nor Referer, so only the Host header identifies it.
+async function requestLocalApi(handler, { method = "GET", headers = {}, body, host = "127.0.0.1:7680", pathname = "/api/health" } = {}) {
+  const req = createRequest({ method, headers: host === null ? headers : { host, ...headers }, body });
+  const res = createResponse();
+  // A malformed Host never reaches the handler on a real server (its URL base
+  // fails to parse first); the check itself reads only the header.
+  const base = host && URL.canParse(`http://${host}`) ? `http://${host}` : "http://localhost";
+  const handled = await handler(req, res, new URL(`${base}${pathname}`));
+  assert.equal(handled, true);
+  return res;
+}
+
+test("local API read endpoints reject a non-loopback Host header without Origin or Referer", async () => {
+  const handler = require("../src/lib/local-api").createLocalApiHandler({ queuePath: path.join(os.homedir(), "queue.jsonl") });
+  for (const host of [
+    "attacker.example:7680", "ATTACKER.EXAMPLE:7680", "attacker.example",
+    "localhost.attacker.example:7680", "127.0.0.1.attacker.example:7680", "example.localhost:7680",
+    "0.0.0.0:7680", "[::ffff:127.0.0.1]:7680", "attacker.example:7680, localhost:7680",
+    "user@127.0.0.1:7680", "127.0.0.1:99999", "127.0.0.1 7680",
+  ]) {
+    for (const pathname of ["/api/health", "/api/local-auth", "/api/cli-sessions"]) {
+      const res = await requestLocalApi(handler, { host, pathname });
+      assert.equal(res.statusCode, 403, `${host} ${pathname}`);
+      assert.deepEqual(JSON.parse(res.body.toString("utf8")), { error: "Loopback Host header required" });
+    }
+  }
+  // Loopback names and the whole 127.0.0.0/8 range, as a browser normalizes them.
+  for (const host of ["127.0.0.1:7680", "127.0.0.2:7680", "127.255.255.254:7680", "127.1:7680", "localhost:7680", "LOCALHOST:7680", "localhost.:7680", "[::1]:7680", "[0:0:0:0:0:0:0:1]:7680"]) {
+    const res = await requestLocalApi(handler, { host });
+    assert.equal(res.statusCode, 200, host);
+    assert.equal(JSON.parse(res.body.toString("utf8")).ok, true, host);
+  }
+  // No Host at all (HTTP/1.0 clients, in-process callers) is not a browser.
+  const hostless = await requestLocalApi(handler, { host: null });
+  assert.equal(hostless.statusCode, 200);
+  assert.equal(JSON.parse(hostless.body.toString("utf8")).ok, true);
+});
+
+test("local API mutations stay rejected under a non-loopback Host even with the local auth token", async () => {
+  const handler = require("../src/lib/local-api").createLocalApiHandler({ queuePath: path.join(os.homedir(), "queue.jsonl") });
+  const token = await getLocalAuthToken(handler);
+  const headers = { "x-tokentracker-local-auth": token };
+  const denied = await requestLocalApi(handler, { method: "PUT", host: "attacker.example:7680", pathname: "/api/provider-api-key?provider=command-code", headers, body: JSON.stringify({ apiKey: "fixture-private-key" }) });
+  assert.equal(denied.statusCode, 403);
+  const read = await requestLocalApi(handler, { pathname: "/api/provider-api-key?provider=command-code", headers });
+  assert.equal(read.statusCode, 200);
+  assert.equal(JSON.parse(read.body.toString("utf8")).configured, false);
+});
+
+test("a non-loopback AITOOL_BIND_HOST opts out of the Host check while a loopback one keeps it", async () => {
+  const previous = process.env.AITOOL_BIND_HOST;
+  const handler = require("../src/lib/local-api").createLocalApiHandler({ queuePath: path.join(os.homedir(), "queue.jsonl") });
+  try {
+    // Docker, WSL and LAN deployments serve remote callers under unknown names.
+    for (const bind of ["0.0.0.0", "::", "192.168.1.5", "aitool.home.example", " 0.0.0.0 "]) {
+      process.env.AITOOL_BIND_HOST = bind;
+      const res = await requestLocalApi(handler, { host: "aitool.home.example:7680" });
+      assert.equal(res.statusCode, 200, bind);
+    }
+    for (const bind of ["127.0.0.1", "127.0.0.2", "::1", "[::1]", "localhost", ""]) {
+      process.env.AITOOL_BIND_HOST = bind;
+      const res = await requestLocalApi(handler, { host: "aitool.home.example:7680" });
+      assert.equal(res.statusCode, 403, bind);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.AITOOL_BIND_HOST;
+    else process.env.AITOOL_BIND_HOST = previous;
+  }
+});
+
+test("a serve-style server refuses a rebound Host on the wire and still serves loopback and HTTP/1.0 clients", async (t) => {
+  const http = require("node:http");
+  const net = require("node:net");
+  const handler = require("../src/lib/local-api").createLocalApiHandler({ queuePath: path.join(os.homedir(), "queue.jsonl") });
+  const server = http.createServer((req, res) => handler(req, res, new URL(req.url || "/", `http://${req.headers.host || "localhost"}`)));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const get = (host) => new Promise((resolve, reject) => {
+    const socket = net.connect(server.address().port, "127.0.0.1", () => socket.write(`GET /api/health HTTP/1.${host ? 1 : 0}\r\n${host ? `Host: ${host}\r\n` : ""}Connection: close\r\n\r\n`));
+    let raw = "";
+    socket.on("data", (chunk) => { raw += chunk; });
+    socket.on("end", () => resolve(raw));
+    socket.on("error", reject);
+  });
+  const rebound = await get("attacker.example:7680");
+  assert.match(rebound, /^HTTP\/1\.1 403/);
+  assert.match(rebound, /Loopback Host header required/);
+  assert.match(await get(`127.0.0.1:${server.address().port}`), /^HTTP\/1\.1 200/);
+  assert.match(await get(`localhost:${server.address().port}`), /^HTTP\/1\.1 200/);
+  assert.match(await get(null), /^HTTP\/1\.1 200/);
+});

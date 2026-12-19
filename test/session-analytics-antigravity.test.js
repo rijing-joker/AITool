@@ -7,7 +7,7 @@ const ID = "11111111-1111-1111-1111-111111111111";
 function varint(value) { let n = BigInt(value), bytes = []; do { let b = Number(n & 127n); n >>= 7n; if (n) b |= 128; bytes.push(b); } while (n); return Buffer.from(bytes); }
 function proto(fields) { return Buffer.concat(fields.map(([tag, value]) => Buffer.isBuffer(value) ? Buffer.concat([varint(tag * 8 + 2), varint(value.length), value]) : Buffer.concat([varint(tag * 8), varint(value)]))); }
 const time = ms => proto([[1, Math.floor(ms / 1000)], [2, (ms % 1000) * 1e6]]);
-function generation(output = 500, model = "gemini-4-carbon-high") { return proto([[1, proto([[19, Buffer.from("gemini-pro-orchestrator")], [21, Buffer.from(model)], [4, proto([[2, 50], [5, 20], [3, output], [9, output - 100], [10, 100]])]])]]); }
+function generation(output = 500, model = "gemini-4-carbon-high", base = "gemini-pro-orchestrator") { return proto([[1, proto([[19, Buffer.from(base)], [21, Buffer.from(model)], [4, proto([[2, 50], [5, 20], [3, output], [9, output - 100], [10, 100]])]])]]); }
 function metadata({ start = T0, first = T0 + 100, end = T0 + 2000, response = "native-response", index = 0 } = {}) {
   return proto([[20, proto(index ? [[3, index]] : [])], [9, proto([[11, Buffer.from(response)]])], ...[[1, start], [6, first], [7, end]].filter(([, value]) => value !== null).map(([tag, ms]) => [tag, time(ms)])]);
 }
@@ -138,4 +138,33 @@ test("date-scoped native samples use the same completed-call buckets as their us
   const scoped = analytics.listSessionsForBrowser(rows, { from: '2026-11-19', to: '2026-11-19', timeZone: 'UTC' }).sessions[0];
   assert.equal(scoped.total_tokens, 570); assert.equal(scoped.performance.estimated_request_count, 1); assert.equal(scoped.performance.estimated_tokens_per_second, 100); assert.equal(scoped.performance.first_response_ms, 500);
   assert.deepEqual(scoped.model_usage[0].performance, scoped.performance); assert.deepEqual(scoped.model_usage[0].selected_models, []); assert.equal(scoped.model_usage[0].model_attribution, 'effective');
+});
+
+test("internal MODEL_* enums never become model buckets: usage and timing follow the native base model, else the selected model", async t => {
+  const f = await fixture(t), at = ms => new Date(ms).toISOString();
+  const selection = (step, change) => ({ type: "USER_INPUT", step_index: step, source: "USER_EXPLICIT", created_at: at(T0 - 1000), content: `<USER_SETTINGS_CHANGE>\nThe user changed setting \`Model Selection\` ${change}. No need to comment.\n</USER_SETTINGS_CHANGE>` });
+  const planner = (step, extra = {}) => ({ type: "PLANNER_RESPONSE", step_index: step, status: "DONE", created_at: at(T0 + 2000 * step), ...extra });
+  f.db.exec("DELETE FROM gen_metadata; DELETE FROM steps");
+  // The tiered field carries the enum while the base field names the model; an orchestrator base keeps its role.
+  for (const [idx, base] of ["gpt-6.2-astra", "gemini-pro-orchestrator"].entries()) {
+    f.db.prepare("INSERT INTO gen_metadata VALUES(?,?)").run(idx, generation(500, "MODEL_GOOGLE_GEMINI_INTERNAL_BYOM", base));
+    f.db.prepare("INSERT INTO steps VALUES(?,15,?)").run(idx + 1, metadata({ start: T0 + idx * 3000, first: T0 + idx * 3000 + 100, end: T0 + idx * 3000 + 2000, response: `response-${idx}`, index: idx }));
+  }
+  await fs.writeFile(f.file, [selection(0, "from Gemini 4 Neon (High) to "), planner(1), planner(2, { created_at: at(T0 + 5000) })].map(JSON.stringify).join("\n") + "\n");
+  let [row] = await analytics.scanAntigravitySessions([f.file], f.options);
+  const perModel = row => Object.fromEntries(row.model_usage.map(usage => [usage.model, [usage.total_tokens, usage.performance.estimated_request_count]]));
+  assert.equal(row.total_tokens, 1140);
+  assert.deepEqual(perModel(row), { "gpt-6.2-astra": [570, 1], "gemini-4-carbon": [570, 1] });
+  assert.deepEqual(Object.fromEntries(row.usage_buckets.map(bucket => [bucket.model, [bucket.total_tokens, bucket.performance.estimated_request_count]])), { "gpt-6.2-astra": [570, 1], "gemini-4-carbon": [570, 1] });
+  // Without the native DB the enum follows the selected model, and a cleared selection leaves it unknown rather than stale.
+  f.db.close(); await fs.rm(f.dbPath);
+  await fs.writeFile(f.file, [selection(0, "from None to Gemini 4 Neon (High)"), planner(1, { model: "MODEL_PLACEHOLDER_M18", input_tokens: 60, output_tokens: 15 }), selection(2, "from Gemini 4 Neon (High) to "), planner(3, { model: "MODEL_GOOGLE_GEMINI_INTERNAL_BYOM", input_tokens: 80, output_tokens: 10 })].map(JSON.stringify).join("\n") + "\n");
+  [row] = await analytics.scanAntigravitySessions([f.file], f.options);
+  assert.equal(row.total_tokens, 165); assert.equal(row.usage_is_incomplete, false);
+  assert.deepEqual(perModel(row), { "gemini-4-neon-high": [75, 0], "antigravity-unknown": [90, 0] });
+  assert.deepEqual(analytics.summarizeSessions(await analytics.buildSessionAnalytics({ home: f.home, force: true })).by_model.map(usage => usage.model).sort(), ["antigravity-unknown", "gemini-4-neon-high"]);
+  // Only all-caps enum names are excluded; ordinary ids stay as written.
+  await fs.writeFile(f.file, [planner(1, { model: "model_v1", input_tokens: 60, output_tokens: 15 }), planner(2, { model: "MODEL_1234", input_tokens: 1, output_tokens: 1 })].map(JSON.stringify).join("\n") + "\n");
+  [row] = await analytics.scanAntigravitySessions([f.file], f.options);
+  assert.deepEqual(perModel(row), { "model_v1": [75, 0], "MODEL_1234": [2, 0] });
 });

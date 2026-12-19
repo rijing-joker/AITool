@@ -12,6 +12,32 @@ const TOKEN_FIELDS = ["input_tokens", "cached_input_tokens", "cache_creation_inp
 const emptyTokens = () => Object.fromEntries(TOKEN_FIELDS.map(field => [field, 0]));
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 const addTokens = (target, delta) => { for (const field of TOKEN_FIELDS) target[field] += delta[field] || 0; };
+// Antigravity writes protobuf enum names (MODEL_…) where a model id belongs
+// when a generation has none. They name an internal routing mode, not a model.
+const internalModelEnum = value => typeof value === "string" && /^MODEL_(?=[A-Z0-9_]*[A-Z])[A-Z0-9_]+$/.test(value.trim());
+const SETTINGS_CHANGE = "<USER_SETTINGS_CHANGE>", SELECTION_MARKER = "changed setting `Model Selection` ";
+// A generation's own model wins; an enum in its tiered field leaves the base
+// field naming the model.
+function generationModel(info) {
+  if (info?.model && !internalModelEnum(info.model)) return info.model;
+  return info?.baseModel && !internalModelEnum(info.baseModel) ? native.resolveNativeModel(info.baseModel, null) : null;
+}
+// User rows announce `changed setting `Model Selection` from A to B`. Returns
+// the selected model id (null = switched to none) or undefined for other rows;
+// only the parsed id is kept, the row body is discarded like every other.
+function modelSelection(row) {
+  if ((!["USER_INPUT", "USER_SETTINGS_CHANGE"].includes(row.type) && row.source !== "USER_EXPLICIT") || typeof row.content !== "string") return undefined;
+  const opened = row.content.lastIndexOf(SETTINGS_CHANGE);
+  const scope = opened >= 0 ? row.content.slice(opened + SETTINGS_CHANGE.length).split("</USER_SETTINGS_CHANGE>")[0] : row.content.includes("<USER_REQUEST>") ? "" : row.content;
+  const marked = scope.lastIndexOf(SELECTION_MARKER);
+  if (marked < 0) return undefined;
+  const clause = scope.slice(marked + SELECTION_MARKER.length).split("\n")[0].split(". ")[0].trim().replace(/\.+$/, "").trim();
+  const target = clause.startsWith("to ") ? clause.slice(3) : clause === "to" ? "" : clause.startsWith("from ")
+    ? clause.includes(" to ") ? clause.slice(clause.lastIndexOf(" to ") + 4) : clause.endsWith(" to") ? "" : undefined : undefined;
+  if (target === undefined) return undefined;
+  const label = target.trim();
+  return label && !/^(none|unknown|unknown model)$/i.test(label) && !internalModelEnum(label) ? /\s/.test(label) ? native.modelIdOf(label) : label : null;
+}
 const sessionId = file => path.basename(path.dirname(path.dirname(path.dirname(file))));
 function identity(file) {
   const id = sessionId(file), root = discovery.transcriptRoot(file);
@@ -25,7 +51,9 @@ function dependencies(files) {
 }
 function revision(files) {
   const hash = crypto.createHash("sha256");
-  hash.update("antigravity-native-step-usage\0");
+  // The domain also versions attribution rules: internal MODEL_* enums stopped
+  // being model buckets, so sessions cached before that are rescanned once.
+  hash.update("antigravity-native-step-usage+enum-attribution\0");
   for (const file of dependencies(files)) {
     try {
       const stat = fs.statSync(file, { bigint: true });
@@ -95,7 +123,7 @@ async function readSnapshot(file, root, read, temp) {
   }
   const before = revision([file]);
   const handle = await fsp.open(file, "r");
-  const metadataRows = [];
+  const metadataRows = [], selections = [];
   try {
     const stat = await handle.stat(); if (stat.size > MAX_TRANSCRIPT) throw new Error("Antigravity transcript size limit exceeded");
     if (stat.size > 0) {
@@ -113,6 +141,8 @@ async function readSnapshot(file, root, read, temp) {
           reportedUsage: row.type === "PLANNER_RESPONSE" ? native.reportedUsage(row) : null,
           model: typeof row.model === "string" && row.model.length <= 256 ? row.model : null,
           error: Boolean(row.error), is_error: row.is_error === true });
+        const selected = modelSelection(row);
+        if (selected !== undefined) selections.push({ step: row.step_index, model: selected });
       }
     }
   } finally { await handle.close(); }
@@ -151,7 +181,9 @@ async function readSnapshot(file, root, read, temp) {
   } catch (error) { if (error.code !== "ENOENT") throw error; }
   await validate(file);
   if (revision([file]) !== before) throw new Error("Antigravity session changed during scan; retry");
-  return { rows, ...data, title, cwd };
+  // Later rows of one step replace earlier ones; steps are walked in order.
+  selections.sort((left, right) => left.step - right.step);
+  return { rows, selections, ...data, title, cwd };
 }
 async function snapshot(file, root, read) {
   const temp = await fsp.mkdtemp(path.join(os.tmpdir(), "aitool-agy-read-"));
@@ -160,7 +192,8 @@ async function snapshot(file, root, read) {
 }
 function buildRow(file, snapshot) {
   const acpAccounting = require("./proxy/extensions/acp/accounting").readMarker(file);
-  const { rows, generations, calls, title, cwd } = snapshot, totals = emptyTokens(), models = new Map(), buckets = new Map(), times = new Set();
+  const { rows, selections, generations, calls, title, cwd } = snapshot, totals = emptyTokens(), models = new Map(), buckets = new Map(), times = new Set(), stepModels = new Map();
+  const selectedAt = step => selections.findLast(event => event.step <= step)?.model || null;
   const matched = new Set(rows.filter(row => row.type === "PLANNER_RESPONSE" && row.status === "DONE").map(row => row.step_index));
   const observed = [...rows];
   for (const [step, info] of generations) {
@@ -177,8 +210,10 @@ function buildRow(file, snapshot) {
     if (!usage) { missingUsage = true; continue; }
     const reasoning = Math.min(count(usage.output_tokens), count(usage.reasoning_tokens || info?.reasoningOutput)), delta = { ...emptyTokens(), input_tokens: count(usage.input_tokens), cached_input_tokens: count(usage.cache_read_tokens), cache_creation_input_tokens: count(usage.cache_write_tokens), output_tokens: count(usage.output_tokens) - reasoning, reasoning_output_tokens: reasoning };
     delta.total_tokens = delta.input_tokens + delta.cached_input_tokens + delta.cache_creation_input_tokens + delta.output_tokens + reasoning;
-    const modelLabel = info?.model || row.model;
+    // A step that only carries an enum follows the model the user selected.
+    const modelLabel = generationModel(info) || (internalModelEnum(row.model) ? selectedAt(row.step_index) : row.model);
     const model = modelLabel ? /\s/.test(modelLabel) ? native.modelIdOf(modelLabel) : modelLabel : "antigravity-unknown";
+    stepModels.set(row.step_index, model);
     const modelRow = models.get(model) || { model, ...emptyTokens(), usage_events: 0, model_attribution: "effective", selected_models: [] };
     addTokens(totals, delta); addTokens(modelRow, delta); modelRow.usage_events++; models.set(model, modelRow);
     if (time !== null) {
@@ -187,9 +222,11 @@ function buildRow(file, snapshot) {
       addTokens(bucket, delta); bucket.usage_events++; buckets.set(key, bucket);
     }
   }
-  const performance = timing.performanceFromCalls(calls), ordered = [...times].sort((a, b) => a - b);
+  // Timing follows the model the step's usage was attributed to.
+  const timedCalls = calls.map(call => internalModelEnum(call.model) ? { ...call, model: stepModels.get(call.step) || null } : call);
+  const performance = timing.performanceFromCalls(timedCalls), ordered = [...times].sort((a, b) => a - b);
   const steps = new Map(observed.map(row => [row.step_index, row]));
-  for (const call of calls) {
+  for (const call of timedCalls) {
     const time = epoch(steps.get(call.step) || {}), model = call.model && (/\s/.test(call.model) ? native.modelIdOf(call.model) : call.model);
     if (time === null || !model) continue;
     const bucket = buckets.get(`${model}\0${new Date(Math.floor(time / 60000) * 60000).toISOString()}`);

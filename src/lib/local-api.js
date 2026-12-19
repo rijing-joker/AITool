@@ -697,7 +697,35 @@ function parseCookieHeader(value) {
 }
 
 function isLoopbackHostname(hostname) {
-  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
+  return hostname === "localhost" || hostname === "::1" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
+// Hostname of a Host header or bind address (`host`, `host:port`, `[v6]:port`
+// or a bare IPv6 literal), lowercased and without port, brackets or trailing
+// dots. Anything that is not a valid authority yields "".
+function hostnameOf(value) {
+  const authority = String(value ?? "").trim();
+  if (!authority || /[\s@/?#\\]/.test(authority)) return "";
+  // One colon separates host and port; more is a bare IPv6 literal.
+  const ipv6 = !authority.includes("]") && (authority.match(/:/g) || []).length > 1 ? `[${authority}]` : authority;
+  try {
+    return new URL(`http://${ipv6}`).hostname.replace(/\.+$/, "");
+  } catch {
+    return "";
+  }
+}
+
+// A DNS-rebinding page reaches a loopback-bound server under its own domain
+// name, and a same-origin GET carries neither Origin nor Referer, so the Host
+// header is the one signal a browser cannot hide. Only loopback hosts pass; a
+// request without one (HTTP/1.0 clients, in-process callers) is not a browser.
+function hasAllowedHost(req) {
+  const bind = hostnameOf(process.env.AITOOL_BIND_HOST);
+  // A non-loopback bind (Docker, WSL, LAN) serves remote callers under names
+  // this machine cannot know, and was configured deliberately.
+  if (bind && !isLoopbackHostname(bind)) return true;
+  const host = req?.headers?.host;
+  return !String(host ?? "").trim() || isLoopbackHostname(hostnameOf(host));
 }
 
 function hasAllowedLoopbackOrigin(headers = {}) {
@@ -3680,7 +3708,8 @@ function createLocalApiHandler({ queuePath, serverVersion = null, initialization
   const handler = async function handleLocalApi(req, res, url) {
     responseRequests.set(res, req);
     try {
-      const handled = await handleLocalApiRoute(req, res, url);
+      const handled = hasAllowedHost(req) ? await handleLocalApiRoute(req, res, url)
+        : (json(res, { error: "Loopback Host header required" }, 403), true);
       const pending = responseWrites.get(res);
       // Compression may still be running when a route returns. Complete the
       // response before serve/Vite can fall through to their next handler.

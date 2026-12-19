@@ -10,6 +10,24 @@ function isGeminiNative(app, apiFormat) {
     || (app === "gemini" && !apiFormat);
 }
 
+// new-api style relays tag each listed model with supported_endpoint_types,
+// primary type first. A model whose primary type is image, video, embeddings or
+// rerank fails every message when chosen as a chat model (cc-switch 9f6bd577).
+// A missing field, an unexpected shape, an empty list or an unknown primary
+// type keeps the model, so providers without the field behave as before.
+const NON_CHAT_ENDPOINT_TYPES = new Set(["image-generation", "openai-video", "embeddings", "jina-rerank"]);
+
+function withoutNonChatModels(payload) {
+  if (!Array.isArray(payload?.data)) return payload;
+  return {
+    ...payload,
+    data: payload.data.filter(model => {
+      const types = model?.supported_endpoint_types;
+      return !(Array.isArray(types) && types.length && NON_CHAT_ENDPOINT_TYPES.has(types[0]));
+    }),
+  };
+}
+
 function geminiModelsUrl(base, explicit, isFullUrl) {
   let url;
   const hasExplicit = /^https?:\/\//.test(explicit);
@@ -80,4 +98,4 @@ async function fetchGeminiModels({ url, keyFor, headers: overrides, extractModel
   throw new Error("Gemini model list exceeds the pagination limit");
 }
 
-module.exports = { isGeminiNative, geminiModelsUrl, fetchGeminiModels };
+module.exports = { isGeminiNative, geminiModelsUrl, fetchGeminiModels, withoutNonChatModels };

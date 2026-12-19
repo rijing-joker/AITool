@@ -63,3 +63,49 @@ test("native reads reject symlinks, special files, oversized content and path es
   await assert.rejects(files.read(path.join(native, "link.md"), native), /SYMLINK/); await assert.rejects(files.read(path.join(root, "outside.md"), native), /PATH_ESCAPE/);
   await fs.writeFile(target, "x".repeat(100001)); await assert.rejects(files.read(target, native), /FILE_UNAVAILABLE/);
 });
+// Magpie ea1782fce169: Claude Code ignores a command file named after one of its
+// built-in skills and warns of it at every start.
+const claudeReserved = ["ship", "ship-local", "steward", "computer-use"];
+test("Claude Code's reserved command names are refused for the Claude target only", () => {
+  for (const name of claudeReserved) {
+    const reserved = { name, description: "Route work", prompt: "Ship $ARGUMENTS", apps: ["claude", "pi", "opencode"] };
+    assert.throws(() => adapters.render(reserved, "claude"), { code: "COMMAND_RESERVED_NAME" }, name);
+    // A byte-preserved re-projection of an unchanged Claude source is refused too.
+    assert.throws(() => adapters.render({ name, apps: [], ...adapters.parse("---\ndescription: Route work\n---\nShip $ARGUMENTS[0]", "claude") }, "claude"), { code: "COMMAND_RESERVED_NAME" }, name);
+    for (const app of ["pi", "opencode"]) assert.match(adapters.render(reserved, app), /description: Route work[\s\S]*Ship \$ARGUMENTS/, `${name} for ${app}`);
+    // /team/ship is not /ship.
+    assert.doesNotThrow(() => adapters.render({ ...reserved, name: `team/${name}` }, "claude"), name);
+    // The path still resolves, so a file written earlier stays removable.
+    assert.equal(adapters.target("claude", name).path, path.join(adapters.adapter("claude").root, `${name}.md`));
+  }
+});
+test("distribution refuses a reserved name for Claude, keeps other clients and still removes an earlier file", async t => {
+  const commands = require("../src/lib/provider-switch/commands"), { createDistribution } = require("../src/lib/provider-switch/command-distribution");
+  // The real path: the command-file boundary refuses symlinked ancestor directories.
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "aitool-command-reserved-"))); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const roots = Object.fromEntries(["claude", "pi"].map(app => [app, path.join(root, app)]));
+  await Promise.all(Object.values(roots).map(dir => fs.mkdir(dir)));
+  const service = commands.createService({ root: () => path.join(root, "library-" + (env.rootId() || "default")) }), distribution = createDistribution(service);
+  const preview = async (id, apps) => { const current = await service.list(); return distribution.preview({ id, apps, revision: current.revision, scope: current.scope }); };
+  await env.run(roots, async () => {
+    const saved = await service.save({ name: "steward", description: "Route work", prompt: "Ship $1" }, (await service.list()).revision);
+    const both = await preview(saved.row.id, ["claude", "pi"]);
+    assert.deepEqual(both.errors, [{ app: "claude", error: "COMMAND_RESERVED_NAME" }]);
+    assert.deepEqual(both.changes.map(change => change.app), ["pi"]);
+    assert.deepEqual((await preview(saved.row.id, ["pi"])).errors, []);
+
+    // A file written before this rule existed must stay removable. Render under
+    // a free name once to stand in for the earlier distribution.
+    const native = path.join(roots.claude, "commands", "steward.md"), render = adapters.render;
+    try {
+      adapters.render = (row, app) => render({ ...row, name: "earlier" }, app);
+      const plan = await preview(saved.row.id, ["claude"]); await distribution.apply(plan.id, plan.revision);
+    } finally { adapters.render = render; }
+    assert.match(await fs.readFile(native, "utf8"), /description: Route work[\s\S]*Ship \$ARGUMENTS\[0\]/);
+    const disable = await preview(saved.row.id, []);
+    assert.deepEqual(disable.errors, []);
+    assert.deepEqual(disable.changes.map(change => [change.app, change.action]), [["claude", "remove"]]);
+    await distribution.apply(disable.id, disable.revision);
+    await assert.rejects(fs.access(native));
+  });
+});

@@ -206,6 +206,85 @@ test("a failed receipt after cleanup write is recovered as settled without a sec
   assert.equal((await fs.stat(f.file, { bigint: true })).mtimeNs, stat.mtimeNs); assert.equal(await fs.readFile(f.file, "utf8"), raw);
 });
 
+// cc-switch f22d739b: a failed cleanup of the blanked keys is retried with
+// backoff instead of waiting for the next switch or startup. A throwing lock
+// check stands in for a settings.json that is busy and cannot be replaced.
+function busyWriteStep(times) {
+  const runtime = require("../src/lib/provider-switch/claude-account-runtime"), real = runtime.assertLocks, state = { calls: 0 };
+  runtime.assertLocks = async () => { state.calls += 1; if (state.calls <= times) throw Object.assign(new Error("fixture: settings.json is busy"), { code: "EBUSY" }); return real(); };
+  return { state, restore: () => { runtime.assertLocks = real; } };
+}
+const phaseIs = (f, phase) => f.intent().then(result => result.entry?.phase === phase);
+async function until(condition, ms = 6000) {
+  for (const deadline = Date.now() + ms; !await condition();) {
+    if (Date.now() > deadline) return false;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  return true;
+}
+
+test("a failed cleanup is retried by its own timer with the production delays", { timeout: 30000 }, async t => {
+  const f = await fixture(t); await f.switchTo(f.a); await f.switchTo(f.b); const { ctx, entry } = await f.intent();
+  const native = await fs.readFile(f.file, "utf8"), busy = busyWriteStep(1);
+  try { await assert.rejects(env.__test.cleanup(ctx, entry.generation, entry.writtenAt + 10001), /busy/); } finally { busy.restore(); }
+  assert.equal((await f.intent()).entry.phase, "failed"); assert.equal(await fs.readFile(f.file, "utf8"), native);
+  // No switch and no resume(): the first retry is due 2s after the failure.
+  assert.equal(await until(() => phaseIs(f, "committed")), true, "the timer re-commits the failed intent");
+  await env.__test.cleanup(ctx, entry.generation, entry.writtenAt + 10001);
+  assert.equal((await f.intent()).entry.phase, "settled");
+  assert.deepEqual((await f.read()).env, { UNMANAGED: "keep", ANTHROPIC_AUTH_TOKEN: "fixture-B" });
+  assert.equal(await env.status(), null);
+});
+
+test("cleanup retries stop after the last delay and leave recovery to the next write or startup", { timeout: 30000 }, async t => {
+  const previous = env.__test.timings?.({ ttlMs: 40, retryDelays: [40, 40, 40, 40] }); t.after(() => { if (previous) env.__test.timings(previous); });
+  const f = await fixture(t); await f.switchTo(f.a); await f.switchTo(f.b); const { ctx, entry } = await f.intent();
+  env.__test.stopTimer(ctx);
+  const busy = busyWriteStep(Infinity);
+  try {
+    await assert.rejects(env.__test.cleanup(ctx, entry.generation, entry.writtenAt + 10001), /busy/);
+    // One attempt per retry delay, plus the first one.
+    await until(async () => busy.state.calls >= 5);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(busy.state.calls, 5);
+    assert.equal((await f.intent()).entry.phase, "failed"); assert.equal((await env.status()).state, "needsReview");
+  } finally { busy.restore(); }
+  assert.equal((await f.read()).env.ANTHROPIC_BASE_URL, "");
+  assert.equal(await until(() => phaseIs(f, "settled"), 1), false, "nothing else runs on its own");
+  await env.resume();
+  assert.equal(await until(() => phaseIs(f, "settled")), true, "startup recovery still finishes it");
+  assert.equal((await f.read()).env.ANTHROPIC_BASE_URL, undefined);
+});
+
+test("a retry whose recovery commit fails is retried again, as is a failure before the write", { timeout: 30000 }, async t => {
+  const previous = env.__test.timings?.({ ttlMs: 40, retryDelays: [60, 60, 60, 60] }); t.after(() => { if (previous) env.__test.timings(previous); });
+  const f = await fixture(t); await f.switchTo(f.a); await f.switchTo(f.b); const { ctx, entry } = await f.intent();
+  env.__test.stopTimer(ctx);
+  // The provider list fails inside the first cleanup and again inside the first retry.
+  const real = store.listProviders; let failures = 2;
+  t.mock.method(store, "listProviders", async (...args) => { if (failures-- > 0) throw new Error("fixture: provider store is busy"); return real(...args); });
+  await assert.rejects(env.__test.cleanup(ctx, entry.generation, entry.writtenAt + 10001), /provider store is busy/);
+  assert.equal((await f.intent()).entry.phase, "failed");
+  assert.equal(await until(() => phaseIs(f, "settled")), true, "cleanup finished without a switch or resume()");
+  assert.ok(failures < 0, "both injected failures were consumed and a later attempt reached the store");
+  assert.equal(await env.status(), null);
+  assert.equal((await f.read()).env.ANTHROPIC_BASE_URL, undefined);
+});
+
+test("a pending retry yields to a later live write", { timeout: 30000 }, async t => {
+  const previous = env.__test.timings?.({ ttlMs: 40, retryDelays: [60, 60, 60, 60] }); t.after(() => { if (previous) env.__test.timings(previous); });
+  const f = await fixture(t); await f.switchTo(f.a); await f.switchTo(f.b); const old = await f.intent();
+  env.__test.stopTimer(old.ctx);
+  const busy = busyWriteStep(1);
+  try { await assert.rejects(env.__test.cleanup(old.ctx, old.entry.generation, old.entry.writtenAt + 10001), /busy/); } finally { busy.restore(); }
+  await f.switchTo(f.a);
+  const raw = await fs.readFile(f.file, "utf8"), next = await f.intent();
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(await fs.readFile(f.file, "utf8"), raw);
+  assert.equal((await f.intent()).entry?.generation, next.entry?.generation);
+  assert.equal((await f.read()).env.ANTHROPIC_AUTH_TOKEN, "fixture-A"); assert.equal(await env.status(), null);
+});
+
 test("restoring a native backup revokes a pending cleanup", async t => {
   const f = await fixture(t); await f.switchTo(f.a); const original = await fs.readFile(f.file, "utf8");
   const backup = await require("../src/lib/provider-switch/backup").createBackup("claude", f.file, { force: true });

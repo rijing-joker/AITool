@@ -2021,7 +2021,7 @@ async function fetchModelList({ app, baseUrl, apiKey, modelsUrl, isFullUrl, requ
         continue;
       }
       const payload = await response.json().catch(() => null);
-      const models = payload ? extractModelIds(payload) : null;
+      const models = payload ? extractModelIds(discovery.withoutNonChatModels(payload)) : null;
       if (models && models.length) return { url, models: models.slice(0, 500) };
       errors.push(`no model list at ${url}`);
     } catch (error) {

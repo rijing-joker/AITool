@@ -4,7 +4,14 @@ const { AsyncLocalStorage } = require("node:async_hooks");
 const { withFileLock, writeFileAtomic } = require("../fs");
 const paths = require("./paths"), environments = require("./config-environments");
 const projectionLock = new AsyncLocalStorage(), nativeLock = new AsyncLocalStorage();
-const timers = new Map(), activeRoots = new Set(), TTL_MS = 10000;
+const timers = new Map(), retries = new Map(), activeRoots = new Set();
+// A failed cleanup is retried after these delays (cc-switch f22d739b): Windows
+// may refuse to replace settings.json for a while (os error 1175). Each retry
+// re-commits the intent under the recovery checks, so a later live write still
+// wins. Once they are used up the intent stays "failed" for the next write or
+// for recovery at startup.
+const TTL_MS = 10000, RETRY_DELAYS_MS = [2000, 10000, 60000, 300000];
+let timings = { ttlMs: TTL_MS, retryDelays: RETRY_DELAYS_MS };
 const hash = value => crypto.createHash("sha256").update(typeof value === "string" ? value : JSON.stringify(value ?? null)).digest("hex");
 const text = value => JSON.stringify(value, null, 2) + "\n";
 const journalFile = root => path.join(root, "claude-env-retractions.json");
@@ -71,6 +78,7 @@ async function cancel(file, reason = "new-write") {
   return locked(async () => {
     stopTimer(ctx); const doc = await readJournal(ctx), entry = doc.entries[fileId(file)];
     if (!entry || !["prepared", "fileApplied", "committed", "failed"].includes(entry.phase)) return;
+    retries.delete(entry.generation);
     entry.phase = "canceled"; entry.reason = reason; await saveJournal(ctx, doc);
   }, ctx);
 }
@@ -84,7 +92,7 @@ async function preparePlan(plan) {
     const current = await snapshot(ctx.file);
     if (current.content !== write.before) throw new Error("Claude settings changed; reload before switching");
     const doc = await readJournal(ctx), id = fileId(ctx.file), prior = doc.entries[id];
-    stopTimer(ctx);
+    stopTimer(ctx); retries.delete(prior?.generation);
     const settled = JSON.parse(write.content), live = JSON.parse(current.content || "{}");
     let priorOwned = validEntry(prior, ctx) && prior.phase === "committed" && current.revision === prior.revision && hash(current.content || "") === prior.blankHash;
     if (priorOwned) {
@@ -136,10 +144,22 @@ async function commit(provider) {
     await saveJournal(ctx, doc); schedule(ctx, entry);
   }, ctx);
 }
-function schedule(ctx, entry) {
+// Without a delay this arms the TTL cleanup. With one it retries a failed
+// cleanup by re-committing that intent, which arms the cleanup again.
+function schedule(ctx, entry, delay) {
   stopTimer(ctx); const key = ctx.root + "\0" + ctx.file;
-  const timer = setTimeout(() => { timers.delete(key); cleanup(ctx, entry.generation).catch(() => {}); }, Math.max(0, Math.min(TTL_MS, entry.writtenAt + TTL_MS - Date.now())));
+  const retry = delay !== undefined;
+  const timer = setTimeout(() => {
+    timers.delete(key);
+    const run = retry ? resume({ generation: entry.generation }) : cleanup(ctx, entry.generation);
+    run.then(() => { if (!timers.has(key)) retries.delete(entry.generation); }, () => { if (retry) retryLater(ctx, entry); });
+  }, retry ? delay : Math.max(0, Math.min(timings.ttlMs, entry.writtenAt + timings.ttlMs - Date.now())));
   timer.unref?.(); timers.set(key, timer);
+}
+function retryLater(ctx, entry) {
+  const attempts = retries.get(entry.generation) || 0;
+  retries.set(entry.generation, attempts + 1);
+  if (attempts < timings.retryDelays.length) schedule(ctx, entry, timings.retryDelays[attempts]);
 }
 async function cleanup(ctx, generation, now = Date.now()) {
   // A revoked directory selection must not recreate or lock its old native
@@ -153,7 +173,7 @@ async function cleanup(ctx, generation, now = Date.now()) {
     try { return await nativeLocked(ctx.file, async () => {
     const doc = await readJournal(ctx), entry = doc.entries[fileId(ctx.file)];
     if (!validEntry(entry, ctx) || entry.generation !== generation || entry.phase !== "committed") return { state: "superseded" };
-    if (now < entry.writtenAt + TTL_MS) { schedule(ctx, entry); return { state: "waiting" }; }
+    if (now < entry.writtenAt + timings.ttlMs) { schedule(ctx, entry); return { state: "waiting" }; }
     let reason = null;
     if (hash(await environments.read()) !== hash(ctx.roots)) reason = "scope-changed";
     const state = await require("./store").listProviders("claude"), provider = state.providers.find(row => row.id === state.current) || null;
@@ -177,19 +197,23 @@ async function cleanup(ctx, generation, now = Date.now()) {
     }); } catch (error) {
       // Lock acquisition and validation can fail before the atomic write.
       // Keep the current generation reviewable instead of silently leaving
-      // its status at "updating" after its only timer has fired.
+      // its status at "updating", and retry later in case the file was busy.
       const doc = await readJournal(ctx), entry = doc.entries[fileId(ctx.file)];
-      if (validEntry(entry, ctx) && entry.generation === generation && entry.phase === "committed") {
-        entry.phase = "failed"; entry.reason = "cleanup-failed"; await saveJournal(ctx, doc);
+      if (validEntry(entry, ctx) && entry.generation === generation) {
+        if (entry.phase === "committed") { entry.phase = "failed"; entry.reason = "cleanup-failed"; await saveJournal(ctx, doc); }
+        // Blank values are harmless but stay visible until the next write or startup.
+        if (entry.phase === "failed") retryLater(ctx, entry);
       }
       throw error;
     }
   }, ctx));
 }
-async function resume() {
+async function resume({ generation } = {}) {
   return environments.withSelected(() => locked(async () => {
     const ctx = context(), doc = await readJournal(ctx), entry = doc.entries[fileId(ctx.file)];
     if (!entry || !validEntry(entry, ctx) || !["prepared", "fileApplied", "committed", "failed"].includes(entry.phase)) return;
+    // A scheduled retry only revisits its own failed intent.
+    if (generation !== undefined && (entry.generation !== generation || entry.phase !== "failed")) return;
     const state = await require("./store").listProviders("claude");
     const provider = state.providers.find(row => row.id === state.current) || null;
     const current = await snapshot(ctx.file);
@@ -245,4 +269,4 @@ function stageOwnedRetractions({ prevEnv = {}, targetEnv = {}, liveEnv = {}, nex
 
 module.exports = { HOT_FIELDS: Object.freeze([...HOT_FIELDS]), stageOwnedRetractions, hash, locked, nativeLocked, preparePlan, wrote, commit, cancel, resume, status,
   transition: plan => plan.claudeTransition ? { keys: plan.claudeTransition.keys || [], restartKeys: plan.claudeTransition.restartKeys || [] } : undefined,
-  __test: { context, readJournal, cleanup, stopTimer } };
+  __test: { context, readJournal, cleanup, stopTimer, timings: value => { const previous = timings; timings = { ...timings, ...value }; return previous; } } };

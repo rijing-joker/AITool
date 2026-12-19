@@ -11,6 +11,9 @@ function name(value) {
   if (typeof value !== "string" || value.length > 512 || value.split("/").length > 8 || value.split("/").some(part => !/^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/.test(part))) throw fail("COMMAND_INVALID_NAME");
   return value;
 }
+// Claude Code ignores a command file named after one of its built-in skills and
+// warns at every start (Magpie ea1782fce169; cannotBeShadowed in 2.1.337).
+const CLAUDE_RESERVED = new Set(["ship", "ship-local", "steward", "computer-use"]);
 function adapter(app) {
   if (!APPS.includes(app) || app === "codex") throw fail("COMMAND_NATIVE_UNSUPPORTED");
   if (["qwen", "droid"].includes(app) && environments.rootId()) throw fail("COMMAND_SCOPE_UNSUPPORTED");
@@ -63,6 +66,9 @@ function validate(row) {
 }
 function render(row, app) {
   const spec = adapter(app); validate(row);
+  // Refused here rather than in target(): a file of such a name written earlier
+  // must stay removable, and other clients may use the name.
+  if (app === "claude" && CLAUDE_RESERVED.has(row.name)) throw fail("COMMAND_RESERVED_NAME");
   if (row.native?.app === app && row.native.semanticHash === semantic(row)) return row.native.raw;
   const sameNative = row.native?.app === app;
   // Pi substitutes even escaped tokens and consumes defaults/slices. OpenCode

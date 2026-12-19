@@ -40,11 +40,22 @@ function parseVolc(body, action) {
   }
   return tiers;
 }
+// Agent Plan and Coding Plan share one AccessKey pair, so the card's base URL
+// path decides which plan is queried. Probing Agent Plan first showed its usage
+// on every Coding Plan card of an account holding both (cc-switch fbfddb8c). A
+// URL naming neither plan keeps the two-step probe.
+function volcActions(baseUrl) {
+  const path = new URL(baseUrl).pathname;
+  const under = prefix => path === prefix || path.startsWith(`${prefix}/`);
+  if (under("/api/plan")) return ["GetAFPUsage"];
+  if (under("/api/coding")) return ["GetCodingPlanUsage"];
+  return ["GetAFPUsage", "GetCodingPlanUsage"];
+}
 async function volc({ baseUrl, provider, fetchImpl = fetch }) {
   const fields = provider.meta?.quotaCredentials || {};
   if (!fields.accessKeyId || !fields.secretAccessKey) throw new Error("Configure Volcengine AccessKey ID and Secret for quota queries");
   const region = new URL(baseUrl).hostname.split(".").find(part => /^(cn|ap)-[\w-]+$/.test(part)) || "cn-beijing";
-  for (const action of ["GetAFPUsage", "GetCodingPlanUsage"]) {
+  for (const action of volcActions(baseUrl)) {
     const signed = sign({ ak: fields.accessKeyId, sk: fields.secretAccessKey, region, action });
     const body = await request(signed.url, { method: "POST", headers: signed.headers, body: "" }, fetchImpl);
     const error = body.ResponseMetadata?.Error || body.Error;

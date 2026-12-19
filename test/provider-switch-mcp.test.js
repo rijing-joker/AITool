@@ -839,3 +839,79 @@ test("mcp: OpenCode v2 wins collisions, keeps disabled and removes both layouts"
   assert.deepEqual(doc.mcp, { servers: {} });
   assert.deepEqual(mcp.opencodeServerMaps({ mcp: { servers: { type: "local", command: ["actual"] } } }).entries.servers.command, ["actual"]);
 });
+
+test("mcp: OpenCode reserved mcp keys are settings, not servers, in both layouts", async () => {
+  // The MCP Hub directory guard walks every ancestor: use the real path so a
+  // symlinked os.tmpdir() (/var -> /private/var on macOS) is not rejected.
+  process.env.HOME = process.env.USERPROFILE = fs.realpathSync(tmpHome);
+  const mcp = require("../src/lib/provider-switch/mcp");
+  const live = mcp.mcpLiveFiles().opencode;
+  fs.mkdirSync(path.dirname(live.path), { recursive: true });
+  const write = (mcpMap) => fs.writeFileSync(live.path, JSON.stringify({ mcp: mcpMap }));
+  const read = () => JSON.parse(fs.readFileSync(live.path, "utf8")).mcp;
+  const ids = async () => (await mcp.readServersFromApp("opencode")).map(row => row.id);
+  const native = { type: "remote", url: "https://native.example.com" };
+  const legacy = { type: "local", command: ["old"], enabled: true };
+
+  // v2 layout: mcp.timeout is a setting beside the native server map.
+  write({ timeout: { startup: 1000 }, servers: { native }, legacy });
+  assert.deepEqual(await ids(), ["legacy", "native"]);
+  const imported = await mcp.importFromApps(["opencode"]);
+  assert.deepEqual(imported.skipped, []);
+  assert.equal(imported.servers.some(row => row.id === "timeout"), false);
+
+  // A server of that name goes under mcp.servers and leaves the setting alone.
+  await mcp.upsertServerInFile("opencode", live, "timeout", { type: "stdio", command: "a", args: ["b"] });
+  assert.deepEqual(read(), { timeout: { startup: 1000 }, servers: { native, timeout: { type: "local", command: ["a", "b"] } }, legacy });
+  assert.deepEqual(await ids(), ["legacy", "native", "timeout"]);
+  await mcp.removeServerFromFile("opencode", live, "timeout", { mode: "delete" });
+  assert.deepEqual(read(), { timeout: { startup: 1000 }, servers: { native }, legacy });
+
+  // Flat layout: the setting is neither listed nor deleted as a server.
+  write({ timeout: { startup: 1000 }, legacy });
+  assert.deepEqual(await ids(), ["legacy"]);
+  await mcp.removeServerFromFile("opencode", live, "timeout", { mode: "delete" });
+  assert.deepEqual(read(), { timeout: { startup: 1000 }, legacy });
+
+  // The setting must not look like a live server named "timeout" either.
+  write({ timeout: { startup: 1000 } });
+  const preview = await mcp.importJson({
+    version: 1,
+    servers: [{ id: "timeout", server: { type: "stdio", command: "a" }, apps: { opencode: true } }],
+  });
+  assert.deepEqual(preview.conflicts, []);
+});
+
+test("mcp: OpenCode keeps a legacy server genuinely named timeout or servers", async () => {
+  const mcp = require("../src/lib/provider-switch/mcp");
+  const live = mcp.mcpLiveFiles().opencode;
+  fs.mkdirSync(path.dirname(live.path), { recursive: true });
+  const write = (mcpMap) => fs.writeFileSync(live.path, JSON.stringify({ mcp: mcpMap }));
+  const read = () => JSON.parse(fs.readFileSync(live.path, "utf8")).mcp;
+  const ids = async () => (await mcp.readServersFromApp("opencode")).map(row => row.id);
+  const native = { type: "remote", url: "https://native.example.com" };
+
+  write({ timeout: { type: "local", command: ["a"], enabled: true } });
+  assert.deepEqual(await ids(), ["timeout"]);
+  await mcp.upsertServerInFile("opencode", live, "timeout", { type: "stdio", command: "x", args: ["y"] });
+  assert.deepEqual(read(), { timeout: { type: "local", command: ["x", "y"], enabled: true } });
+  await mcp.removeServerFromFile("opencode", live, "timeout", { mode: "delete" });
+  assert.deepEqual(read(), {});
+
+  // The same flat server beside a native map stays where it is.
+  write({ timeout: { type: "remote", url: "https://flat.example.com", enabled: true }, servers: { native } });
+  assert.deepEqual(await ids(), ["timeout", "native"]);
+  await mcp.upsertServerInFile("opencode", live, "timeout", { type: "http", url: "https://updated.example.com" });
+  assert.deepEqual(read(), {
+    timeout: { type: "remote", url: "https://updated.example.com", enabled: true },
+    servers: { native },
+  });
+
+  // mcp.servers only counts as the native map; a server named "servers" is
+  // written inside it instead of over it.
+  write({ servers: { native } });
+  await mcp.upsertServerInFile("opencode", live, "servers", { type: "stdio", command: ["a"] });
+  assert.deepEqual(read(), { servers: { native, servers: { type: "local", command: ["a"] } } });
+  await mcp.removeServerFromFile("opencode", live, "servers", { mode: "delete" });
+  assert.deepEqual(read(), { servers: { native } });
+});

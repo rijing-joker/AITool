@@ -388,3 +388,149 @@ test("restoreNotify reports no backup when notify is not installed", async () =>
   assert.equal(result.skippedReason, "no-backup-not-installed");
   assert.equal(fs.readFileSync(configPath, "utf8"), 'model = "gpt-5"\n');
 });
+
+test("multi-line notify arrays with comments keep their quotes and brackets out of the parse", async () => {
+  const dir = tmpDir("tokentracker-codex-comments-");
+  const configPath = path.join(dir, "config.toml");
+  const notifyOriginalPath = path.join(dir, "codex_notify_original.json");
+
+  fs.writeFileSync(
+    configPath,
+    [
+      'model = "gpt-5.3-codex"',
+      "notify = [",
+      '  "python3", # the user\'s hook runner',
+      '  "/home/me/hook.py", # first array item is argv[0] ]',
+      "]",
+      "",
+      "[tui]",
+      "notifications = true",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+
+  assert.deepEqual(await readNotify(configPath), ["python3", "/home/me/hook.py"]);
+
+  const notifyCmd = ["node", "/tmp/tokentracker/notify.cjs"];
+  await upsertNotify({ configPath, notifyCmd, notifyOriginalPath, configLabel: "Codex config" });
+
+  assert.equal(
+    fs.readFileSync(configPath, "utf8"),
+    [
+      'model = "gpt-5.3-codex"',
+      'notify = ["node", "/tmp/tokentracker/notify.cjs"]',
+      "",
+      "[tui]",
+      "notifications = true",
+      "",
+    ].join("\n"),
+  );
+  const saved = JSON.parse(fs.readFileSync(notifyOriginalPath, "utf8"));
+  assert.deepEqual(saved.notify, ["python3", "/home/me/hook.py"]);
+});
+
+test("readNotify ignores an apostrophe inside a comment of a multi-line notify array", async () => {
+  const dir = tmpDir("tokentracker-codex-comments-");
+  const configPath = path.join(dir, "config.toml");
+
+  fs.writeFileSync(
+    configPath,
+    [
+      'model = "gpt-5"',
+      "notify = [ # the hook runner",
+      '  "python3", # don\'t notify on edits',
+      '  "/home/me/hook.py",',
+      "]",
+      'personality = "pragmatic"',
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+
+  assert.deepEqual(await readNotify(configPath), ["python3", "/home/me/hook.py"]);
+});
+
+test("upsertNotify replaces the whole block when a comment holds a closing bracket", async () => {
+  const dir = tmpDir("tokentracker-codex-comments-");
+  const configPath = path.join(dir, "config.toml");
+  const notifyOriginalPath = path.join(dir, "codex_notify_original.json");
+
+  fs.writeFileSync(
+    configPath,
+    [
+      'model = "gpt-5"',
+      "notify = [",
+      '  "python3", # argv[0] ]',
+      '  "/home/me/hook.py",',
+      '  "--flag",',
+      "]",
+      'personality = "pragmatic"',
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const notifyCmd = ["node", "/tmp/tokentracker/notify.cjs"];
+  await upsertNotify({ configPath, notifyCmd, notifyOriginalPath, configLabel: "Codex config" });
+
+  assert.equal(
+    fs.readFileSync(configPath, "utf8"),
+    [
+      'model = "gpt-5"',
+      'notify = ["node", "/tmp/tokentracker/notify.cjs"]',
+      'personality = "pragmatic"',
+      "",
+    ].join("\n"),
+  );
+  const saved = JSON.parse(fs.readFileSync(notifyOriginalPath, "utf8"));
+  assert.deepEqual(saved.notify, ["python3", "/home/me/hook.py", "--flag"]);
+});
+
+test("restoreNotify brings back the user's notify after installing over a commented block", async () => {
+  const dir = tmpDir("tokentracker-codex-comments-");
+  const configPath = path.join(dir, "config.toml");
+  const notifyOriginalPath = path.join(dir, "codex_notify_original.json");
+
+  fs.writeFileSync(
+    configPath,
+    [
+      'model = "gpt-5"',
+      "notify = [",
+      '  "python3", # don\'t notify on edits',
+      '  "/home/me/hook.py",',
+      "]",
+      'personality = "pragmatic"',
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+
+  const notifyCmd = ["node", "/tmp/tokentracker/notify.cjs"];
+  await upsertNotify({ configPath, notifyCmd, notifyOriginalPath, configLabel: "Codex config" });
+  const result = await restoreNotify({ configPath, notifyOriginalPath, expectedNotify: notifyCmd });
+
+  assert.equal(result.restored, true);
+  assert.equal(
+    fs.readFileSync(configPath, "utf8"),
+    [
+      'model = "gpt-5"',
+      'notify = ["python3", "/home/me/hook.py"]',
+      'personality = "pragmatic"',
+      "",
+    ].join("\n"),
+  );
+});
+
+test("readNotify keeps hash marks inside notify strings", async () => {
+  const dir = tmpDir("tokentracker-codex-comments-");
+  const configPath = path.join(dir, "config.toml");
+
+  fs.writeFileSync(
+    configPath,
+    ["notify = [", '  "a#b", # a real comment', "  'c# d',", "]", ""].join("\n"),
+    "utf8",
+  );
+
+  assert.deepEqual(await readNotify(configPath), ["a#b", "c# d"]);
+});

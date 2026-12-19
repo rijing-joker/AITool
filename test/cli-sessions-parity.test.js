@@ -63,6 +63,47 @@ test("Codex state DB distinct titles override the session index without reading 
   assert.equal((await sessions.listSessions({ app: "codex", home }))[0].title, "Renamed native title");
 });
 
+test("Codex state DB under .codex/sqlite is read between the root DB and an explicit sqlite_home", async t => {
+  const { home, write } = await fixture(t);
+  await write(".codex/sessions/title.jsonl", [{ type: "session_meta", payload: { id: "title" } }, { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Original question" }] } }]);
+  await write(".codex/session_index.jsonl", [{ id: "title", thread_name: "Index title" }]);
+  const stateDb = async (relative, title) => {
+    const file = path.join(home, relative);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const db = new DatabaseSync(file);
+    db.exec("CREATE TABLE threads(id TEXT PRIMARY KEY,title TEXT,first_user_message TEXT)");
+    db.prepare("INSERT INTO threads VALUES(?,?,?)").run("title", title, "Original question"); db.close();
+  };
+  const title = async (env = {}) => (await sessions.listSessions({ app: "codex", home, env: { HOME: home, ...env } }))[0].title;
+  // Codex Desktop keeps the state DB here without setting sqlite_home.
+  await stateDb(".codex/sqlite/state_5.sqlite", "Subdirectory native title");
+  assert.equal(await title(), "Subdirectory native title");
+  // Titles merge in order, so the subdirectory's DB is read after the root's.
+  await stateDb(".codex/state_5.sqlite", "Root native title");
+  assert.equal(await title(), "Subdirectory native title");
+  // An explicitly configured sqlite_home is read last, from config or environment.
+  await stateDb("elsewhere/state_5.sqlite", "Explicit native title");
+  await write(".codex/config.toml", `sqlite_home = "${path.join(home, "elsewhere")}"\n`);
+  assert.equal(await title(), "Explicit native title");
+  await fs.rm(path.join(home, ".codex/config.toml"));
+  assert.equal(await title(), "Subdirectory native title");
+  assert.equal(await title({ CODEX_SQLITE_HOME: path.join(home, "elsewhere") }), "Explicit native title");
+});
+
+test("Codex sqlite/ state DB stays clamped to its directory", async t => {
+  const { home, write } = await fixture(t);
+  await write(".codex/sessions/title.jsonl", [{ type: "session_meta", payload: { id: "title" } }, { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Original question" }] } }]);
+  await write(".codex/session_index.jsonl", [{ id: "title", thread_name: "Index title" }]);
+  const outside = path.join(home, "outside", "state_5.sqlite");
+  await fs.mkdir(path.dirname(outside), { recursive: true });
+  const db = new DatabaseSync(outside);
+  db.exec("CREATE TABLE threads(id TEXT PRIMARY KEY,title TEXT,first_user_message TEXT)");
+  db.prepare("INSERT INTO threads VALUES(?,?,?)").run("title", "Outside title", "Original question"); db.close();
+  await fs.mkdir(path.join(home, ".codex/sqlite"), { recursive: true });
+  await fs.symlink(outside, path.join(home, ".codex/sqlite/state_5.sqlite"));
+  assert.equal((await sessions.listSessions({ app: "codex", home }))[0].title, "Index title");
+});
+
 test("OpenClaw lists indexed display names, parses tools and removes only the selected index entries", async t => {
   const { home, write } = await fixture(t);
   const sourcePath = await write(".openclaw/agents/main/sessions/thread.jsonl", [

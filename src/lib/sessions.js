@@ -119,7 +119,10 @@ async function codexNativeTitles(home, env = process.env) {
   let override;
   try { const config = await resolveSessionPath(path.join(root, "config.toml"), [root]); override = require("smol-toml").parse(await fsp.readFile(config, "utf8")).sqlite_home; } catch {}
   override ||= env.CODEX_SQLITE_HOME;
-  const directories = [root];
+  // Codex Desktop may keep the state DB in <root>/sqlite without setting
+  // sqlite_home (cc-switch 8fb0f4bc). Titles merge in order, so an explicitly
+  // configured sqlite_home stays last.
+  const directories = [root, path.join(root, "sqlite")];
   if (typeof override === "string" && override.trim()) {
     const raw = override.trim();
     const directory = raw.startsWith("~/") ? path.join(home, raw.slice(2)) : raw;

@@ -288,12 +288,21 @@ function toOpencodeSpec(spec) {
   throw new Error(`Unknown MCP type: ${type}`);
 }
 
+// OpenCode v2 reserves `mcp.servers` (the native server map) and `mcp.timeout`
+// (shared timeouts) in the flat `mcp` map. Either name is a legacy v1 server
+// only when its value is one (cc-switch ee48eff0).
+function opencodeReservedKey(id, value) {
+  return (id === "servers" || id === "timeout") && !["local", "remote"].includes(value?.type);
+}
+
 // Native v2 takes precedence over v1, unless "servers" is a real v1 server.
+// Reserved keys are settings, never servers.
 function opencodeServerMaps(doc) {
   const v1 = jsonMapGet(doc, "mcp") || {};
   const candidate = jsonMapGet(v1, "servers");
-  const v2 = candidate && !["type", "command", "url"].some(key => Object.hasOwn(candidate, key)) ? candidate : null;
-  return { v1, v2, entries: { ...Object.fromEntries(Object.entries(v1).filter(([id]) => !v2 || id !== "servers")), ...(v2 || {}) } };
+  const v2 = candidate && opencodeReservedKey("servers", candidate) ? candidate : null;
+  const flat = Object.fromEntries(Object.entries(v1).filter(([id, value]) => !opencodeReservedKey(id, value)));
+  return { v1, v2, entries: { ...flat, ...(v2 || {}) } };
 }
 
 function fromOpencodeSpec(id, spec) {
@@ -640,9 +649,11 @@ async function upsertServerInFile(app, file, id, spec) {
     await updateJsonFile(app, file.path, doc => {
       if (!jsonMapGet(doc, "mcp")) doc.mcp = {};
       const { v1, v2 } = opencodeServerMaps(doc);
-      const native = v2 && (Object.hasOwn(v2, id) || !Object.hasOwn(v1, id));
+      const flat = Object.hasOwn(v1, id) && !opencodeReservedKey(id, v1[id]);
+      const native = v2 && (Object.hasOwn(v2, id) || !flat);
       const map = native ? v2 : v1;
-      const entry = { ...(map[id] || {}) };
+      // Never merge a server over the fields of a reserved setting.
+      const entry = { ...((native || flat) && map[id] ? map[id] : {}) };
       for (const key of ["type", "command", "environment", "url", "headers", "enabled"]) delete entry[key];
       Object.assign(entry, toOpencodeSpec(spec));
       if (native) delete entry.enabled;
@@ -762,7 +773,7 @@ async function removeServerFromFile(app, file, id, { mode = "off" } = {}) {
   if (app === "opencode") {
     await updateJsonFile(app, file.path, doc => {
       const { v1, v2 } = opencodeServerMaps(doc);
-      if (!v2 || id !== "servers") delete v1[id];
+      if (!opencodeReservedKey(id, v1[id])) delete v1[id];
       if (v2) delete v2[id];
     });
     return;

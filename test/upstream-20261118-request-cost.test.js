@@ -97,6 +97,34 @@ test("public models.dev context tiers use complete request input, without leakin
   assert.equal(estimateRecordCost(index, item).reason, "tier-context-unpriced");
 });
 
+test("Codex GPT-6 long context above 272K bills input and cache 2x and output 1.5x", () => {
+  const gpt6 = {
+    "gpt-6.2-sol": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    "gpt-6.3-astra": { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+    "gpt-6.1-sol": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    "gpt-6.2-astra": { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+    "gpt-6.2-orchid": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  };
+  const at = (model, input, extraTokens = {}) => estimateRecordCost(gpt6, row(model, "standard",
+    { tokens: { input_tokens: input, output_tokens: 100, cache_read_tokens: 1000, ...extraTokens } }));
+  const long = at("gpt-6.2-sol", 273000);
+  assert.equal(long.status, "estimated");
+  assert.equal(long.contextThreshold, 272000);
+  assert.equal(long.costUsd, (272000 * 4 + 1000 * 0.2 + 100 * 15) / 1e6);
+  const astra = at("gpt-6.3-astra", 273000, { cache_creation_tokens: 500 });
+  assert.equal(astra.contextThreshold, 272000);
+  assert.equal(astra.costUsd, (271500 * 16 + 1000 * 0.8 + 500 * 20 + 100 * 60) / 1e6);
+  const exact = at("gpt-6.2-sol", 272000);
+  assert.equal(exact.contextThreshold, undefined);
+  assert.equal(exact.costUsd, (271000 * 2 + 1000 * 0.1 + 100 * 10) / 1e6);
+  // Effort and snapshot suffixes normalize like cc-switch's codex_pricing_model.
+  assert.equal(at("gpt-6.1-sol-high", 273000).costUsd, long.costUsd);
+  assert.equal(at("gpt-6.2-astra-2026-07-01", 273000).contextThreshold, 272000);
+  // Models outside the eight long-context families keep the standard price.
+  const other = at("gpt-6.2-orchid", 273000);
+  assert.equal(other.contextThreshold, undefined);
+  assert.equal(other.costUsd, (272000 * 2 + 1000 * 0.1 + 100 * 10) / 1e6);
+});
 test("actual HTTP consumers share re-estimation, unknown totals and manual balance safety", async t => {
   const fs = require("node:fs"), fsp = require("node:fs/promises"), os = require("node:os"), path = require("node:path"), http = require("node:http");
   const paths = require("../src/lib/proxy/paths"), pricing = require("../src/lib/proxy/pricing"), { handleProxyApiRequest } = require("../src/lib/proxy/api");

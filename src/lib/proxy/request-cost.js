@@ -16,6 +16,18 @@ function validPrice(value) {
 function exactFastSku(model) {
   return /^(?:claude-opus-5(?:-5)?|claude-fable-5-2|composer-2(?:\.5)?)-fast$/i.test(pricing.normalizeModelId(model));
 }
+// cc-switch fe60b3a3: these Codex GPT-6 families bill above 272K request input
+// (cache included) at long-context rates — input and cache 2x, output 1.5x.
+const GPT6_LONG_CONTEXT = /^gpt-6(?:\.3-astra|\.2-astra|\.2-sol|\.1-sol|\.1-terra|-astra|-sol|-luna)$/;
+function gpt6LongContext(model) {
+  const base = pricing.normalizeModelId(model)
+    .replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "")
+    .replace(/-(?:minimal|low|medium|high|xhigh)$/, "");
+  return GPT6_LONG_CONTEXT.test(base);
+}
+function scaledRate(value, factor) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value * factor : value;
+}
 function estimateRecordCost(models, row, { revision = null, fetchedAt = null, at = Date.now() } = {}) {
   const model = String(row?.response_model || row?.model || "").trim();
   const tier = tierOf(row);
@@ -50,6 +62,12 @@ function estimateRecordCost(models, row, { revision = null, fetchedAt = null, at
   const contexts = Array.isArray(selected.contextTiers) ? selected.contextTiers : [];
   if (tierPrice && !contexts.length && baseContexts.some(item => contextInput > item.inputThreshold)) return unknown("tier-context-unpriced");
   if (!contexts.length && /^gpt-5\.[45](?:-pro)?$/.test(pricing.normalizeModelId(model)) && contextInput > 272000) return unknown("context-unpriced");
+  let longContext = false;
+  if (!contexts.length && contextInput > 272000 && gpt6LongContext(model)) {
+    selected = { ...selected, input: scaledRate(selected.input, 2), output: scaledRate(selected.output, 1.5),
+      cacheRead: scaledRate(selected.cacheRead, 2), cacheWrite: scaledRate(selected.cacheWrite, 2) };
+    longContext = true;
+  }
   const contextPrice = contexts.filter(item => token(item.inputThreshold) > 0 && contextInput > item.inputThreshold && validPrice(item)).sort((a,b) => b.inputThreshold - a.inputThreshold)[0];
   if (contextPrice) {
     if ((pricing.cacheReadTokensFor(tokens, { executorType: row?.executor_type, model, inputInclusive: inclusive }) > 0 && !Number.isFinite(contextPrice.cacheRead))
@@ -70,6 +88,6 @@ function estimateRecordCost(models, row, { revision = null, fetchedAt = null, at
   const key = pricing.normalizeModelId(model);
   const costUsd = pricing.estimateCostUsd({ [key]: selected }, model, tokens, { executorType: row?.executor_type });
   if (costUsd === null) return unknown("missing-usage");
-  return { ...evidence, status: "estimated", costUsd, ...(contextPrice ? { contextThreshold: contextPrice.inputThreshold } : {}) };
+  return { ...evidence, status: "estimated", costUsd, ...(contextPrice ? { contextThreshold: contextPrice.inputThreshold } : longContext ? { contextThreshold: 272000 } : {}) };
 }
 module.exports = { estimateRecordCost, tierOf };

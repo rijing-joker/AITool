@@ -2,6 +2,7 @@
 // Protocol/auth adapted from magpie-community/plugins @ 6a86762e (WorkBuddy 0.1.47),
 // MIT. Instruction identity rewriting and system-to-user retries are omitted.
 const fs = require("node:fs/promises");
+const fsSync = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const crypto = require("node:crypto");
@@ -42,11 +43,26 @@ function merged(account, token) {
     expires: token.expiresAt > 0 ? token.expiresAt : token.expiresIn > 0 ? Date.now() + token.expiresIn * 1000 : account.expires || 0,
     refreshExpiresAt: token.refreshExpiresAt > 0 ? token.refreshExpiresAt : token.refreshExpiresIn > 0 ? Date.now() + token.refreshExpiresIn * 1000 : account.refreshExpiresAt || 0 };
 }
-function desktopFile(kind, options = {}) {
+// WorkBuddy 5.13 moved its login files from CodeBuddyExtension/Data/Public/auth
+// into its own data directory and left a .migrated marker there. Prefer the new
+// directory only when it already holds a login, logout marker or migration
+// marker, so older installs keep working and a fresh 5.13 install is never
+// shadowed by a file written into the new directory.
+const DESKTOP_INFO = { workbuddy: "workbuddy-desktop.info", "workbuddy-ai": "workbuddy-desktop-ai.info" };
+function desktopAuthDir(kind, options = {}) {
   site(kind);
   const home = options.home || os.homedir(), platform = options.platform || process.platform;
   const base = platform === "darwin" ? path.join(home, "Library/Application Support") : platform === "win32" ? path.join(home, "AppData/Local") : path.join(home, ".local/share");
-  return path.join(base, "CodeBuddyExtension/Data/Public/auth", kind === "workbuddy" ? "workbuddy-desktop.info" : "workbuddy-desktop-ai.info");
+  const legacy = path.join(base, "CodeBuddyExtension/Data/Public/auth");
+  const env = options.env || process.env;
+  const configured = kind === "workbuddy" ? env.WORKBUDDY_CONFIG_DIR || env.WORKBUDDY_HOME : env.WORKBUDDY_AI_HOME;
+  const dataDir = configured && path.isAbsolute(configured) ? configured : path.join(home, kind === "workbuddy" ? ".workbuddy" : ".workbuddy-ai");
+  const current = path.join(dataDir, "auth"), name = DESKTOP_INFO[kind];
+  const relocated = [name, `${name}.logged-out`, `${name}.migrated`].some(file => fsSync.existsSync(path.join(current, file)));
+  return relocated ? current : legacy;
+}
+function desktopFile(kind, options = {}) {
+  return path.join(desktopAuthDir(kind, options), DESKTOP_INFO[kind]);
 }
 async function desktop(kind, options = {}) {
   let data;

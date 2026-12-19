@@ -129,6 +129,106 @@ test("HTTP errors are classified without exposing server text or secrets", async
   assert.equal(result.reason, "authorization"); assert.ok(!JSON.stringify(result).includes("secret-key"));
 });
 
+test("initialize is retried at the version a pinned server names, without extra calls", async t => {
+  const seen = [];
+  const url = await serve(t, async (req, res) => {
+    const message = await body(req);
+    seen.push({ method: message.method, version: message.params?.protocolVersion, header: req.headers["mcp-protocol-version"] });
+    if (!message.id) { res.writeHead(202); res.end(); return; }
+    res.setHeader("content-type", "application/json");
+    if (message.method === "initialize" && message.params.protocolVersion !== "2025-11-25") {
+      res.writeHead(400);
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32602, message: "Unsupported protocol version", data: { supported: ["2025-11-25"], requested: message.params.protocolVersion } } }));
+      return;
+    }
+    if (message.method === "initialize") return res.end(JSON.stringify(reply(message, { ...init, protocolVersion: "2025-11-25" })));
+    res.end(JSON.stringify(reply(message, { tools: [{ name: "first", description: "First tool" }] })));
+  });
+  const result = await checker.checkServer({ id: "pinned", server: { url } }, { timeoutMs: 1000 });
+  assert.equal(result.status, "healthy");
+  assert.deepEqual(result.tools.map(tool => tool.name), ["first"]);
+  const initializes = seen.filter(item => item.method === "initialize");
+  assert.deepEqual(initializes.map(item => item.version), ["2025-03-26", "2025-11-25"]);
+  assert.equal(initializes[1].header, "2025-11-25");
+  assert.ok(seen.every(item => ["initialize", "notifications/initialized", "tools/list"].includes(item.method)));
+  assert.ok(seen.some(item => item.method === "notifications/initialized"));
+});
+
+test("stateless MCP servers are opened with server/discover and modern HTTP headers", async t => {
+  const seen = [];
+  const url = await serve(t, async (req, res) => {
+    const message = await body(req);
+    seen.push({ method: message.method, version: message.params?._meta?.["io.modelcontextprotocol/protocolVersion"],
+      header: req.headers["mcp-protocol-version"], methodHeader: req.headers["mcp-method"], session: req.headers["mcp-session-id"] });
+    res.setHeader("content-type", "application/json");
+    if (message.method === "initialize") {
+      res.writeHead(400);
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32022, message: "This MCP requires protocol 2026-07-28 and server/discover; initialize is unsupported.", data: { requested: message.params.protocolVersion, supported: ["2026-07-28"] } } }));
+      return;
+    }
+    if (message.method === "server/discover") {
+      res.end(JSON.stringify(reply(message, { supportedVersions: ["2026-07-28"], capabilities: { tools: { listChanged: true } } })));
+      return;
+    }
+    if (message.method === "tools/list") { res.end(JSON.stringify(reply(message, { tools: [{ name: "capture", description: "Capture" }] }))); return; }
+    res.writeHead(404); res.end("{}");
+  });
+  const result = await checker.checkServer({ id: "stateless-http", server: { url } }, { timeoutMs: 1000 });
+  assert.equal(result.status, "healthy");
+  assert.deepEqual(result.tools.map(tool => tool.name), ["capture"]);
+  assert.deepEqual(seen.map(item => item.method), ["initialize", "server/discover", "tools/list"]);
+  assert.deepEqual(seen.slice(1).map(item => [item.version, item.header, item.methodHeader]), [
+    ["2026-07-28", "2026-07-28", "server/discover"],
+    ["2026-07-28", "2026-07-28", "tools/list"],
+  ]);
+  assert.ok(seen.slice(1).every(item => item.session === undefined));
+});
+
+test("stateless stdio servers are checked with server/discover and modern tools/list", async t => {
+  const log = path.join(dir, "stateless-asked.log");
+  const row = await stdioRow("stateless-stdio", `
+    const fs = require('node:fs');
+    const readline = require('node:readline');
+    readline.createInterface({ input: process.stdin }).on('line', line => {
+      const msg = JSON.parse(line);
+      fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ method: msg.method, version: msg.params?.protocolVersion || msg.params?._meta?.['io.modelcontextprotocol/protocolVersion'] || null }) + '\\n');
+      if (msg.method === 'initialize') {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32022, message: 'requires server/discover', data: { supported: ['2026-07-28'] } } }) + '\\n');
+      } else if (msg.method === 'server/discover') {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } } }) + '\\n');
+      } else if (msg.method === 'tools/list') {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: [{ name: 'stateless_tool' }] } }) + '\\n');
+      }
+    });
+  `);
+  const result = await checker.checkServer(row, { timeoutMs: 1000 });
+  assert.equal(result.status, "healthy");
+  assert.deepEqual(result.tools.map(tool => tool.name), ["stateless_tool"]);
+  const asked = (await fs.readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(asked, [
+    { method: "initialize", version: "2025-03-26" },
+    { method: "server/discover", version: "2026-07-28" },
+    { method: "tools/list", version: "2026-07-28" },
+  ]);
+});
+
+test("initialize errors without version or stateless refusals still fail as protocol", async t => {
+  const methods = [];
+  const url = await serve(t, async (req, res) => {
+    const message = await body(req);
+    methods.push(message.method);
+    res.setHeader("content-type", "application/json");
+    if (message.method === "initialize") {
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "initialize unsupported" } }));
+    }
+    // An older server that does not know server/discover never replies.
+  });
+  const result = await checker.checkServer({ id: "legacy-error", server: { url } }, { timeoutMs: 400 });
+  assert.equal(result.status, "failed");
+  assert.equal(result.reason, "protocol");
+  assert.deepEqual(methods, ["initialize", "server/discover"]);
+});
+
 test("repeated cursors fail; missing env refs never reach the network", async t => {
   let calls = 0;
   const url = await serve(t, async (req, res) => {

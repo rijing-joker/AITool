@@ -170,6 +170,60 @@ async function installFromRepo(repoPath) {
   return { installed: true, path: paths.binPath, source: `local-repo (${version})` };
 }
 
+// Core startup exits usually print one config/startup error before dying.
+// Read only a bounded tail of the append-only log, keep the latest config
+// diagnostic (with its YAML detail lines) or the last output line, and
+// redact secret-looking values before the reason reaches an error or the UI.
+const STARTUP_LOG_TAIL_BYTES = 32 * 1024;
+const STARTUP_REASON_LIMIT = 1200;
+function redactStartupDetail(text) {
+  return text
+    .replace(/`[^`\n]*(?:`|$)/g, "[…]")
+    .replace(/\b(Bearer|Basic)(\s+)[^\s,;"']+/gi, "$1$2[redacted]")
+    .replace(/(^|[\s"{,;])(["']?(?:password|passwd|secret|secret[-_]?key|api[-_]?key|access[-_]?token|refresh[-_]?token|token|authorization)["']?\s*[:=]\s*)(["']?)(?!(?:Bearer|Basic)\b)[^\s,;"'}\]]+/gi, "$1$2[redacted]")
+    .replace(/\b(?:sk|ak|pk|rk|AIza|xai|ghp|gho)[-_A-Za-z0-9]{12,}\b/g, "[redacted]")
+    .replace(/\b[A-Za-z0-9+=_-]{32,}\b/g, "[redacted]");
+}
+function startupFailureReason(logPath = paths.coreLogPath) {
+  let fd;
+  try {
+    const stat = fs.statSync(logPath);
+    if (!stat.isFile() || stat.size === 0) return null;
+    const length = Math.min(stat.size, STARTUP_LOG_TAIL_BYTES);
+    const buffer = Buffer.alloc(length);
+    fd = fs.openSync(logPath, "r");
+    fs.readSync(fd, buffer, 0, length, stat.size - length);
+    const lines = buffer.toString("utf8").split(/\r?\n/);
+    // A tail that starts mid-file may begin mid-line; ignore that fragment.
+    if (stat.size > length) lines.shift();
+    let index = -1;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].includes("failed to load config:") || lines[i].includes("failed to parse config:")) { index = i; break; }
+    }
+    let detail;
+    if (index >= 0) {
+      const line = lines[index];
+      const marker = line.includes("failed to load config:") ? "failed to load config:" : "failed to parse config:";
+      const parts = [line.slice(line.indexOf(marker)).trim()];
+      for (let i = index + 1; i < lines.length && parts.length <= 4; i++) {
+        const next = lines[i].trim();
+        if (!next.startsWith("line ")) break;
+        parts.push(next);
+      }
+      detail = parts.join("\n");
+    } else {
+      for (let i = lines.length - 1; i >= 0; i--) if (lines[i].trim()) { detail = lines[i].trim(); break; }
+    }
+    if (!detail) return null;
+    const redacted = redactStartupDetail(detail).trim();
+    return redacted ? redacted.slice(0, STARTUP_REASON_LIMIT) : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch {}
+  }
+}
+
 async function startCore() {
   config.ensureConfig();
   if (!binaryExists()) {
@@ -225,7 +279,8 @@ async function startCore() {
   while (Date.now() < deadline) {
     if (!pidAlive(child.pid)) {
       clearPid();
-      throw new Error(`Core exited during startup — see ${paths.coreLogPath}`);
+      const reason = startupFailureReason(paths.coreLogPath);
+      throw new Error(reason ? `Core exited during startup — see ${paths.coreLogPath}: ${reason}` : `Core exited during startup — see ${paths.coreLogPath}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
     const health = await management.ping();
@@ -409,4 +464,5 @@ module.exports = {
   managedCoreAlive,
   readBinaryVersion,
   stopBudgetMs,
+  startupFailureReason,
 };

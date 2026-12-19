@@ -30,7 +30,16 @@ test("managed native groups require strong revisions and preserve neighbors and 
   const fixtureData = await fixture(t), { options } = fixtureData;
   await state.configure("aitool-magpie", { keys: [{ "api-key": "internal" }], models: [{ name: "provider/model", alias: "provider/model" }] }, options);
   assert.equal(fixtureData.groups()[0].keys[0]["api-key"], "user-key");
-  fixtureData.change(fixtureData.groups().map(row => row.name === "aitool-magpie" ? { ...row, priority: 10 } : row));
+  fixtureData.change(fixtureData.groups().map(row => row.name === "aitool-magpie"
+    ? { ...row, priority: 10, keys: row.keys.map(key => ({ ...key, weight: 7 })) } : row));
+  await state.configure("aitool-magpie", { keys: [{ "api-key": "internal" }], models: [{ name: "provider/model", alias: "provider/model" }, { name: "provider/next", alias: "provider/next" }] }, options);
+  const updated = fixtureData.groups().find(row => row.name === "aitool-magpie");
+  assert.equal(updated.priority, 10);
+  assert.equal(updated.keys[0].weight, 7);
+  assert.deepEqual(updated.models.map(row => row.name), ["provider/model", "provider/next"]);
+  assert.deepEqual(await state.configure("aitool-magpie", { keys: [{ "api-key": "internal" }], models: [{ name: "provider/model", alias: "provider/model" }, { name: "provider/next", alias: "provider/next" }] }, options), { changed: false });
+  assert.equal(fixtureData.groups().find(row => row.name === "aitool-magpie").priority, 10);
+  fixtureData.change(fixtureData.groups().map(row => row.name === "aitool-magpie" ? { ...row, "base-url": "http://outside.invalid/v1" } : row));
   await assert.rejects(state.configure("aitool-magpie", null, options), /changed outside/);
   options.request = async () => ({ ok: true, data: [], etag: "*" });
   await assert.rejects(state.configure("aitool-magpie", {}, options), /REVISION_REQUIRED/);
@@ -138,6 +147,35 @@ test("desktop tokens stay in the user's file and encrypted/expiring logins fail 
   assert.doesNotMatch(await fs.readFile(path.join(options.root, "workbuddy-account.json"), "utf8"), /desktop-access|desktop-refresh/);
   await fs.writeFile(target, JSON.stringify({ auth: { accessToken: { $wbEncrypted: 1 } } }));
   await assert.rejects(buddy.desktop("workbuddy", options), /encrypted/);
+});
+test("WorkBuddy 5.13 relocated auth directory wins over the legacy one once migrated", async t => {
+  const { options } = await fixture(t);
+  const legacy = buddy.desktopFile("workbuddy", options);
+  const relocatedDir = path.join(options.home, ".workbuddy", "auth");
+  const relocated = path.join(relocatedDir, "workbuddy-desktop.info");
+  assert.notEqual(legacy, relocated);
+  const writeLogin = async (target, access) => {
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, JSON.stringify({ auth: { accessToken: access, expiresAt: Date.now() + 3600000 }, account: { uid: "u" } }));
+  };
+  // Older WorkBuddy and a fresh 5.13 install with no new-dir markers keep the legacy directory.
+  await writeLogin(legacy, "legacy-access");
+  assert.equal(buddy.desktopFile("workbuddy", options), legacy);
+  assert.equal((await buddy.desktop("workbuddy", options)).access, "legacy-access");
+  await fs.mkdir(relocatedDir, { recursive: true });
+  await fs.writeFile(path.join(relocatedDir, "workbuddy-desktop.device-report"), "device");
+  assert.equal(buddy.desktopFile("workbuddy", options), legacy);
+  // The 5.13 migration marker switches reads to the new directory and ignores the stale old login.
+  await fs.writeFile(path.join(relocatedDir, "workbuddy-desktop.info.migrated"), "{}");
+  assert.equal(buddy.desktopFile("workbuddy", options), relocated);
+  await assert.rejects(buddy.desktop("workbuddy", options), /No readable WorkBuddy desktop sign-in/);
+  await writeLogin(relocated, "relocated-access");
+  assert.equal((await buddy.desktop("workbuddy", options)).access, "relocated-access");
+  // The international edition follows its own data directory.
+  const aiDir = path.join(options.home, ".workbuddy-ai", "auth"), aiFile = path.join(aiDir, "workbuddy-desktop-ai.info");
+  await writeLogin(aiFile, "ai-access");
+  assert.equal(buddy.desktopFile("workbuddy-ai", options), aiFile);
+  assert.equal((await buddy.desktop("workbuddy-ai", options)).access, "ai-access");
 });
 test("WorkBuddy inference preserves system/developer content, streaming cache/reasoning and rejects redirects", async t => {
   const { options } = await fixture(t);

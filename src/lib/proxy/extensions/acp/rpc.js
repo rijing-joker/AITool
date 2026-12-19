@@ -7,6 +7,18 @@ const errorKinds = {
   UNAUTHENTICATED: ["ACP_AUTH_REQUIRED",401], PERMISSION_DENIED: ["ACP_NATIVE_PERMISSION",403],
   RESOURCE_EXHAUSTED: ["ACP_NATIVE_LIMIT",429], UNAVAILABLE: ["ACP_NATIVE_UNAVAILABLE",503], DEADLINE_EXCEEDED: ["ACP_TIMEOUT",504],
 };
+// Antigravity may expose client tools directly or, when lazily loaded, only
+// through its built-in call_mcp_tool wrapper for the api_client MCP server.
+function permittedToolCall(toolCall, tools) {
+  const label = value => typeof value === "string" ? value.replace(/^Run /, "") : "";
+  const labels = [label(toolCall?.name), label(toolCall?.title)].filter(Boolean);
+  if ((tools || []).some(name => [name,`api_client/${name}`,`api_client__${name}`,`mcp_api_client_${name}`,`mcp__api_client__${name}`].some(prefix => labels.includes(prefix)))) return true;
+  if (toolCall?.name !== "call_mcp_tool") return false;
+  const raw = toolCall.rawInput || {};
+  const server = raw.ServerName ?? raw.serverName ?? raw.server_name;
+  const tool = raw.ToolName ?? raw.toolName ?? raw.tool_name;
+  return server === "api_client" && typeof tool === "string" && (tools || []).includes(tool);
+}
 function nativeError(error) {
   const kind=error?.data?.status ?? error?.data?.reason;
   const mapped=typeof kind==="string" && Object.hasOwn(errorKinds,kind) ? errorKinds[kind] : null;
@@ -52,7 +64,7 @@ function createClient({ binary, profile, timeoutMs = 120000, forkImpl = fork, te
         let result;
         if (value.method === "session/request_permission") {
           const call = value.params?.toolCall, labels = [call?.name,call?.title];
-          const permitted = (client.tools || []).some(name => [name,`api_client/${name}`,`api_client__${name}`,`mcp_api_client_${name}`,`mcp__api_client__${name}`].some(label => labels.includes(label)));
+          const permitted = permittedToolCall(call, client.tools || []);
           const option = permitted && value.params?.options?.find(option => option.kind === "allow_once");
           client.emit("permission", { labels, permitted: Boolean(option) });
           result = { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } };
@@ -116,4 +128,4 @@ function createClient({ binary, profile, timeoutMs = 120000, forkImpl = fork, te
   send({ type: "start", binary: testCommand?.binary || binary, args: testCommand?.args || ["acp","--gemini-dir",path.join(profile,".gemini"),"--app-data-dir","antigravity-cli","--disable-telemetry","--include-default-customizations=false"], cwd: path.join(profile,"workspace"), env });
   return client;
 }
-module.exports = { createClient, executable, environment, BUILTINS, LIMIT };
+module.exports = { createClient, executable, environment, BUILTINS, LIMIT, permittedToolCall };

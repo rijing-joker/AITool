@@ -8,6 +8,7 @@ const config = require("../src/lib/proxy/config");
 const management = require("../src/lib/proxy/management");
 const free = require("../src/lib/proxy/opencode-free");
 const bridge = require("../src/lib/proxy/usage-bridge");
+const manager = require("../src/lib/proxy/manager");
 const { handleProxyApiRequest } = require("../src/lib/proxy/api");
 
 function fixture(t) {
@@ -93,4 +94,60 @@ test("adapter shutdown errors do not prevent a core restart", async (t) => {
   assert.equal(free.syncGroup.mock.callCount(), 1);
   assert.equal(bridge.startBridge.mock.callCount(), 1);
   assert.deepEqual(warnings, ["OpenCode free upstream stop warning: opencode_free_stop_failed"]);
+});
+
+test("startup failure reasons read a bounded log tail, keep the newest config error and redact secrets", (t) => {
+  const { root } = fixture(t), previous = paths.coreLogPath;
+  paths.coreLogPath = path.join(root, "core.log");
+  t.after(() => { paths.coreLogPath = previous; });
+  fs.writeFileSync(paths.coreLogPath, [
+    "[error] [main.go:598] failed to load config: earlier attempt",
+    "[error] [main.go:598] failed to load config: yaml: unmarshal errors:",
+    "  line 4: cannot unmarshal !!str `private-value` into int",
+    "unrelated trailing output",
+  ].join("\n"));
+  let reason = manager.startupFailureReason();
+  assert.equal(reason, "failed to load config: yaml: unmarshal errors:\nline 4: cannot unmarshal !!str […] into int");
+  assert.ok(!reason.includes("private-value"));
+  fs.writeFileSync(paths.coreLogPath, "secret-key: topsecret0123456789abcdef api-key=anothersecret0123456789abcdef\n");
+  reason = manager.startupFailureReason();
+  assert.ok(!reason.includes("topsecret") && !reason.includes("anothersecret"));
+  assert.match(reason, /secret-key: \[redacted\]/);
+  fs.writeFileSync(paths.coreLogPath, '{"secret-key":"jsonsecret0123456789abcdef", "models": []}\n');
+  reason = manager.startupFailureReason();
+  assert.ok(!reason.includes("jsonsecret") && reason.includes("[redacted]"));
+  fs.writeFileSync(paths.coreLogPath, "[error] request failed: Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abcdefghijklmnopqrstuvwxyz0123456789\n");
+  reason = manager.startupFailureReason();
+  assert.match(reason, /Bearer \[redacted\]/);
+  assert.ok(!reason.includes("eyJhbGciOiJIUzI1NiJ9"));
+  fs.writeFileSync(paths.coreLogPath, "failed to load config: " + "word ".repeat(400) + "\n");
+  assert.equal(manager.startupFailureReason().length, 1200);
+  // A failure older than the 32 KiB tail is not surfaced.
+  fs.writeFileSync(paths.coreLogPath, "failed to load config: very old failure\n" + "x\n".repeat(20000) + "still running\n");
+  assert.equal(manager.startupFailureReason(), "still running");
+});
+
+test("core startup exit surfaces the core config reason and does not launch optional integrations", { skip: process.platform === "win32" }, async (t) => {
+  const { root, warnings } = fixture(t), previous = paths.coreLogPath;
+  paths.binPath = path.join(root, "fake-core.cjs");
+  paths.coreLogPath = path.join(root, "core.log");
+  t.after(() => { paths.coreLogPath = previous; });
+  fs.writeFileSync(paths.binPath, [
+    "#!/usr/bin/env node",
+    "console.error('[error] [main.go:598] failed to load config: yaml: unmarshal errors:');",
+    "console.error('  line 18: cannot unmarshal !!str `private-value` into int');",
+    "process.exit(1);",
+  ].join("\n") + "\n");
+  fs.chmodSync(paths.binPath, 0o755);
+  management.ping.mock.mockImplementation(async () => ({ reachable: false }));
+  await assert.rejects(manager.start(), (error) => {
+    assert.match(error.message, /^Core exited during startup — see /);
+    assert.match(error.message, /failed to load config: yaml: unmarshal errors:\nline 18: cannot unmarshal !!str \[…\] into int/);
+    assert.ok(!error.message.includes("private-value"));
+    return true;
+  });
+  assert.equal(free.startEnabled.mock.callCount(), 0);
+  assert.equal(bridge.startBridge.mock.callCount(), 0);
+  assert.equal(fs.existsSync(paths.pidPath), false);
+  assert.deepEqual(warnings, []);
 });

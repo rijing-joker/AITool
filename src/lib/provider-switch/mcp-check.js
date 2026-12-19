@@ -16,7 +16,29 @@ const active = new Map();
 const MAX_BYTES = 1024 * 1024;
 const MAX_TOOLS = 1000;
 const VERSION = "2025-03-26";
+// MCP 2026-07-28 has no initialize: server/discover stands for the handshake
+// and every request carries its version and client info in _meta.
+const STATELESS_FROM = "2026-07-28";
+const STATELESS_VERSION = "2026-07-28";
+const PROBE_WAIT_MS = 10_000;
+const META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
+const META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
+const META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
+const CLIENT_INFO = Object.freeze({ name: "aitool-health-check", version: "1.0" });
 const fault = reason => Object.assign(new Error(`MCP check: ${reason}`), { reason });
+const isProtocolVersion = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+// Versions a refused initialize names in data.supported (one or a list).
+function versionsNamed(error) {
+  const supported = error?.data?.supported;
+  const named = typeof supported === "string" ? [supported] : Array.isArray(supported) ? supported : [];
+  return named.filter(isProtocolVersion);
+}
+// Newest named version that still opens with initialize, other than the one sent.
+function versionAsked(error, sent) {
+  let best = "";
+  for (const version of versionsNamed(error)) if (version !== sent && version < STATELESS_FROM && version > best) best = version;
+  return best;
+}
 
 function fingerprint(server, env = process.env) {
   env = require("./mcp-envrefs").cachedEnvironment(env);
@@ -121,25 +143,48 @@ function httpStatus(response) {
 async function httpTransport(spec, signal) {
   const url = safeUrl(spec.url);
   let session = null, protocol = VERSION;
-  const headers = () => ({ ...spec.headers, "content-type": "application/json", accept: "application/json, text/event-stream",
-    "MCP-Protocol-Version": protocol, ...(session ? { "Mcp-Session-Id": session } : {}) });
+  // Stateless requests name their version in params._meta; older sessions use
+  // the negotiated MCP-Protocol-Version header and Mcp-Session-Id instead.
+  const modernVersion = message => message?.method && typeof message.params?._meta?.[META_PROTOCOL_VERSION] === "string"
+    ? message.params._meta[META_PROTOCOL_VERSION] : null;
+  const headers = message => {
+    const modern = modernVersion(message);
+    if (!modern && message?.method === "initialize" && typeof message.params?.protocolVersion === "string") protocol = message.params.protocolVersion;
+    return { ...spec.headers, "content-type": "application/json", accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": modern || protocol,
+      ...(modern ? { "Mcp-Method": message.method } : session ? { "Mcp-Session-Id": session } : {}) };
+  };
   return {
     async send(message) {
-      const response = await fetch(url, { method: "POST", headers: headers(), body: JSON.stringify(message), signal, redirect: "error" });
-      httpStatus(response);
+      const response = await fetch(url, { method: "POST", headers: headers(message), body: JSON.stringify(message), signal, redirect: "error" });
+      if (!response.ok) {
+        const status = response.status;
+        if (message.id !== undefined && status !== 401 && status !== 403) {
+          // Stateless servers refuse a request with a 4xx and a JSON-RPC error body.
+          const text = await response.text().catch(() => "");
+          if (text.length <= 65536) {
+            let reply; try { reply = JSON.parse(text); } catch {}
+            if (reply?.jsonrpc === "2.0" && reply.id === message.id && reply.error && typeof reply.error === "object") return reply;
+          }
+        } else void response.body?.cancel().catch(() => {});
+        throw fault(status === 401 || status === 403 ? "authorization" : "http");
+      }
+      const modern = modernVersion(message);
       const nextSession = response.headers.get("mcp-session-id");
-      if (nextSession) session = nextSession;
+      if (nextSession && !modern) session = nextSession;
       if (message.id === undefined) { await response.body?.cancel(); return; }
       let reply;
       await consume(response, value => { if (value.id === message.id) { reply = value; return true; } return false; },
         { signal, sse: response.headers.get("content-type")?.includes("text/event-stream") });
       if (!reply) throw fault("protocol");
-      if (message.method === "initialize" && typeof reply.result?.protocolVersion === "string") protocol = reply.result.protocolVersion;
+      if (message.method === "initialize") protocol = typeof reply.result?.protocolVersion === "string"
+        ? reply.result.protocolVersion : typeof message.params?.protocolVersion === "string" ? message.params.protocolVersion : protocol;
       return reply;
     },
     async close() {
       if (!session) return;
-      await fetch(url, { method: "DELETE", headers: headers(), signal: AbortSignal.timeout(1000), redirect: "error" })
+      await fetch(url, { method: "DELETE", headers: { ...spec.headers, "content-type": "application/json", accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": protocol, "Mcp-Session-Id": session }, signal: AbortSignal.timeout(1000), redirect: "error" })
         .then(response => response.body?.cancel()).catch(() => {});
     },
   };
@@ -239,10 +284,34 @@ async function checkServer(server, { signal, timeoutMs = 60000, env = process.en
     result.stage = name; onStage?.(name); clearTimeout(timer);
     timer = setTimeout(() => controller.abort(fault("timeout")), timeoutMs); timer.unref?.();
   }
+  async function send(message) {
+    const reply = await transport.send(message);
+    if (reply?.jsonrpc !== "2.0" || reply.id !== message.id) throw fault("protocol");
+    if (reply.error) return { error: reply.error };
+    if (!reply.result || typeof reply.result !== "object") throw fault("protocol");
+    return { result: reply.result };
+  }
   async function request(message) {
-    let reply = await transport.send(message);
-    if (reply?.jsonrpc !== "2.0" || reply.id !== message.id || reply.error || !reply.result || typeof reply.result !== "object") throw fault("protocol");
+    const reply = await send(message);
+    if (reply.error) throw fault("protocol");
     return reply.result;
+  }
+  // Bounded server/discover probe for stateless servers that refuse initialize.
+  async function discoverStateless() {
+    stage("server/discover");
+    const message = { jsonrpc: "2.0", id: 1001, method: "server/discover", params: { _meta: {
+      [META_PROTOCOL_VERSION]: STATELESS_VERSION, [META_CLIENT_CAPABILITIES]: {}, [META_CLIENT_INFO]: CLIENT_INFO } } };
+    let timer;
+    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve({ timeout: true }), Math.min(PROBE_WAIT_MS, Math.max(100, Math.round(timeoutMs / 2)))); timer.unref?.(); });
+    try {
+      const outcome = await Promise.race([send(message).then(reply => ({ reply }), error => ({ error })), timeout]);
+      if (controller.signal.aborted) throw controller.signal.reason;
+      const result = outcome.reply?.result;
+      if (!result || !Array.isArray(result.supportedVersions) || !result.supportedVersions.includes(STATELESS_VERSION)) return null;
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
   }
   try {
     stage("environment");
@@ -253,15 +322,34 @@ async function checkServer(server, { signal, timeoutMs = 60000, env = process.en
     const type = require("./mcp").specTransportType(spec);
     transport = await (type === "stdio" ? stdioTransport(spec, controller.signal) : type === "sse" ? sseTransport(spec, controller.signal) : httpTransport(spec, controller.signal));
     stage("initialize");
-    const info = await request({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: VERSION, capabilities: {}, clientInfo: { name: "aitool-health-check", version: "1.0" } } });
-    if (!info.protocolVersion || !info.capabilities || !info.serverInfo) throw fault("protocol");
-    stage("initialized"); await transport.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const initializeAt = (id, protocolVersion) => ({ jsonrpc: "2.0", id, method: "initialize",
+      params: { protocolVersion, capabilities: {}, clientInfo: CLIENT_INFO } });
+    let askedVersion = VERSION;
+    let opening = await send(initializeAt(1, askedVersion));
+    const retry = opening.error ? versionAsked(opening.error, askedVersion) : "";
+    if (retry) {
+      askedVersion = retry;
+      opening = await send(initializeAt(1000, askedVersion));
+    }
+    let info, stateless = null;
+    if (opening.error) {
+      const discovered = await discoverStateless();
+      if (!discovered) throw fault("protocol");
+      stateless = STATELESS_VERSION;
+      info = { protocolVersion: stateless, capabilities: discovered.capabilities && typeof discovered.capabilities === "object" ? discovered.capabilities : {}, serverInfo: {} };
+    } else {
+      info = opening.result;
+      if (!info.protocolVersion || !info.capabilities || !info.serverInfo) throw fault("protocol");
+      stage("initialized"); await transport.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    }
     if (info.capabilities.tools) {
       const names = new Set(), cursors = new Set();
       let cursor;
+      const modernMeta = stateless ? { [META_PROTOCOL_VERSION]: stateless, [META_CLIENT_CAPABILITIES]: {}, [META_CLIENT_INFO]: CLIENT_INFO } : null;
       for (let page = 0; page < 50; page++) {
         stage("tools");
-        const listed = await request({ jsonrpc: "2.0", id: page + 2, method: "tools/list", params: cursor ? { cursor } : {} });
+        const listed = await request({ jsonrpc: "2.0", id: page + 2, method: "tools/list",
+          params: { ...(cursor ? { cursor } : {}), ...(modernMeta ? { _meta: modernMeta } : {}) } });
         if (!Array.isArray(listed.tools)) throw fault("protocol");
         for (const tool of listed.tools) {
           if (typeof tool?.name !== "string" || !/^[A-Za-z0-9_.:-]{1,128}$/.test(tool.name) || names.has(tool.name)) throw fault("protocol");

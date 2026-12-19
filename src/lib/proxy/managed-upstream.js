@@ -13,6 +13,34 @@ function canonical(value, inKey = false) {
 // The core adds runtime credential indices and reorders JSON fields. Those
 // fields do not confer ownership; every user-controlled value still matches.
 const equal = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+// Users may retune routing priority/weight on a managed group. Those fields
+// are adopted from the native row instead of turning every sync into a
+// conflict; any other outside change still fails closed.
+const USER_FIELDS = new Set(["priority", "weight"]);
+function withoutUserFields(row) {
+  if (!row || typeof row !== "object") return row;
+  const strip = value => Object.fromEntries(Object.entries(value).filter(([key]) => !USER_FIELDS.has(key)));
+  const result = strip(row);
+  if (Array.isArray(row.keys)) result.keys = row.keys.map(key => key && typeof key === "object" ? strip(key) : key);
+  return result;
+}
+function preserveUserFields(next, existing) {
+  if (!next || !existing) return next;
+  const result = { ...next };
+  for (const field of USER_FIELDS) if (existing[field] !== undefined && result[field] === undefined) result[field] = existing[field];
+  if (Array.isArray(next.keys)) {
+    const previous = Array.isArray(existing.keys) ? existing.keys : [];
+    result.keys = next.keys.map((key, index) => {
+      if (!key || typeof key !== "object") return key;
+      const prior = previous.find(row => row && row["api-key"] === key["api-key"]) || previous[index];
+      if (!prior || typeof prior !== "object") return key;
+      const merged = { ...key };
+      for (const field of USER_FIELDS) if (prior[field] !== undefined && merged[field] === undefined) merged[field] = prior[field];
+      return merged;
+    });
+  }
+  return result;
+}
 const root = options => options.root || path.join(require("./paths").proxyRoot, "extensions");
 async function read(file, fallback = null) {
   try { return JSON.parse(await fs.readFile(file, "utf8")); }
@@ -30,8 +58,9 @@ async function configure(name, group, options = {}) {
     const groups = Array.isArray(result.data) ? result.data : result.data?.data;
     if (!Array.isArray(groups)) throw new Error("Invalid native upstream group list");
     const existing = groups.filter(row => row.name === name);
-    if (existing.length > 1 || (existing.length && (!saved || ![saved.applied, saved.pending].some(row => equal(row, existing[0]))))) throw new Error("Managed upstream was changed outside AiTool; review the group first");
-    const next = group ? { ...group, name } : null;
+    const adopted = existing.length === 1 && saved && [saved.applied, saved.pending].some(row => equal(withoutUserFields(row), withoutUserFields(existing[0])));
+    if (existing.length > 1 || (existing.length && !adopted)) throw new Error("Managed upstream was changed outside AiTool; review the group first");
+    const next = group ? preserveUserFields({ ...group, name }, existing[0]) : null;
     const updated = existing.length ? groups.flatMap(row => row.name === name ? next ? [next] : [] : [row]) : next ? [...groups, next] : groups;
     if (equal(groups, updated)) return { changed: false };
     await write(file, { applied: saved?.applied, pending: next });

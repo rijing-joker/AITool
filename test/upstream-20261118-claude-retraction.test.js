@@ -237,9 +237,9 @@ test("a failed cleanup is retried by its own timer with the production delays", 
 });
 
 test("cleanup retries stop after the last delay and leave recovery to the next write or startup", { timeout: 30000 }, async t => {
-  const previous = env.__test.timings?.({ ttlMs: 40, retryDelays: [40, 40, 40, 40] }); t.after(() => { if (previous) env.__test.timings(previous); });
   const f = await fixture(t); await f.switchTo(f.a); await f.switchTo(f.b); const { ctx, entry } = await f.intent();
   env.__test.stopTimer(ctx);
+  const previous = env.__test.timings?.({ ttlMs: 40, retryDelays: [40, 40, 40, 40] }); t.after(() => { if (previous) env.__test.timings(previous); });
   const busy = busyWriteStep(Infinity);
   try {
     await assert.rejects(env.__test.cleanup(ctx, entry.generation, entry.writtenAt + 10001), /busy/);
@@ -257,9 +257,9 @@ test("cleanup retries stop after the last delay and leave recovery to the next w
 });
 
 test("a retry whose recovery commit fails is retried again, as is a failure before the write", { timeout: 30000 }, async t => {
-  const previous = env.__test.timings?.({ ttlMs: 40, retryDelays: [60, 60, 60, 60] }); t.after(() => { if (previous) env.__test.timings(previous); });
   const f = await fixture(t); await f.switchTo(f.a); await f.switchTo(f.b); const { ctx, entry } = await f.intent();
   env.__test.stopTimer(ctx);
+  const previous = env.__test.timings?.({ ttlMs: 40, retryDelays: [60, 60, 60, 60] }); t.after(() => { if (previous) env.__test.timings(previous); });
   // The provider list fails inside the first cleanup and again inside the first retry.
   const real = store.listProviders; let failures = 2;
   t.mock.method(store, "listProviders", async (...args) => { if (failures-- > 0) throw new Error("fixture: provider store is busy"); return real(...args); });
@@ -272,14 +272,16 @@ test("a retry whose recovery commit fails is retried again, as is a failure befo
 });
 
 test("a pending retry yields to a later live write", { timeout: 30000 }, async t => {
-  const previous = env.__test.timings?.({ ttlMs: 40, retryDelays: [60, 60, 60, 60] }); t.after(() => { if (previous) env.__test.timings(previous); });
   const f = await fixture(t); await f.switchTo(f.a); await f.switchTo(f.b); const old = await f.intent();
   env.__test.stopTimer(old.ctx);
+  // The retry delay leaves room for the live write to commit first; it still
+  // fires well inside the wait below if the old retry were not superseded.
+  const previous = env.__test.timings?.({ ttlMs: 40, retryDelays: [300, 300, 300, 300] }); t.after(() => { if (previous) env.__test.timings(previous); });
   const busy = busyWriteStep(1);
   try { await assert.rejects(env.__test.cleanup(old.ctx, old.entry.generation, old.entry.writtenAt + 10001), /busy/); } finally { busy.restore(); }
   await f.switchTo(f.a);
   const raw = await fs.readFile(f.file, "utf8"), next = await f.intent();
-  await new Promise(resolve => setTimeout(resolve, 400));
+  await new Promise(resolve => setTimeout(resolve, 700));
   assert.equal(await fs.readFile(f.file, "utf8"), raw);
   assert.equal((await f.intent()).entry?.generation, next.entry?.generation);
   assert.equal((await f.read()).env.ANTHROPIC_AUTH_TOKEN, "fixture-A"); assert.equal(await env.status(), null);

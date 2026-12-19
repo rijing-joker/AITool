@@ -1,7 +1,8 @@
 const paths = require("./paths");
 
 // Thin HTTP client for the CLIProxyAPI core Management API
-// (http://127.0.0.1:<port>/v0/management/*, Bearer <management secret-key>).
+// (http://127.0.0.1:<port>/v8/management/*, Bearer <management secret-key>;
+// the built-in /v0/management namespace retires on 2027-01-01).
 // Uses undici (already a runtime dependency of the CLI).
 
 async function request(method, route, { query, body, ifMatch, contentType = "application/json", timeoutMs = 15_000 } = {}) {
@@ -53,7 +54,7 @@ async function request(method, route, { query, body, ifMatch, contentType = "app
 }
 
 async function ping() {
-  const result = await request("GET", "/v0/management/config", { timeoutMs: 3_000 });
+  const result = await request("GET", "/v8/management/config", { timeoutMs: 3_000 });
   if (result.ok) return { reachable: true };
   if (result.status === 401 || result.status === 403) {
     return { reachable: true, authError: true };

@@ -726,16 +726,19 @@ async function handleProxyApiRequest(req, res, url, ctx) {
     }
 
     // --- provider auth files ---
+    // The built-in /v0/management namespace retires on 2027-01-01. Every call
+    // below uses /v8/management, whose credential routes are the same handlers
+    // (upload/delete are thin SIWC-coordinated wrappers around the v0 ones).
     if (p === "/api/proxy/auth-files" && method === "GET") {
-      const listResult = await management.request("GET", "/v0/management/auth-files", { query: { page: 1, page_size: 100 } });
+      const listResult = await management.request("GET", "/v8/management/credentials", { query: { page: 1, page_size: 100 } });
       if (!listResult.ok) {
         json(res, { ok: false, error: listResult.error || listResult.status }, 502);
         return true;
       }
-      const statusResult = await management.request("GET", "/v0/management/auth-files/status");
       const files = Array.isArray(listResult.data) ? listResult.data : listResult.data?.files || [];
-      const statuses = statusResult.ok ? statusResult.data : null;
-      json(res, { ok: true, files, statuses });
+      // The core never exposed a credential-status listing route; the field
+      // stays in the response shape for existing readers.
+      json(res, { ok: true, files, statuses: null });
       return true;
     }
     if (p === "/api/proxy/auth-files" && method === "POST") {
@@ -762,7 +765,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15_000);
       try {
-        const response = await undiciRequest(`http://127.0.0.1:${port}/v0/management/auth-files`, {
+        const response = await undiciRequest(`http://127.0.0.1:${port}/v8/management/credentials`, {
           method: "POST",
           signal: controller.signal,
           headers: {
@@ -817,7 +820,9 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15_000);
       try {
-        const response = await undiciRequest(`http://127.0.0.1:${port}/v0/management/oauth/import?provider=vertex`, {
+        // v0 only ever registered /vertex/import; the generic import route
+        // that dispatches on ?provider=vertex exists on /v8/management alone.
+        const response = await undiciRequest(`http://127.0.0.1:${port}/v8/management/oauth/import?provider=vertex`, {
           method: "POST",
           signal: controller.signal,
           headers: {
@@ -858,13 +863,13 @@ async function handleProxyApiRequest(req, res, url, ctx) {
         json(res, { ok: false, error: "name query parameter required" }, 400);
         return true;
       }
-      const result = await management.request("DELETE", "/v0/management/auth-files", { query: { name } });
+      const result = await management.request("DELETE", "/v8/management/credentials", { query: { name } });
       json(res, result.ok ? { ok: true } : { ok: false, error: result.error || result.status }, result.ok ? 200 : 502);
       return true;
     }
     if (p === "/api/proxy/auth-files/refresh" && method === "POST") {
       if (!requireMutation()) return true;
-      const result = await management.request("POST", "/v0/management/auth-files/refresh", { body: {} });
+      const result = await management.request("POST", "/v8/management/credentials/refresh", { body: {} });
       json(res, result.ok ? { ok: true } : { ok: false, error: result.error || result.status }, result.ok ? 200 : 502);
       return true;
     }

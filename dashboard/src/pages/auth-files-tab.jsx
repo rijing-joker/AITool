@@ -81,6 +81,7 @@ const PROVIDER_ICONS = {
   aistudio: Sparkles,
   vertex: Sparkles,
   antigravity: Boxes,
+  "google-ultra": Sparkles,
   kimi: Moon,
   xai: Zap,
   devin: Bot,

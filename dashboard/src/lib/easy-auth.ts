@@ -96,6 +96,7 @@ const normalizeOAuthProvider = (value: string) => {
   if (provider === "cognition") return "devin";
   if (provider === "anthropic") return "claude";
   if (provider === "anti-gravity") return "antigravity";
+  if (provider === "google_ultra" || provider === "googleultra") return "google-ultra";
   if (provider === "openai") return "codex";
   return provider;
 };
@@ -109,6 +110,7 @@ export const oauthModelProvidersFromAuthFiles = (files: AuthFileRecord[]): strin
 export const providerKeyForFile = (file: AuthFileRecord) => {
   const value = readString(file, "provider", "type", "account_type").toLowerCase();
   if (value === "cognition") return "devin";
+  if (value === "google_ultra" || value === "googleultra") return "google-ultra";
   return value === "anthropic" ? "claude" : value === "anti-gravity" ? "antigravity" : value;
 };
 
@@ -116,6 +118,7 @@ export const providerLabelForFile = (file: AuthFileRecord) => {
   const value = readString(file, "provider", "type", "account_type").toLowerCase();
   if (value === "anthropic") return "Claude";
   if (value === "anti-gravity") return "Antigravity";
+  if (value === "google-ultra" || value === "google_ultra" || value === "googleultra") return "Google AI Ultra";
   if (value === "xai") return "xAI";
   if (value === "cognition") return "Devin";
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : text("proxy.creds.unknownProvider");

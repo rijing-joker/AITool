@@ -518,7 +518,7 @@ export const providerSwitchApi = {
     isFullUrl?: boolean;
     requestHeaders?: string;
     apiFormat?: string;
-  }, signal?: AbortSignal): Promise<{ ok: true; url: string; models: string[] }> {
+  }, signal?: AbortSignal): Promise<{ ok: true; url: string; models: string[]; partial?: boolean }> {
     return mutate("/api/provider-switch/fetch-models", "POST", payload, signal);
   },
 

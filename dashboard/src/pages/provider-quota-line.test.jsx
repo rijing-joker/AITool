@@ -117,3 +117,15 @@ it("quota numbers turn red only when the window is used up", async () => {
   const value = await screen.findByText(/pswitch\.quota\.left/);
   expect(value.className).toContain("text-red-600");
 });
+
+it.each([
+  ["keyLimit", 3, /pswitch\.quota\.key_limit/],
+  ["keyUsage", null, /pswitch\.quota\.key_usage/],
+])("renders OpenRouter %s independently of the account balance", async (remainingKind, remaining, text) => {
+  providerSwitchApi.getQuota.mockResolvedValue({ quota: { ok: true, balances: [
+    { label: "OpenRouter", isValid: true, remainingKind, remaining, used: 7, total: remaining == null ? null : 10, unit: "USD" },
+  ] } });
+  render(<ProviderQuotaLine app="claude" provider={{ ...provider, quotaProvider: "openrouter" }} />);
+  expect(await screen.findByText(text)).toHaveTextContent("OpenRouter");
+  expect(screen.queryByText(/pswitch\.quota\.balance:/)).toBeNull();
+});

@@ -1094,7 +1094,9 @@ export function ProviderEditDialog({
       setFetchedModels(res.models);
       setFetchState("done");
       void ensureModelMetadata();
-      if (res.models.length > 0 && app !== "codex") {
+      if (res.partial) {
+        showToast({ title: copy("pswitch.models.fetch_partial", { count: res.models.length }) });
+      } else if (res.models.length > 0 && app !== "codex") {
         showToast({ title: copy("pswitch.models.fetch_success", { count: res.models.length }) });
       } else if (res.models.length === 0) {
         showToast({ title: copy("pswitch.models.fetch_empty") });

@@ -103,6 +103,7 @@ function createManager({ root = paths.providerSwitchRoot(), login = nativeCreden
     const controller = new AbortController(); requests.add(controller);
     try {
     const signal = AbortSignal.any([AbortSignal.timeout(20000), controller.signal, ...(options.signal ? [options.signal] : [])]);
+    signal.throwIfAborted();
     const response = await fetchImpl(url, { ...options, redirect: "error", signal });
     let raw;
     if (response.body?.getReader) {
@@ -131,16 +132,26 @@ function createManager({ root = paths.providerSwitchRoot(), login = nativeCreden
     const available = supported && !readError;
     return { supported: available, platform: login.platform || process.platform, backend: login.backend || "injected", reason: readError || (supported ? null : login.reason || "AGY_NATIVE_UNSUPPORTED"), currentAccountId: owner, currentUnknown: Boolean(available && raw && !owner), nativeRevision: available ? switcher.nativeRevision(raw) : null, revision: registry.expected(store).revision, scope: registry.scope, recovery: await switcher.inventory(), accounts: Object.values(store.accounts).map(publicRow) };
   });
-  const switchAccount = (id, options) => serial(async () => {
+  // Cancel reads before enqueuing a mutation, including quota jobs that
+  // have not entered the serial queue yet. A later query gets a fresh signal.
+  let quotaScope = new AbortController();
+  const mutateAccounts = action => {
+    const previous = quotaScope;
+    quotaScope = new AbortController();
+    const result = serial(action);
+    previous.abort();
+    return result;
+  };
+  const switchAccount = (id, options) => mutateAccounts(async () => {
     requirePlatform();
     try { return await switcher.switchAccount(id, options); }
     catch (error) { if (error.code === "AGY_ACCOUNT_REAUTH") error.message = "Antigravity login expired; sign in again"; throw error; }
   });
-  const remove = (id, options = {}) => serial(async () => { const store = await load(); registry.expected(store, options); const row = Object.hasOwn(store.accounts, id) ? store.accounts[id] : null;
+  const remove = (id, options = {}) => mutateAccounts(async () => { const store = await load(); registry.expected(store, options); const row = Object.hasOwn(store.accounts, id) ? store.accounts[id] : null;
     if (row) { store.dismissedIdentities ||= {}; Object.defineProperty(store.dismissedIdentities, id, { value: { id, email: row.email,
       nativeFingerprint: row.nativeFingerprint || fingerprint(row.credential), nativeRefreshDigest: row.nativeRefreshDigest || refreshDigest(row.credential) }, writable: true, enumerable: true, configurable: true }); }
     delete store.accounts[id]; store.dismissed = [...new Set([...(store.dismissed || []), id])]; await save(store); });
-  const captureCurrent = (options = {}) => serial(async () => {
+  const captureCurrent = (options = {}) => mutateAccounts(async () => {
     const generation = epoch;
     requirePlatform(); const store = await load(), raw = await login.read();
     registry.expected(store, options);
@@ -156,7 +167,12 @@ function createManager({ root = paths.providerSwitchRoot(), login = nativeCreden
     if (!claims || !credential?.token?.refresh_token || await login.read() !== raw) throw new Error("Antigravity login changed or could not be identified; retry");
     upsert(store, credential, claims, true); await save(store, () => { if (generation !== epoch) throw new DOMException("Sign-in cancelled", "AbortError"); }); return { currentAccountId: claims.sub };
   });
-  const quota = (id, options = {}) => serial(async () => {
+  const quota = (id, options = {}) => {
+    const signal = options.signal ? AbortSignal.any([quotaScope.signal, options.signal]) : quotaScope.signal;
+    return serial(() => readQuota(id, { ...options, signal }));
+  };
+  async function readQuota(id, options) {
+    options.signal.throwIfAborted();
     const generation = epoch;
     const active = () => { options.signal?.throwIfAborted(); if (generation !== epoch) throw new DOMException("Query cancelled", "AbortError"); };
     const store = await load(); registry.expected(store, options); const row = Object.hasOwn(store.accounts, id) ? store.accounts[id] : null; if (!row) throw new Error("Account not found");
@@ -174,10 +190,19 @@ function createManager({ root = paths.providerSwitchRoot(), login = nativeCreden
     };
     if (!(Date.parse(row.credential.token.expiry) > now() + 120000)) await refresh();
     const agyVersion = await versionOf();
+    active();
     const post = (method, body) => jsonResponse(`https://daily-cloudcode-pa.googleapis.com/v1internal:${method}`, { method: "POST", headers: { Authorization: `Bearer ${row.credential.token.access_token}`, "User-Agent": `aitool (antigravity/cli/${agyVersion})`, "content-type": "application/json" }, body: JSON.stringify(body), signal: options.signal });
-    try { return await require("./agy-quota").readQuota(post); }
-    catch (error) { if (error.status !== 401) throw error; await refresh(); return require("./agy-quota").readQuota(post); }
-  });
+    let result;
+    try { result = await require("./agy-quota").readQuota(post); }
+    catch (error) {
+      active();
+      if (error.status !== 401) throw error;
+      await refresh();
+      result = await require("./agy-quota").readQuota(post);
+    }
+    active();
+    return result;
+  }
   const cancel = id => { if (flow && (!id || flow.id === id)) { clearTimeout(flow.timer); flow.controller.abort(); flow.server?.closeAllConnections(); flow.server?.close(); flow = null; } };
   async function startLoginInternal(options = {}) {
     requirePlatform();
@@ -207,9 +232,9 @@ function createManager({ root = paths.providerSwitchRoot(), login = nativeCreden
     current.timer = setTimeout(() => { if (flow === current) { current.status = "expired"; current.controller.abort(); server.closeAllConnections(); server.close(); } }, 600000); current.timer.unref();
     return { flowId: state, authUrl: url.toString(), expiresIn: 600 };
   }
-  const close = () => { closed = true; epoch++; cancel(); for (const controller of requests) controller.abort(); return rawLogin.close?.(); };
+  const close = () => { closed = true; epoch++; quotaScope.abort(); cancel(); for (const controller of requests) controller.abort(); return rawLogin.close?.(); };
   const inventory = () => serial(async () => { const store = await load(); return { revision: registry.expected(store).revision, scope: registry.scope, accounts: Object.values(store.accounts).map(publicRow) }; });
-  return { status, inventory, switchAccount, remove, quota, captureCurrent, startLogin: options => serial(() => startLoginInternal(options)), cancel, close, recover: options => serial(async () => { requirePlatform(); return switcher.recover(options); }), pollLogin: id => { if (!flow || flow.id !== id) throw new Error("Sign-in link expired"); return { status: flow.status }; } };
+  return { status, inventory, switchAccount, remove, quota, captureCurrent, startLogin: options => serial(() => startLoginInternal(options)), cancel, close, recover: options => mutateAccounts(async () => { requirePlatform(); return switcher.recover(options); }), pollLogin: id => { if (!flow || flow.id !== id) throw new Error("Sign-in link expired"); return { status: flow.status }; } };
 }
 const managers = new Map();
 function manager() {

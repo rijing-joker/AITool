@@ -960,3 +960,25 @@ test("mcp: OpenCode keeps a legacy server genuinely named timeout or servers", a
   await mcp.removeServerFromFile("opencode", live, "servers", { mode: "delete" });
   assert.deepEqual(read(), { servers: { native } });
 });
+
+test("MCP converts positive millisecond timeouts for Codex only, with native seconds taking precedence", async () => {
+  fs.mkdirSync(homePath(".codex"), { recursive: true });
+  fs.mkdirSync(homePath(".grok"), { recursive: true });
+  for (const [id, spec, expected] of [
+    ["fractional", { toolCallTimeoutMs: 250 }, 0.25],
+    ["long", { toolCallTimeoutMs: 60000 }, 60],
+    ["native", { tool_timeout_sec: 4.5, toolCallTimeoutMs: 1000 }, 4.5],
+    ["negative", { toolCallTimeoutMs: -1 }, undefined],
+    ["string", { toolCallTimeoutMs: "1000" }, undefined],
+  ]) {
+    const res = await post("/api/provider-switch/mcp", {
+      server: { id, server: { url: "https://example.invalid/mcp", ...spec }, apps: { codex: true, grokbuild: true } },
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.failures, []);
+    const read = app => tomlParse(fs.readFileSync(homePath(app, "config.toml"), "utf8")).mcp_servers[id];
+    assert.equal(read(".codex").tool_timeout_sec, expected);
+    assert.equal(read(".codex").toolCallTimeoutMs, undefined);
+    assert.equal(read(".grok").toolCallTimeoutMs, spec.toolCallTimeoutMs);
+  }
+});

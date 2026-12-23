@@ -2050,5 +2050,8 @@
   "pswitch.roles.source_changed": "Die Quelle hat sich nach der Vorschau geändert. Erneut suchen und neue Inhalte prüfen.",
   "pswitch.roles.library_changed": "Die Rollenbibliothek hat sich geändert. Erneut suchen und die Vorschau aktualisieren.",
   "pswitch.roles.duplicate": "Doppelter Rollenname",
-  "pswitch.roles.unsupported": "Fehlende oder nicht unterstützte Rollenmetadaten"
+  "pswitch.roles.unsupported": "Fehlende oder nicht unterstützte Rollenmetadaten",
+  "pswitch.models.fetch_partial": "{{count}} Modelle geladen. Die Liste ist unvollständig.",
+  "pswitch.quota.key_limit": "{{label}} Schlüssellimit · {{value}} von {{total}} {{unit}} übrig",
+  "pswitch.quota.key_usage": "{{label}} Schlüsselverbrauch {{used}} {{unit}} · Kein Limit"
 }

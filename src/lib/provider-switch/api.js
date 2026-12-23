@@ -2005,7 +2005,7 @@ async function fetchModelList({ app, baseUrl, apiKey, modelsUrl, isFullUrl, requ
   const errors = [];
   for (const url of candidates) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const timer = setTimeout(() => controller.abort(new DOMException("Model list timeout", "TimeoutError")), 10000);
     const abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) controller.abort();
@@ -2015,18 +2015,13 @@ async function fetchModelList({ app, baseUrl, apiKey, modelsUrl, isFullUrl, requ
       const key = keyFor(url);
       if (key) headers.Authorization = `Bearer ${key}`;
       if (overrideHeaders) Object.assign(headers, overrideHeaders);
-      const response = await fetch(url, { headers, signal: controller.signal });
-      if (!response.ok) {
-        errors.push(`HTTP ${response.status} for ${url}`);
-        continue;
-      }
-      const payload = await response.json().catch(() => null);
-      const models = payload ? extractModelIds(discovery.withoutNonChatModels(payload)) : null;
-      if (models && models.length) return { url, models: models.slice(0, 500) };
-      errors.push(`no model list at ${url}`);
+      const result = await discovery.fetchCompatibleModels({ url, headers, extractModelIds, signal: controller.signal });
+      if (result.models.length) return result;
+      errors.push("no model list at " + result.url);
     } catch (error) {
-      if (native) throw error;
-      errors.push(`${error?.name === "AbortError" ? "timeout" : error?.message || error} for ${url}`);
+      if (native || signal?.aborted) throw error;
+      const reason = controller.signal.aborted ? "timeout" : error?.message || "model list request failed";
+      errors.push(reason + " for " + discovery.displayUrl(url));
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);

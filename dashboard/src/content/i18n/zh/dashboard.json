@@ -3330,5 +3330,8 @@
   "proxy.acp.reload_draft": "重新载入并放弃草稿",
   "proxy.acp.test_result": "文本检查 · {{model}} · {{time}}",
   "proxy.acp.test_usage_known": "本次文本检查报告了精确用量。",
-  "proxy.acp.test_usage_unknown": "本次文本检查的用量未知。"
+  "proxy.acp.test_usage_unknown": "本次文本检查的用量未知。",
+  "pswitch.models.fetch_partial": "已获取 {{count}} 个模型，列表不完整。",
+  "pswitch.quota.key_limit": "{{label}} 密钥额度剩余 {{value}} / {{total}} {{unit}}",
+  "pswitch.quota.key_usage": "{{label}} 密钥已用 {{used}} {{unit}}，未设密钥上限"
 }

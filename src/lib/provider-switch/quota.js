@@ -290,12 +290,20 @@ function parseBalanceBody(entry, body) {
 
 async function queryBalanceProvider({ entry, apiKey, fetchImpl }) {
   const fetcher = quotaTimeoutFetch(fetchImpl);
-  let response;
+  let response, keyScoped = false;
+  const request = url => fetcher(url, {
+    headers: { Authorization: 'Bearer ' + apiKey, Accept: "application/json" },
+    redirect: "manual",
+  });
   try {
-    response = await fetcher(entry.url, {
-      headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
-      redirect: "manual",
-    });
+    response = await request(entry.url);
+    // OpenRouter only grants account credit access to admins. A regular
+    // inference key may still read its own limit and usage.
+    if (entry.id === "openrouter" && response.status === 403) {
+      await response.body?.cancel?.().catch(() => {});
+      keyScoped = true;
+      response = await request("https://openrouter.ai/api/v1/key");
+    }
   } catch (error) {
     // Transient transport failure — surface the message, no deterministic state.
     throw new Error(`Network error: ${error?.message || String(error)}`);
@@ -323,6 +331,21 @@ async function queryBalanceProvider({ entry, apiKey, fetchImpl }) {
     throw new Error(`Failed to parse response: ${error?.message || String(error)}`);
   }
   if (entry.groups) return { balanceGroups: require("./balance-groups").read(body, entry.groups) };
+  if (keyScoped) {
+    const data = body?.data ?? body;
+    const usage = balanceNumber(data?.usage);
+    const total = balanceNumber(data?.limit);
+    const remaining = balanceNumber(data?.limit_remaining);
+    const capped = data?.limit != null || data?.limit_remaining != null;
+    const used = capped ? total - remaining : usage;
+    if (usage === null || (capped && (total === null || remaining === null)) || !Number.isFinite(used)) {
+      throw new Error("Unrecognized OpenRouter key usage");
+    }
+    return { balances: [{
+      label: entry.label, unit: entry.unit, isValid: true, invalidMessage: null,
+      remainingKind: capped ? "keyLimit" : "keyUsage", total, remaining, used,
+    }] };
+  }
   const balances = parseBalanceBody(entry, body);
   if (!balances) throw new Error("Unrecognized balance response shape");
   return { balances };

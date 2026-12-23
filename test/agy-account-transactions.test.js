@@ -123,3 +123,23 @@ test("closing a manager cancels pending refresh and prevents a queued native swi
   await manager.close(); release(); await Promise.all([queryRejected, switchRejected]);
   assert.deepEqual(await fs.readFile(f.file), before); assert.equal(f.calls.filter(call => call === "write").length, 0);
 });
+
+test("switching AGY accounts aborts both in-flight and queued quota jobs before a native write", async t => {
+  const seen = Promise.withResolvers();
+  let calls = 0;
+  const f = await fixture(t, { fetchImpl: async (_, { signal }) => {
+    calls++;
+    seen.resolve(signal);
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  } });
+  const status = await f.manager.status();
+  const first = assert.rejects(f.manager.quota("a"), { name: "AbortError" });
+  const signal = await seen.promise;
+  const second = assert.rejects(f.manager.quota("b"), { name: "AbortError" });
+  const switchAccount = f.manager.switchAccount("b", revisions(status));
+  assert.equal(signal.aborted, true);
+  await Promise.all([first, second, switchAccount]);
+  assert.equal(calls, 1);
+  assert.equal((await f.manager.status()).currentAccountId, "b");
+  assert.equal(f.calls.filter(op => op === "write").length, 1);
+});

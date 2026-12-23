@@ -42,23 +42,24 @@ function geminiModelsUrl(base, explicit, isFullUrl) {
 }
 
 function displayUrl(value) {
-  const url = new URL(value);
+  let url;
+  try { url = new URL(value); } catch { return "invalid URL"; }
   url.username = ""; url.password = "";
-  for (const key of url.searchParams.keys()) if (/key|token|secret|auth/i.test(key)) url.searchParams.set(key, "[redacted]");
+  for (const key of [...url.searchParams.keys()]) if (/key|token|secret|auth/i.test(key)) url.searchParams.set(key, "[redacted]");
   return url.toString();
 }
 
-async function readJsonLimited(response, limit = MAX_RESPONSE_BYTES) {
+async function readJsonLimited(response, limit = MAX_RESPONSE_BYTES, label = "Gemini") {
   if (!response.body) return response.json(); // Small synthetic test transports.
   const chunks = [];
   let bytes = 0;
   for await (const chunk of response.body) {
     bytes += chunk.byteLength;
-    if (bytes > limit) throw new Error("Gemini model list response exceeds the byte limit");
+    if (bytes > limit) throw new Error(label + " model list response exceeds the byte limit");
     chunks.push(Buffer.from(chunk));
   }
   try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))); }
-  catch { throw new Error("Gemini model list response is not valid JSON"); }
+  catch { throw new Error(label + " model list response is not valid JSON"); }
 }
 
 async function fetchGeminiModels({ url, keyFor, headers: overrides, extractModelIds, signal, fetchImpl = fetch }) {
@@ -98,4 +99,59 @@ async function fetchGeminiModels({ url, keyFor, headers: overrides, extractModel
   throw new Error("Gemini model list exceeds the pagination limit");
 }
 
-module.exports = { isGeminiNative, geminiModelsUrl, fetchGeminiModels, withoutNonChatModels };
+// Anthropic-compatible gateways use has_more/last_id. The cursor is data,
+// never a URL. Keep the original origin, headers, filters and abort budget.
+async function fetchCompatibleModels({ url, headers, extractModelIds, signal, fetchImpl = fetch }) {
+  const models = new Set(), cursors = new Set();
+  const limits = ["1000", "100", null];
+  const next = new URL(url);
+  const result = partial => ({ url: displayUrl(url), models: [...models], ...(partial ? { partial: true } : {}) });
+  let limit = 0, idBytes = 0;
+  for (let page = 0; page <= 20; page++) {
+    let payload;
+    try {
+      for (;;) {
+        signal?.throwIfAborted();
+        const response = await fetchImpl(next.toString(), { headers, signal, redirect: "manual" });
+        if (response.ok) {
+          payload = await readJsonLimited(response, MAX_RESPONSE_BYTES, "Provider");
+          break;
+        }
+        await response.body?.cancel?.().catch(() => {});
+        if (page && [400, 422].includes(response.status) && limit + 1 < limits.length) {
+          limit++;
+          if (limits[limit]) next.searchParams.set("limit", limits[limit]);
+          else next.searchParams.delete("limit");
+          continue;
+        }
+        throw new Error("Model list failed (HTTP " + response.status + ")");
+      }
+    } catch (error) {
+      if ((signal?.aborted && signal.reason?.name !== "TimeoutError") || !models.size) throw error;
+      return result(true);
+    }
+    const ids = extractModelIds(withoutNonChatModels(payload));
+    if (!ids) {
+      if (models.size) return result(true);
+      throw new Error("Provider returned no model list");
+    }
+    const before = models.size;
+    for (const id of ids) {
+      if (typeof id !== "string" || !id.trim() || id.length > 8192 || models.has(id)) continue;
+      idBytes += Buffer.byteLength(id);
+      if (models.size >= 5000 || idBytes > MAX_RESPONSE_BYTES) return result(true);
+      models.add(id);
+    }
+    if (payload.has_more !== true) return result(false);
+    const cursor = payload.last_id;
+    if (typeof cursor !== "string" || !cursor.trim() || cursor.length > 8192 || cursors.has(cursor)
+        || (page && ids.length && before === models.size)) return result(true);
+    cursors.add(cursor);
+    next.searchParams.set("after_id", cursor);
+    if (limits[limit]) next.searchParams.set("limit", limits[limit]);
+    else next.searchParams.delete("limit");
+  }
+  return result(true);
+}
+
+module.exports = { displayUrl, fetchCompatibleModels, isGeminiNative, geminiModelsUrl, fetchGeminiModels, withoutNonChatModels };

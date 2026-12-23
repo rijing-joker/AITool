@@ -2039,5 +2039,8 @@
   "pswitch.roles.source_changed": "確認後に元ファイルが変わりました。再検索して新しい内容を確認してください。",
   "pswitch.roles.library_changed": "ロール一覧が変わりました。再検索してプレビューを更新してください。",
   "pswitch.roles.duplicate": "ロール名が重複",
-  "pswitch.roles.unsupported": "ロール情報が不足または未対応"
+  "pswitch.roles.unsupported": "ロール情報が不足または未対応",
+  "pswitch.models.fetch_partial": "{{count}} 件のモデルを取得しました。一覧は不完全です。",
+  "pswitch.quota.key_limit": "{{label}} キー残量 {{value}} / {{total}} {{unit}}",
+  "pswitch.quota.key_usage": "{{label}} キー使用量 {{used}} {{unit}} · 上限なし"
 }

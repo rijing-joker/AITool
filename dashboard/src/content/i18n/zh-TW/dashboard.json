@@ -3389,5 +3389,8 @@
   "proxy.acp.reload_draft": "重新載入並捨棄草稿",
   "proxy.acp.test_result": "文字檢查 · {{model}} · {{time}}",
   "proxy.acp.test_usage_known": "此次文字檢查回報了精確用量。",
-  "proxy.acp.test_usage_unknown": "此次文字檢查的用量未知。"
+  "proxy.acp.test_usage_unknown": "此次文字檢查的用量未知。",
+  "pswitch.models.fetch_partial": "已取得 {{count}} 個模型，清單不完整。",
+  "pswitch.quota.key_limit": "{{label}} 金鑰額度剩餘 {{value}} / {{total}} {{unit}}",
+  "pswitch.quota.key_usage": "{{label}} 金鑰已用 {{used}} {{unit}}，未設金鑰上限"
 }

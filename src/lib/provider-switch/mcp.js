@@ -483,7 +483,11 @@ function specToTomlEntries(spec, { codexStyle }) {
   // The per-app toggle owns activation, including for previously imported
   // specs that still contain enabled:false.
   skipped.add("enabled");
-  if (codexStyle) { skipped.add("timeout"); skipped.add("autoApprove"); }
+  if (codexStyle) {
+    skipped.add("timeout");
+    skipped.add("autoApprove");
+    skipped.add("toolCallTimeoutMs");
+  }
   const entries = {};
   if (type === "stdio") {
     entries.command = String(spec.command || "");
@@ -505,6 +509,11 @@ function specToTomlEntries(spec, { codexStyle }) {
     if (skipped.has(key)) continue;
     const tomlValue = jsonValueToToml(value);
     if (tomlValue !== null) entries[key] = tomlValue;
+  }
+  // Codex uses seconds (including fractions). An explicit native value wins.
+  if (codexStyle && !Object.hasOwn(entries, "tool_timeout_sec")
+      && Number.isFinite(spec.toolCallTimeoutMs) && spec.toolCallTimeoutMs > 0) {
+    entries.tool_timeout_sec = spec.toolCallTimeoutMs / 1000;
   }
   return entries;
 }

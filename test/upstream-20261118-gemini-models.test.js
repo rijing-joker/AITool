@@ -157,3 +157,51 @@ test("closing the browser request aborts native model discovery upstream", async
   try { await Promise.race([stopped, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("upstream cancellation timed out")), 2000); })]); }
   finally { clearTimeout(timer); }
 });
+
+test("compatible model discovery follows Anthropic cursors, preserves filters and retries smaller pages", async t => {
+  const calls = [];
+  const upstream = await server(t, (req, res) => {
+    const query = new URL(req.url, "http://localhost").searchParams;
+    calls.push([query.get("after_id"), query.get("limit"), query.get("type"), req.headers.authorization]);
+    if (!query.has("after_id")) return json(res, {
+      data: [{ id: "a" }, { id: "video", supported_endpoint_types: ["openai-video"] }], has_more: true, last_id: "a/b+&c",
+    });
+    if (query.get("limit") === "1000") return json(res, {}, 422);
+    if (query.get("after_id") === "a/b+&c") return json(res, {
+      data: [{ id: "a" }, { id: "b" }], has_more: true, last_id: "b",
+    });
+    json(res, { data: [{ id: "c" }, { id: "embed", supported_endpoint_types: ["embeddings"] }] });
+  });
+  const request = await api(t);
+  const result = await request({ app: "claude", modelsUrl: upstream + "/models?type=chat&key=fixture-query", apiKey: "fixture" });
+  assert.deepEqual(result.body.models, ["a", "b", "c"]);
+  assert.equal(result.body.partial, undefined);
+  assert.ok(!result.body.url.includes("fixture-query"));
+  assert.deepEqual(calls, [[null, null], ["a/b+&c", "1000"], ["a/b+&c", "100"], ["b", "100"]]
+    .map(([cursor, limit]) => [cursor, limit, "chat", "Bearer fixture"]));
+});
+
+test("compatible lists retain partial results on loops, rejected pages, and cross-origin redirects", async t => {
+  let foreign = 0;
+  const other = await server(t, (_, res) => { foreign++; json(res, {}); });
+  const request = await api(t);
+  for (const mode of ["loop", "redirect", "error", "missing", "no-limit"]) {
+    const calls = [];
+    const upstream = await server(t, (req, res) => {
+      const query = new URL(req.url, "http://localhost").searchParams;
+      calls.push(query.get("limit"));
+      if (query.has("after_id")) {
+        if (mode === "redirect") { res.writeHead(302, { location: other }); res.end(); return; }
+        if (mode === "error") return json(res, {}, 502);
+        if (mode === "no-limit") return query.has("limit") ? json(res, {}, 400) : json(res, { data: [{ id: "second" }] });
+      }
+      json(res, { data: [{ id: "first" }], has_more: true, last_id: mode === "missing" ? null : "cursor" });
+    });
+    const result = await request({ app: "codex", apiKey: "fixture", baseUrl: upstream });
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.models, mode === "no-limit" ? ["first", "second"] : ["first"]);
+    assert.equal(result.body.partial, mode === "no-limit" ? undefined : true);
+    assert.deepEqual(calls, mode === "no-limit" ? [null, "1000", "100", null] : mode === "missing" ? [null] : [null, "1000"]);
+  }
+  assert.equal(foreign, 0);
+});

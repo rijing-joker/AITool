@@ -462,6 +462,13 @@ function claimEventsByOrigin(transcripts) {
   return owners;
 }
 
+function dshOrigin(header) {
+  return typeof header.origin === "string" ? header.origin.trim().toLowerCase() : "";
+}
+function isDshSubagent(header) {
+  return dshOrigin(header) === "subagent" || count(header.delegationDepth) > 0;
+}
+
 function buildRow(transcript, owners) {
   const header = transcript.header || {};
   const sessionId = sessionIdOf(header.id)
@@ -471,8 +478,7 @@ function buildRow(transcript, owners) {
   // A subagent session is a thread of its parent; a seeded root session is a
   // fork (the harness replays the parent log so the branch starts with its
   // context). Only the first one is a parent/child link.
-  const originKind = typeof header.origin === "string" ? header.origin.trim().toLowerCase() : "";
-  const isSubagent = originKind === "subagent" || count(header.delegationDepth) > 0;
+  const isSubagent = isDshSubagent(header);
   const tokens = emptyUsage();
   const modelUsage = new Map();
   const buckets = new Map();
@@ -571,7 +577,7 @@ function buildRow(transcript, owners) {
     session_id: sessionId,
     parent_session_id: isSubagent ? parentId : null,
     forked_from_id: isSubagent ? null : parentId,
-    thread_source: originKind || null,
+    thread_source: dshOrigin(header) || null,
     title: transcript.title,
     project_ref: typeof header.cwd === "string" && header.cwd.trim() ? header.cwd.trim() : null,
     model: models.length === 1 ? models[0].model : "unknown",
@@ -652,6 +658,7 @@ function dshTranscriptCacheStatsForTests() {
 }
 
 module.exports = {
+  isDshSubagent,
   discoverDshSessionFiles,
   readDshSessions,
   selectDshTranscript,

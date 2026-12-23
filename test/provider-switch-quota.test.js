@@ -579,3 +579,30 @@ test("OpenRouter credit balances do not determine key validity", () => {
   assert.equal(quota.parseBalanceBody(entry, { data: { total_credits: 1e308, total_usage: -1e308 } }), null);
   assert.equal(quota.parseBalanceBody(entry, { data: { limit_remaining: 100 } }), null);
 });
+
+test("OpenRouter only falls back for account-level 403 and distinguishes key caps from account balance", async () => {
+  const provider = { id: "router", settingsConfig: { env: { ANTHROPIC_BASE_URL: "https://openrouter.ai/api/v1", ANTHROPIC_API_KEY: "fixture" } } };
+  const run = async (data, first = 403, second = 200) => {
+    quota.clearQuotaCache();
+    const calls = [];
+    const fetchImpl = async (url, options) => {
+      assert.equal(options.redirect, "manual");
+      assert.equal(options.headers.Authorization, "Bearer fixture");
+      calls.push(url);
+      return Response.json({ data }, { status: calls.length === 1 ? first : second });
+    };
+    const result = await quota.queryProviderBalance({ app: "claude", provider, fetchImpl });
+    assert.deepEqual(calls, (first === 403 ? ["credits", "key"] : ["credits"]).map(route => "https://openrouter.ai/api/v1/" + route));
+    return result;
+  };
+  const cap = (await run({ limit: "15", limit_remaining: "4", usage: 37 })).balances[0];
+  assert.deepEqual([cap.remainingKind, cap.total, cap.used, cap.remaining, cap.isValid], ["keyLimit", 15, 11, 4, true]);
+  const uncapped = (await run({ usage: "20", limit: null, limit_remaining: null })).balances[0];
+  assert.deepEqual([uncapped.remainingKind, uncapped.used, uncapped.remaining], ["keyUsage", 20, null]);
+  assert.equal((await run({ usage: 20, limit: 1, limit_remaining: 0 })).balances[0].isValid, true);
+  for (const bad of [{ limit: 1, usage: 4 }, { limit: "bad", limit_remaining: 5, usage: 2 }, {}]) assert.equal((await run(bad)).ok, false);
+  assert.equal((await run({}, 401)).credentialStatus, "expired");
+  assert.equal((await run({}, 403, 401)).credentialStatus, "expired");
+  assert.equal((await run({}, 500)).ok, false);
+  assert.equal((await run({ total_credits: 20, total_usage: 5 }, 200)).balances[0].remaining, 15);
+});

@@ -2039,5 +2039,8 @@
   "pswitch.roles.source_changed": "미리보기 후 원본이 변경되었습니다. 다시 찾아 새 내용을 확인하세요.",
   "pswitch.roles.library_changed": "역할 목록이 변경되었습니다. 다시 찾아 가져오기 미리보기를 갱신하세요.",
   "pswitch.roles.duplicate": "중복된 역할 이름",
-  "pswitch.roles.unsupported": "역할 정보가 없거나 형식이 지원되지 않음"
+  "pswitch.roles.unsupported": "역할 정보가 없거나 형식이 지원되지 않음",
+  "pswitch.models.fetch_partial": "모델 {{count}}개를 가져왔습니다. 목록이 완전하지 않습니다.",
+  "pswitch.quota.key_limit": "{{label}} 키 잔여 한도 {{value}} / {{total}} {{unit}}",
+  "pswitch.quota.key_usage": "{{label}} 키 사용량 {{used}} {{unit}} · 한도 없음"
 }

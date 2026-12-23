@@ -222,11 +222,12 @@ async function list(app, home, env, validate) {
         let cached = fileMetadata.get(key);
         if (!cached || cached.stamp !== stamp || app === "opencode") {
           const read = app === "dsh" ? await dshSession(file, validate, { withUsage: false }) : await readFile(app, file, validate);
-          cached = { stamp, read: { id: read.id, cwd: read.cwd, title: read.title, messages: read.messages.filter(row => row.role === "user").slice(0,1).map(row => ({ ...row, content: row.content.slice(0,160) })) },
+          cached = { stamp, hidden: read.dshSubagent, read: { id: read.id, cwd: read.cwd, title: read.title, messages: read.messages.filter(row => row.role === "user").slice(0,1).map(row => ({ ...row, content: row.content.slice(0,160) })) },
             times: read.messages.map(row => row.ts).filter(Number.isFinite) };
           if (fileMetadata.size >= 4096) fileMetadata.delete(fileMetadata.keys().next().value);
           fileMetadata.set(key, cached);
         }
+        if (cached.hidden) continue;
         const read = cached.read;
         let id = read.id || path.basename(file, path.extname(file));
         if (app === "agy") id = path.basename(path.dirname(path.dirname(path.dirname(file))));
@@ -344,6 +345,9 @@ async function dshSession(file, validate, { withUsage = true } = {}) {
     if (row.type === "tool/result") rows.push({ ...data.message, role: "tool", timestamp, tool_call_id: data.message?.toolCallId || data.callId, isError: data.message?.isError === true });
   }
   const result = fold("dsh", rows);
+  // parentSession also marks rewind and side conversations. Only dedicated
+  // delegated runs are hidden from the list; all logs still feed accounting.
+  if (!withUsage) result.dshSubagent = require("./dsh-session").isDshSubagent(header);
   result.usage = null;
   // Tokens use the exact same authoritative mapping and cross-log replay dedup as analytics.
   const scanned = withUsage ? await require("./dsh-session").readDshSessions(await dshDependencies(file, validate)) : [];

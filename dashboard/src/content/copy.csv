@@ -4576,3 +4576,6 @@ proxy.acp.reload_draft,ui,AntigravityAcpPanel,AntigravityAcpPanel,reload_draft,R
 proxy.acp.test_result,ui,AntigravityAcpPanel,AntigravityAcpPanel,test_result,Text check · {{model}} · {{time}},,active
 proxy.acp.test_usage_known,ui,AntigravityAcpPanel,AntigravityAcpPanel,test_usage_known,This text check reported exact usage.,,active
 proxy.acp.test_usage_unknown,ui,AntigravityAcpPanel,AntigravityAcpPanel,test_usage_unknown,Usage for this text check is unknown.,,active
+pswitch.models.fetch_partial,shared,*,UpstreamIntegration,fetch_partial,Loaded {{count}} models. The list is incomplete.,,active
+pswitch.quota.key_limit,shared,*,UpstreamIntegration,key_limit,{{label}} key limit · {{value}} of {{total}} {{unit}} left,,active
+pswitch.quota.key_usage,shared,*,UpstreamIntegration,key_usage,{{label}} key usage {{used}} {{unit}} · No key limit,,active

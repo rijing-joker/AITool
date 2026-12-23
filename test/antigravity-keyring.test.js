@@ -195,7 +195,7 @@ test("keyring discovery consumes the provider budget and preserves cached quota"
   let processCalls = 0;
   const started = Date.now();
   const result = await fetchAntigravityLimits({
-    home, platform: "linux", nowMs: NOW, providerTimeoutMs: 100,
+    home, env: {}, platform: "linux", nowMs: NOW, providerTimeoutMs: 100,
     secretToolRunner(_bin, _args, options) {
       lookupSignal = options.signal;
       lookupTimeout = options.timeout;

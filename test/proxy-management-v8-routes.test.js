@@ -31,7 +31,11 @@ async function fixture(t) {
       return reply(200, { status: "ok" });
     }
     if (req.method === "DELETE" && url.pathname === "/v8/management/credentials") return reply(200, { status: "ok" });
-    if (req.method === "POST" && url.pathname === "/v8/management/credentials/refresh") return reply(200, { ok: true });
+    if (req.method === "POST" && url.pathname === "/v8/management/credentials/refresh") {
+      const input = JSON.parse(body.toString());
+      if (!input.name && input.all !== true) return reply(400, { error: "name or all=true is required" });
+      return reply(200, { ok: true, results: [] });
+    }
     if (req.method === "POST" && url.pathname === "/v8/management/oauth/import" && url.searchParams.get("provider") === "vertex") {
       return reply(200, {
         status: "ok",
@@ -94,6 +98,7 @@ test("management ping and credential routes use /v8/management only", async t =>
   assert.equal(refresh.body.ok, true);
   assert.equal(calls.at(-1).method, "POST");
   assert.equal(calls.at(-1).path, "/v8/management/credentials/refresh");
+  assert.deepEqual(JSON.parse(calls.at(-1).body.toString()), { all: true });
 
   assert.equal(calls.some(call => call.path.startsWith("/v0/management")), false);
 });

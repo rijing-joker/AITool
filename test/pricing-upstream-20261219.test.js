@@ -100,9 +100,40 @@ test("a dated entry without a successor price still expires, and the successor r
 });
 
 test("dash-normalized Flash spellings follow the same dated entry and keep unknown variants unpriced", () => {
-  assert.deepEqual(pick(pricing.getModelPricing("gemini-3-8-flash", { at: BEFORE })), FLASH_INTRO);
-  assert.deepEqual(pick(pricing.getModelPricing("gemini-3-8-flash", { at: AFTER })), FLASH_STANDARD);
-  for (const id of ["gemini-3-8-flash-preview", "gemini-3-8-flash-lite", "gemini-3-8-flash-n"]) assert.equal(pricing.getModelPricingInfo(id, { at: BEFORE }).status, "unpriced", id);
+  for (const id of ["gemini-3-8-flash", "google/gemini-3-7-flash-high", "openrouter/google/gemini-3-6-flash-thinking-high"]) {
+    assertPriced(id, FLASH_INTRO, "opencode", BEFORE);
+    assertPriced(id, FLASH_STANDARD, "opencode", AFTER);
+  }
+  for (const id of ["gemini-3-8-flash-preview", "gemini-3-8-flash-lite", "gemini-3-8-flash-n", "google/gemini-3.8-flash-high-preview"]) assertUnpriced(id);
+});
+
+test("qualified Flash prices survive cross-year aggregation in either order", () => {
+  for (const model of ["google/gemini-3.8-flash", "google/gemini-3.7-flash-thinking", "router/google/gemini-3.6-flash-high"]) {
+    for (const source of ["opencode", "antigravity", "cursor"]) {
+      for (const hour_start of [AFTER, BEFORE, AFTER, BEFORE]) {
+        const before = hour_start === BEFORE;
+        close(pricing.computeRowCost(MILLION_ROW(source, model, { hour_start })), before ? 4.5 : 9, model);
+        assertPriced(model, before ? FLASH_INTRO : FLASH_STANDARD, source, hour_start);
+        assert.equal(pricing.getModelPricingInfo(model, { source, at: hour_start }).status, "priced");
+      }
+    }
+  }
+});
+
+test("Cline gateway namespaces win over dated prices and provider-qualified model names", () => {
+  for (const model of [
+    "cline-free/qwen4-max", "cline-pass/claude-mythos-5-2-fast", "cline-free/gemini-3.8-flash",
+    "cline-pass/google/gemini-3.7-flash", "router/cline-pass/google/gemini-3-6-flash-thinking-high",
+    "cline-free/gemini-4-argon", "cline-free/gemini-4-neon", "cline-pass/glm-5-4",
+  ]) for (const hour_start of [BEFORE, AFTER]) {
+    const row = MILLION_ROW("cline", model, { hour_start });
+    assert.equal(pricing.computeRowCost(row), 0, model);
+    assert.equal(pricing.getModelPricingInfo(model, { source: "cline", at: hour_start }).status, "free", model);
+    assert.equal(pricing.computeRowCost({ ...row, total_cost_usd: 1.25 }), 1.25, model);
+    for (const { price } of Object.values(edges)) {
+      assert.deepEqual(pick(price(model, "cline", Date.parse(hour_start))), { input: 0, output: 0, cache_read: 0, cache_write: 0 });
+    }
+  }
 });
 
 test("normalizeClaudeModel hyphenates dotted Mythos minors like Fable", () => {
@@ -218,9 +249,8 @@ test("MiniMax-M4 / M4-Highspeed / M3.1-Flash, GLM-5.4 / FlashX and grok-4.7-late
   assert.notEqual(pricing.getModelPricing("minimax-m3-1-flash").input, pricing.getModelPricing("minimax-m3").input);
   close(pricing.computeRowCost(MILLION_ROW("minimax-code", "MiniMax-M4", { cached_input_tokens: 1e6, cache_creation_input_tokens: 1e6 })), 4.75);
   for (const id of ["glm-5.4", "GLM-5.4", "zai/glm-5.4"]) assertPriced(id, GLM_54);
-  // The dash-normalized spelling resolves locally through dot-restoration; the
-  // edge `includes` matchers have never accepted it for any glm-x.y id.
-  assert.deepEqual(pick(pricing.getModelPricing("glm-5-4")), GLM_54);
+  for (const id of ["glm-5-4", "gateway/zai/GLM-5-4"]) assertPriced(id, GLM_54);
+  for (const id of ["glm-5-3-flashx", "zai/glm-5-3-flashx-legal"]) assertPriced(id, GLM_FLASHX);
   for (const id of ["glm-5.3-flashx", "GLM-5.3-FlashX", "zai/glm-5.3-flashx", "glm-5.3-flashx-legal", "GLM-5.3-FlashX-Legal", "zai/glm-5.3-flashx-legal"]) assertPriced(id, GLM_FLASHX);
   assertPriced("glm-5.3-flash", { input: 0.15, output: 0.5, cache_read: 0.03 });
   assertPriced("glm-5", { input: 1, output: 3.2, cache_read: 0.2 });

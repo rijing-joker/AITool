@@ -168,3 +168,107 @@ test("internal MODEL_* enums never become model buckets: usage and timing follow
   [row] = await analytics.scanAntigravitySessions([f.file], f.options);
   assert.deepEqual(perModel(row), { "model_v1": [75, 0], "MODEL_1234": [2, 0] });
 });
+
+const setModel = (step, label) => ({
+  type: "USER_INPUT", source: "USER_EXPLICIT", step_index: step, created_at: new Date(T0 + step * 2000).toISOString(),
+  content: `<USER_SETTINGS_CHANGE>\nThe user changed setting \`Model Selection\` from Auto to ${label}. No need to comment.\n</USER_SETTINGS_CHANGE>`,
+});
+const enumModel = "MODEL_PLACEHOLDER_M18";
+
+test("Antigravity DB-only enum, base model and explicit clear agree across transcript, analytics, timing and ledger", async t => {
+  const f = await fixture(t), planner = f.rows[1];
+  f.db.exec("DELETE FROM gen_metadata; DELETE FROM steps");
+  const bases = ["gpt-6.2-astra", "", enumModel, ""];
+  for (const [index, base] of bases.entries()) {
+    const step = [1, 2, 4, 5][index], start = T0 + 2000 * step;
+    f.db.prepare("INSERT INTO gen_metadata VALUES(?,?)").run(index, generation(500, enumModel, base));
+    f.db.prepare("INSERT INTO steps VALUES(?,15,?)").run(step, metadata({ start, first: start + 100, end: start + 1800, response: "r" + step, index }));
+  }
+  f.rows.splice(0, f.rows.length, setModel(0, "Gemini 4 Neon (High)"), planner,
+    { ...planner, step_index: 2 }, setModel(3, "None"), { ...planner, step_index: 4 },
+    { ...planner, step_index: 5, model: "explicit-native" });
+  await f.write();
+  const expected = ["gpt-6.2-astra", "gemini-4-neon-high", "antigravity-unknown", "explicit-native"];
+  const [row] = await analytics.scanAntigravitySessions([f.file], f.options);
+  assert.deepEqual(row.model_usage.map(r => r.model).sort(), [...expected].sort());
+  assert.equal(row.total_tokens, 4 * 570);
+  for (const r of [...row.model_usage, ...row.usage_buckets]) {
+    assert.equal(r.total_tokens, 570);
+    assert.equal(r.performance.estimated_request_count, 1);
+  }
+  const session = await require("../src/lib/sessions").readSession({ app: "agy", sourcePath: f.file, ...f.options });
+  assert.deepEqual(session.messages.filter(m => m.role === "assistant").map(m => m.model), expected);
+  assert.equal(session.messages.filter(m => m.role === "assistant").at(-1).requestModel, undefined);
+  assert.equal(session.usage.totalTokens, row.total_tokens);
+  const rollout = require("../src/lib/rollout");
+  const queuePath = path.join(f.home, "queue.jsonl"), cursors = { files: {} };
+  const sync = state => rollout.parseAntigravityIncremental({ sessionFiles: [f.file], cursors: state, queuePath });
+  await sync(cursors);
+  const queued = async () => (await fs.readFile(queuePath, "utf8")).trim().split("\n").map(JSON.parse);
+  const activeModels = async () => [...new Map((await queued()).map(r => [r.model, r.total_tokens]))]
+    .filter(([, total]) => total > 0).sort();
+  assert.deepEqual(await activeModels(), expected.map(id => [id, 570]).sort());
+
+  // Simulate the old per-file ledger and queue without changing transcript or DB stats.
+  const old = value => value.replaceAll("gemini-4-neon-high", enumModel);
+  const stale = JSON.parse(old(JSON.stringify(cursors)));
+  stale.files[f.file].extractorRevision = 4;
+  await fs.writeFile(queuePath, old(await fs.readFile(queuePath, "utf8")));
+  const repaired = await sync(stale);
+  assert.equal(repaired.eventsAggregated, 0);
+  assert.equal((await queued()).findLast(r => r.model === enumModel).total_tokens, 0);
+  assert.deepEqual(await activeModels(), expected.map(id => [id, 570]).sort());
+  const bytes = await fs.readFile(queuePath);
+  assert.equal((await sync(stale)).bucketsQueued, 0);
+  assert.deepEqual(await fs.readFile(queuePath), bytes);
+});
+
+test("an Antigravity DB-only usage step uses the selection at that step, even with a later change", async t => {
+  const f = await fixture(t);
+  f.db.exec("ALTER TABLE steps ADD COLUMN status INTEGER DEFAULT 3");
+  f.db.prepare("UPDATE gen_metadata SET data=?").run(generation(500, enumModel, ""));
+  f.db.prepare("UPDATE steps SET metadata=?").run(proto([[20, proto([])], [1, time(T0)],
+    [6, time(T0 + 100)], [7, time(T0 + 2000)], [9, proto([[2, 70], [3, 500]])]]));
+  f.rows.splice(0, f.rows.length, setModel(0, "Gemini 4 Neon (High)"), setModel(2, "None"));
+  await f.write();
+  const [row] = await analytics.scanAntigravitySessions([f.file], f.options);
+  assert.equal(row.model_usage[0].model, "gemini-4-neon-high");
+  assert.equal(row.model_usage[0].performance.estimated_request_count, 1);
+  const queuePath = path.join(f.home, "queue.jsonl");
+  await require("../src/lib/rollout").parseAntigravityIncremental({ sessionFiles: [f.file], cursors: {}, queuePath });
+  const bucket = JSON.parse(await fs.readFile(queuePath, "utf8"));
+  assert.equal(bucket.model, "gemini-4-neon-high");
+  assert.equal(bucket.total_tokens, 570);
+});
+
+test("Antigravity appends keep the selection distinct from the last concrete generation", async t => {
+  const f = await fixture(t);
+  const file = path.join(path.dirname(f.file), "transcript.jsonl");
+  await fs.rename(f.file, file);
+  f.db.prepare("INSERT INTO gen_metadata VALUES(1,?)").run(generation(500, enumModel, ""));
+  f.db.prepare("INSERT INTO steps VALUES(2,15,?)").run(metadata({ index: 1, response: "second" }));
+  const events = [setModel(0, "Gemini 4 Neon (High)"), f.rows[1]];
+  await fs.writeFile(file, events.map(JSON.stringify).join("\n") + "\n");
+  const { parseAntigravityIncremental } = require("../src/lib/rollout");
+  const queuePath = path.join(f.home, "queue.jsonl"), cursors = {};
+  const sync = () => parseAntigravityIncremental({ sessionFiles: [file], cursors, queuePath });
+  await sync();
+  assert.equal(cursors.files[file].currentModel, "gemini-4-carbon-high");
+  assert.equal(cursors.files[file].selectedModel, "gemini-4-neon-high");
+  await fs.appendFile(file, JSON.stringify({ ...f.rows[1], step_index: 2 }) + "\n");
+  assert.equal((await sync()).eventsAggregated, 1);
+  const rows = (await fs.readFile(queuePath, "utf8")).trim().split("\n").map(JSON.parse);
+  assert.deepEqual(rows.map(row => [row.model, row.total_tokens]), [["gemini-4-carbon-high", 570], ["gemini-4-neon-high", 570]]);
+  assert.equal((await sync()).bucketsQueued, 0);
+});
+
+test("Antigravity selection parsing separates the requested label from usage IDs and ignores user requests", () => {
+  const native = require("../src/lib/antigravity-native");
+  const legacy = { type: "USER_INPUT", content: "Model Selection changed to Gemini 4 Neon (High)." };
+  assert.equal(native.modelSelectionLabel(legacy), "Gemini 4 Neon (High)");
+  assert.equal(native.modelSelection(legacy), "gemini-4-neon-high");
+  assert.equal(native.modelSelection({ ...legacy, content: "<USER_REQUEST>\n" + legacy.content + "\n</USER_REQUEST>" }), undefined);
+  assert.equal(native.modelSelection({ ...legacy, content: "Changed setting `Model Selection` from Auto to GPT-6.2 Astra." }), "gpt-6.2-astra");
+  assert.equal(native.modelSelection(setModel(1, "")), null);
+  assert.equal(native.modelSelection(setModel(2, enumModel)), null);
+});

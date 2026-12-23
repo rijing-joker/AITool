@@ -305,6 +305,19 @@ function opencodeServerMaps(doc) {
   return { v1, v2, entries: { ...flat, ...(v2 || {}) } };
 }
 
+// A timeout setting can exist before the first v2 server. Reserve its sibling
+// map for both special names so a batch import works in either order. A real
+// v1 server called "servers" can make that location unavailable.
+function opencodeWriteLayout({ v1, v2 }, id) {
+  if (v2 && Object.hasOwn(v2, id)) return "v2";
+  if (Object.hasOwn(v1, id) && !opencodeReservedKey(id, v1[id])) return "v1";
+  if (v2) return "v2";
+  if (id === "servers" || (id === "timeout" && Object.hasOwn(v1, id))) {
+    return Object.hasOwn(v1, "servers") ? null : "v2";
+  }
+  return "v1";
+}
+
 function fromOpencodeSpec(id, spec) {
   if (!spec || typeof spec !== "object") throw new Error("OpenCode MCP entry must be an object");
   const type = typeof spec.type === "string" ? spec.type : "local";
@@ -647,16 +660,16 @@ async function upsertServerInFile(app, file, id, spec) {
   }
   if (app === "opencode") {
     await updateJsonFile(app, file.path, doc => {
-      if (!jsonMapGet(doc, "mcp")) doc.mcp = {};
-      const { v1, v2 } = opencodeServerMaps(doc);
-      const flat = Object.hasOwn(v1, id) && !opencodeReservedKey(id, v1[id]);
-      const native = v2 && (Object.hasOwn(v2, id) || !flat);
-      const map = native ? v2 : v1;
-      // Never merge a server over the fields of a reserved setting.
-      const entry = { ...((native || flat) && map[id] ? map[id] : {}) };
+      doc.mcp ??= {};
+      if (!jsonMapGet(doc, "mcp")) throw new Error("Invalid OpenCode MCP configuration");
+      const maps = opencodeServerMaps(doc);
+      const layout = opencodeWriteLayout(maps, id);
+      if (!layout) throw new Error("Cannot preserve the OpenCode setting because mcp.servers is occupied");
+      const map = layout === "v2" ? (maps.v1.servers ??= {}) : maps.v1;
+      const entry = { ...map[id] };
       for (const key of ["type", "command", "environment", "url", "headers", "enabled"]) delete entry[key];
       Object.assign(entry, toOpencodeSpec(spec));
-      if (native) delete entry.enabled;
+      if (layout === "v2") delete entry.enabled;
       map[id] = entry;
     });
     return;
@@ -982,11 +995,21 @@ async function importFromApps(apps) {
   return { changed, skipped, servers: await listServers() };
 }
 
+async function strictMcpText(filePath) {
+  await require("./agy-fs").privateFile(filePath);
+  return fsp.readFile(filePath, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; });
+}
+
+async function readOpencodeMaps(file, strict) {
+  const doc = strict ? JSON.parse((await strictMcpText(file.path)) || "{}") : await readJsonDoc(file.path).catch(() => null);
+  if (strict && (!doc || typeof doc !== "object" || Array.isArray(doc) || (doc.mcp != null && !jsonMapGet(doc, "mcp")))) {
+    throw new Error("Kept the native file because the OpenCode MCP configuration is invalid");
+  }
+  return opencodeServerMaps(doc || {});
+}
+
 async function readServersFromApp(app, { file = mcpLiveFiles()[app], strict = false } = {}) {
-  const loadText = strict ? async filePath => {
-    await require("./agy-fs").privateFile(filePath);
-    return fsp.readFile(filePath, "utf8").catch(error => { if (error.code === "ENOENT") return null; throw error; });
-  } : readText;
+  const loadText = strict ? strictMcpText : readText;
   const mapFrom = (doc, key) => {
     if (strict && (doc === null || typeof doc !== "object" || Array.isArray(doc) || (doc[key] != null && !jsonMapGet(doc, key)))) throw new Error(`Invalid ${app} MCP configuration; the native file was kept`);
     return doc ? jsonMapGet(doc, key) : null;
@@ -999,14 +1022,16 @@ async function readServersFromApp(app, { file = mcpLiveFiles()[app], strict = fa
   } else if (app === "dsh") {
     const rows = require("./dsh").mcpEntries((await loadText(file.path)) || "[]");
     entries = rows.map(row => ({ id: row.config?.serverName, value: row.config, enabled: row.disabled !== true }));
-  } else if (app === "agy" || app === "claude" || app === "gemini" || app === "opencode" || app === "mcode" || (app === "pi" || app === "omp") || app === "kimi") {
+  } else if (app === "opencode") {
+    const maps = await readOpencodeMaps(file, strict);
+    entries = Object.entries(maps.entries).map(([id, value]) => ({ id, value, enabled: value?.enabled !== false && value?.disabled !== true }));
+  } else if (app === "agy" || app === "claude" || app === "gemini" || app === "mcode" || (app === "pi" || app === "omp") || app === "kimi") {
     const doc = strict ? JSON.parse((await loadText(file.path)) || "{}") : await readJsonDoc(file.path).catch(() => null);
-    const nativeMap = mapFrom(doc, file.mapKey);
-    const map = doc && app === "opencode" ? opencodeServerMaps(doc).entries : nativeMap;
+    const map = mapFrom(doc, file.mapKey);
     if (!map) return [];
-    // mcode, opencode and pi entries carry their own `enabled` flag; claude
+    // mcode and pi entries carry their own `enabled` flag; claude
     // and gemini have none, so presence means enabled.
-    const hasEnabledFlag = app === "mcode" || app === "opencode" || (app === "pi" || app === "omp");
+    const hasEnabledFlag = app === "mcode" || app === "pi" || app === "omp";
     entries = Object.entries(map).map(([id, value]) => ({ id, value, enabled: app === "omp" ? !doc.disabledServers?.includes(id) && (value?.enabled !== false || doc.enabledServers?.includes(id)) : app === "agy" ? value?.disabled !== true : hasEnabledFlag ? value?.enabled !== false && value?.disabled !== true : true }));
   } else if (app === "hermes") {
     const text = await loadText(file.path);
@@ -1143,6 +1168,13 @@ async function nativeImportConflicts(servers) {
       // Shared Hub entries can be absent from the live file but still exist
       // in its recovery copy. Never claim those names through JSON import.
       for (const source of [file, ...(receipt?.backup ? [{ ...file, path: receipt.backup }] : [])]) {
+        if (app === "opencode") {
+          const maps = await readOpencodeMaps(source, true);
+          for (const id of ids) {
+            if (Object.hasOwn(maps.entries, id) || !opencodeWriteLayout(maps, id)) conflicts.add(`${app}/${id}`);
+          }
+          continue;
+        }
         for (const row of await readServersFromApp(app, { file: source, strict: true })) if (ids.includes(row.id)) conflicts.add(`${app}/${row.id}`);
       }
     }

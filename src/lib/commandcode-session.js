@@ -13,8 +13,8 @@ const ERROR_CODE = "session_id_required";
 const HOST = "api.commandcode.ai";
 const MAX_ID_LENGTH = 256;
 // Key families that can point at Command Code: its OpenAI, Anthropic and
-// Responses planes. openai-compatibility carries headers on the group alone;
-// the others keep them per key, where a key's own map replaces the group's.
+// Responses planes. openai-compatibility carries headers on the group alone.
+// Claude and Codex inherit the group map unless a key supplies its own map.
 const FAMILIES = ["openai-compatibility", "claude", "codex"];
 // The core drops client headers it does not know, so an agent's own session
 // header never reaches Command Code through the proxy. This rule makes the
@@ -62,7 +62,7 @@ function withoutHeader(headers, name = HEADER) {
 // Direct requests carry a plain id, one per conversation.
 function withSessionHeader(headers, sessionId = newSessionId()) {
   if (!validSessionId(sessionId)) throw new TypeError("Command Code session id must be 1-256 printable ASCII characters");
-  return { ...(headers || {}), [HEADER]: sessionId };
+  return { ...withoutHeader(headers), [HEADER]: sessionId };
 }
 
 function groupBaseUrl(group) {
@@ -71,19 +71,32 @@ function groupBaseUrl(group) {
   return typeof value === "string" ? value : null;
 }
 
-// Returns the group carrying the rule, or null when nothing must change: the
-// group is not Command Code, or an operator-provided value already exists.
+// Set defaults at the level that owns the effective headers. Creating a map
+// on an inheriting key would hide all current and future group headers.
 function groupWithRule(family, group) {
-  if (!isCommandCodeUrl(groupBaseUrl(group)) || headerValue(group.headers) != null) return null;
-  if (family === "openai-compatibility") return { ...group, headers: { ...group.headers, [HEADER]: CORE_RULE } };
-  if (!Array.isArray(group.keys)) return null;
-  let changed = false;
-  const keys = group.keys.map(key => {
-    if (!key || typeof key !== "object" || headerValue(key.headers) != null) return key;
-    changed = true;
-    return { ...key, headers: { ...key.headers, [HEADER]: CORE_RULE } };
-  });
-  return changed ? { ...group, keys } : null;
+  if (!isCommandCodeUrl(groupBaseUrl(group))) return null;
+  const groupOnly = family === "openai-compatibility";
+  let inherits = groupOnly, changed = false;
+  let keys = group.keys;
+  if (!groupOnly && Array.isArray(keys)) {
+    keys = keys.map(key => {
+      if (!key || typeof key !== "object") return key;
+      if (key.headers == null) {
+        inherits = true;
+        return key;
+      }
+      if (headerValue(key.headers) != null) return key;
+      changed = true;
+      return { ...key, headers: { ...key.headers, [HEADER]: CORE_RULE } };
+    });
+  }
+  const addDefault = inherits && headerValue(group.headers) == null;
+  if (!addDefault && !changed) return null;
+  return {
+    ...group,
+    ...(addDefault ? { headers: { ...group.headers, [HEADER]: CORE_RULE } } : {}),
+    ...(changed ? { keys } : {}),
+  };
 }
 
 // `value` is the body of a write to config/api-keys/<family>: the whole
@@ -146,7 +159,7 @@ function withStaticSession(family, group, sessionId) {
   const base = { ...group, headers: withoutHeader(group.headers) };
   if (family === "openai-compatibility") return { ...base, headers: withSessionHeader(base.headers, sessionId) };
   return { ...base, keys: (Array.isArray(group.keys) ? group.keys : []).map(key => key && typeof key === "object"
-    ? { ...key, headers: withSessionHeader(withoutHeader(key.headers), sessionId) } : key) };
+    ? { ...key, headers: withSessionHeader(key.headers ?? group.headers, sessionId) } : key) };
 }
 
 function parseJson(text) {

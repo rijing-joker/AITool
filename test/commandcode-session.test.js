@@ -50,7 +50,8 @@ test("group rules land where each family keeps headers and never replace an oper
   const group = { "base-url": "https://api.commandcode.ai/provider", keys: [{ "api-key": "k1" }, { "api-key": "k2", headers: { "x-keep": "1" } }] };
   assert.equal(session.groupWithRule("claude", { ...group, "base-url": "https://example.test/v1" }), null);
   const claude = session.groupWithRule("claude", group);
-  assert.deepEqual(claude.keys.map(key => key.headers), [{ [session.HEADER]: session.CORE_RULE }, { "x-keep": "1", [session.HEADER]: session.CORE_RULE }]);
+  assert.deepEqual(claude.headers, { [session.HEADER]: session.CORE_RULE });
+  assert.deepEqual(claude.keys.map(key => key.headers), [undefined, { "x-keep": "1", [session.HEADER]: session.CORE_RULE }]);
   assert.equal(group.keys[0].headers, undefined);
   // openai-compatibility keys carry no headers; the group does.
   const compat = session.groupWithRule("openai-compatibility", { "base-url": "https://api.commandcode.ai/provider", headers: { "x-a": "1" }, keys: [{ "api-key": "k" }] });
@@ -61,15 +62,51 @@ test("group rules land where each family keeps headers and never replace an oper
   assert.equal(own, null);
   const mixed = session.groupWithRule("claude", { ...group, keys: [{ "api-key": "k", headers: { commandcode_session_id: "operator" } }, { "api-key": "k2" }] });
   assert.equal(mixed.keys[0].headers.commandcode_session_id, "operator");
-  assert.equal(mixed.keys[1].headers[session.HEADER], session.CORE_RULE);
+  assert.equal(mixed.keys[1].headers, undefined);
+  assert.equal(mixed.headers[session.HEADER], session.CORE_RULE);
   assert.equal(session.groupWithRule("claude", { "base-url": "https://api.commandcode.ai/provider" }), null);
 });
+
+for (const family of ["claude", "codex"]) {
+  test(`${family} keeps inherited and overridden headers through reconcile and isolated tasks`, () => {
+    const group = {
+      "base-url": COMMAND_CODE_URL, headers: { "X-Org": "shared" },
+      keys: [
+        { "api-key": "a" }, { "api-key": "b", headers: null }, { "api-key": "c", headers: {} },
+        { "api-key": "d", headers: { "X-Region": "individual" } },
+        { "api-key": "e", headers: { "commandcode-session-id": "operator" } },
+      ],
+    };
+    const effective = row => row.keys.map(key => key.headers ?? row.headers);
+    const expected = sessionId => [
+      { "X-Org": "shared", [session.HEADER]: sessionId },
+      { "X-Org": "shared", [session.HEADER]: sessionId },
+      { [session.HEADER]: sessionId },
+      { "X-Region": "individual", [session.HEADER]: sessionId },
+      { [session.HEADER]: sessionId },
+    ];
+    const next = session.groupWithRule(family, group);
+    assert.deepEqual(effective(next), [...expected(session.CORE_RULE).slice(0, 4), group.keys[4].headers]);
+    assert.equal(next.keys[0].headers, undefined);
+    assert.equal(next.keys[1].headers, null);
+    assert.equal(session.groupWithRule(family, next), null);
+    assert.deepEqual(effective(session.withStaticSession(family, group, "job")), expected("job"));
+    assert.deepEqual(effective(session.withStaticSession(family, next, "job")), expected("job"));
+    assert.deepEqual(group.headers, { "X-Org": "shared" });
+    const own = { ...group, headers: { ...group.headers, commandcode_session_id: "manual" } };
+    const repaired = session.groupWithRule(family, own);
+    assert.deepEqual(repaired.headers, own.headers);
+    assert.equal(repaired.keys[0].headers, undefined);
+    assert.deepEqual(repaired.keys[3].headers, { "X-Region": "individual", [session.HEADER]: session.CORE_RULE });
+    assert.equal(session.groupWithRule(family, repaired), null);
+  });
+}
 
 test("withGroupRules handles a whole family or a single group and reports what changed", () => {
   const groups = [{ "base-url": "https://api.commandcode.ai/provider", keys: [{ "api-key": "k" }] }, { "base-url": "https://other.test/v1", keys: [{ "api-key": "k" }] }];
   const result = session.withGroupRules("claude", groups);
   assert.equal(result.changed, 1);
-  assert.equal(result.value[0].keys[0].headers[session.HEADER], session.CORE_RULE);
+  assert.equal(result.value[0].headers[session.HEADER], session.CORE_RULE);
   assert.equal(result.value[1], groups[1]);
   const single = session.withGroupRules("openai-compatibility", { "base-url": "https://api.commandcode.ai/provider" });
   assert.equal(single.changed, 1);
@@ -111,7 +148,7 @@ test("reconcileCore writes the rule only for supported cores and only when it ch
   assert.equal(writes.length, 1);
   assert.equal(writes[0].route, "/v8/management/config/api-keys/claude");
   assert.equal(writes[0].options.ifMatch, '"rev-1"');
-  assert.equal(writes[0].options.body[0].keys[0].headers[session.HEADER], session.CORE_RULE);
+  assert.equal(writes[0].options.body[0].headers[session.HEADER], session.CORE_RULE);
 
   const oldCalls = [];
   const old = await session.reconcileCore({ request: async (...args) => { oldCalls.push(args); return { ...families.claude, serverVersion: "8.1.7" }; } });
@@ -185,6 +222,18 @@ test("direct Command Code health probes carry a fresh session id unless one is s
   assert.equal(seen[1].headers[session.HEADER], undefined);
   assert.equal(seen[1].headers.commandcode_session_id, "operator-id");
   assert.equal(seen[2].headers[session.HEADER], undefined);
+  const saved = session.groupWithRule("openai-compatibility", { "base-url": COMMAND_CODE_URL, headers: { "X-Org": "shared" } });
+  for (const header of [saved.headers, { "X-Org": "shared", commandcode_session_id: " $cpa-session-id " }]) {
+    await probe({ url: COMMAND_CODE_URL, protocol: "openai-chat", data: "{}", header });
+    const sent = seen.at(-1).headers;
+    assert.match(sent[session.HEADER], /^[0-9a-f-]{36}$/);
+    assert.deepEqual(Object.keys(sent).sort(), [session.HEADER, "X-Org"]);
+    assert.equal(sent["X-Org"], "shared");
+  }
+  assert.notEqual(seen[3].headers[session.HEADER], seen[4].headers[session.HEADER]);
+  assert.equal(saved.headers[session.HEADER], session.CORE_RULE);
+  await probe({ url: "https://other.example.com/v1/chat/completions", protocol: "openai-chat", data: "{}", header: saved.headers });
+  assert.deepEqual(seen.at(-1).headers, saved.headers);
 });
 
 test("a direct Command Code probe names the session_id_required refusal", async t => {
@@ -209,7 +258,7 @@ test("management-request adds the session rule on Command Code saves only for su
     const url = new URL(req.url, "http://127.0.0.1");
     calls.push({ method: req.method, path: url.pathname, body: body.length ? JSON.parse(body.toString()) : null });
     const reply = (status, value) => {
-      res.writeHead(status, { "Content-Type": "application/json", "X-CPA-VERSION": coreVersion });
+      res.writeHead(status, { "Content-Type": "application/json", ...(coreVersion ? { "X-CPA-VERSION": coreVersion } : {}) });
       res.end(JSON.stringify(value));
     };
     if (req.headers.authorization !== "Bearer management-fixture") return reply(401, { error: "unauthorized" });
@@ -229,11 +278,11 @@ test("management-request adds the session rule on Command Code saves only for su
     Object.assign(config, original);
     await Promise.all([api, core].map(server => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); })));
   });
-  const save = async () => {
+  const save = async (baseUrl = "https://api.commandcode.ai/provider") => {
     const response = await fetch(`http://127.0.0.1:${api.address().port}/api/proxy/management-request`, {
       method: "POST", headers: { "x-fixture": "yes", "Content-Type": "application/json" },
       body: JSON.stringify({ request: { method: "PUT", path: "/config/api-keys/claude", ifMatch: '"rev-1"',
-        body: [{ "base-url": "https://api.commandcode.ai/provider", keys: [{ "api-key": "k" }] }] } }),
+        body: [{ "base-url": baseUrl, keys: [{ "api-key": "k" }] }] } }),
     });
     return response.json();
   };
@@ -242,16 +291,19 @@ test("management-request adds the session rule on Command Code saves only for su
   assert.equal(saved.ok, true, JSON.stringify(saved));
   const put = calls.filter(call => call.method === "PUT").at(-1);
   assert.equal(put.path, "/v8/management/config/api-keys/claude");
-  assert.equal(put.body[0].keys[0].headers[session.HEADER], session.CORE_RULE);
+  assert.equal(put.body[0].headers[session.HEADER], session.CORE_RULE);
   assert.equal(management.runningServerVersion(), "8.1.18");
 
-  // A core too old to expand the rule answers with its real version; the
-  // next save must leave the group untouched instead of writing a literal.
-  coreVersion = "8.0.47";
-  await management.request("GET", "/v8/management/server/server-id");
-  const oldSaved = await save();
-  assert.equal(oldSaved.ok, true);
-  const oldPut = calls.filter(call => call.method === "PUT").at(-1);
-  assert.equal(oldPut.body[0].keys[0].headers, undefined);
-  assert.equal(management.runningServerVersion(), "8.0.47");
+  // No intermediate read warms the process cache after a core replacement.
+  for (const version of ["8.0.47", "8.1.31", null]) {
+    coreVersion = version;
+    assert.equal((await save()).ok, true);
+    const group = calls.filter(call => call.method === "PUT").at(-1).body[0];
+    assert.equal(group.headers?.[session.HEADER], version === "8.1.31" ? session.CORE_RULE : undefined);
+    assert.equal(group.keys[0].headers, undefined);
+    assert.equal(management.runningServerVersion(), version);
+  }
+  const count = calls.length;
+  await save("https://other.example.com");
+  assert.deepEqual(calls.slice(count).map(call => call.method), ["PUT"]);
 });

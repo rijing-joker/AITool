@@ -874,12 +874,57 @@ test("mcp: OpenCode reserved mcp keys are settings, not servers, in both layouts
   assert.deepEqual(read(), { timeout: { startup: 1000 }, legacy });
 
   // The setting must not look like a live server named "timeout" either.
-  write({ timeout: { startup: 1000 } });
-  const preview = await mcp.importJson({
+  write({ timeout: { startup: 1000 }, legacy });
+  const document = {
     version: 1,
     servers: [{ id: "timeout", server: { type: "stdio", command: "a" }, apps: { opencode: true } }],
-  });
+  };
+  const preview = await mcp.importJson(document);
   assert.deepEqual(preview.conflicts, []);
+  const applied = await mcp.importJson(document, preview.revision);
+  assert.deepEqual(applied.failures, []);
+  assert.deepEqual(read(), { timeout: { startup: 1000 }, legacy, servers: { timeout: { type: "local", command: ["a"] } } });
+  assert.deepEqual((await mcp.deleteServer("timeout")).failures, []);
+  assert.deepEqual(read(), { timeout: { startup: 1000 }, legacy, servers: {} });
+});
+
+test("mcp: an occupied OpenCode servers slot prevents overwriting the native timeout on preview, apply and sync", async () => {
+  process.env.HOME = process.env.USERPROFILE = fs.realpathSync(tmpHome);
+  const mcp = require("../src/lib/provider-switch/mcp");
+  const live = mcp.mcpLiveFiles().opencode;
+  fs.mkdirSync(path.dirname(live.path), { recursive: true });
+  const incoming = { id: "timeout", server: { type: "stdio", command: "fixture" }, apps: { opencode: true } };
+  const document = { version: 1, servers: [incoming] };
+  fs.writeFileSync(live.path, JSON.stringify({ mcp: { timeout: 0 } }));
+  const preview = await mcp.importJson(document);
+  assert.deepEqual(preview.conflicts, []);
+  const outside = JSON.stringify({ mcp: { timeout: 0, servers: { type: "local", command: ["keep"] } } });
+  fs.writeFileSync(live.path, outside);
+  assert.deepEqual((await mcp.importJson(document)).conflicts, ["opencode/timeout"]);
+  await assert.rejects(mcp.importJson(document, preview.revision), error => error.statusCode === 409);
+  assert.deepEqual(await mcp.listServers(), []);
+  await assert.rejects(mcp.upsertServerInFile("opencode", live, incoming.id, incoming.server), /servers/);
+  assert.equal(fs.readFileSync(live.path, "utf8"), outside);
+});
+
+test("mcp: importing both OpenCode reserved names preserves settings in either order", async () => {
+  process.env.HOME = process.env.USERPROFILE = fs.realpathSync(tmpHome);
+  const mcp = require("../src/lib/provider-switch/mcp");
+  const live = mcp.mcpLiveFiles().opencode;
+  fs.mkdirSync(path.dirname(live.path), { recursive: true });
+  for (const ids of [["servers", "timeout"], ["timeout", "servers"]]) {
+    fs.writeFileSync(live.path, JSON.stringify({ mcp: { timeout: { startup: 4000 } } }));
+    const document = { version: 1, servers: ids.map(id => ({ id, server: { command: id }, apps: { opencode: true } })) };
+    const preview = await mcp.importJson(document);
+    assert.deepEqual(preview.conflicts, []);
+    assert.deepEqual((await mcp.importJson(document, preview.revision)).failures, []);
+    const map = JSON.parse(fs.readFileSync(live.path, "utf8")).mcp;
+    assert.deepEqual(map.timeout, { startup: 4000 });
+    for (const id of ids) {
+      assert.deepEqual(map.servers[id], { type: "local", command: [id] });
+      assert.deepEqual((await mcp.deleteServer(id)).failures, []);
+    }
+  }
 });
 
 test("mcp: OpenCode keeps a legacy server genuinely named timeout or servers", async () => {

@@ -869,7 +869,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
     }
     if (p === "/api/proxy/auth-files/refresh" && method === "POST") {
       if (!requireMutation()) return true;
-      const result = await management.request("POST", "/v8/management/credentials/refresh", { body: {} });
+      const result = await management.request("POST", "/v8/management/credentials/refresh", { body: { all: true }, timeoutMs: 300_000 });
       json(res, result.ok ? { ok: true } : { ok: false, error: result.error || result.status }, result.ok ? 200 : 502);
       return true;
     }
@@ -1172,7 +1172,8 @@ async function handleProxyApiRequest(req, res, url, ctx) {
       const keyFamily = verb !== "GET" && /^\/?config\/api-keys\/(openai-compatibility|claude|codex)(?:\/\d+)?$/.exec(route);
       if (keyFamily && body.body != null) {
         const session = require("../commandcode-session");
-        if (session.coreSupportsRule(await management.probeServerVersion())) options.body = session.withGroupRules(keyFamily[1], body.body).value;
+        const next = session.withGroupRules(keyFamily[1], body.body);
+        if (next.changed && session.coreSupportsRule(await management.probeServerVersion())) options.body = next.value;
       }
       let result = await management.request(verb, `/v8/management/${route.replace(/^\/+/, "")}`, options);
       // Older cores expose plugin operations only on the legacy namespace.

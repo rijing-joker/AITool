@@ -127,6 +127,32 @@ test("startup failure reasons read a bounded log tail, keep the newest config er
   assert.equal(manager.startupFailureReason(), "still running");
 });
 
+test("startup diagnostics only read the new tail and handle empty, truncated and rotated logs", (t) => {
+  const { root } = fixture(t), file = path.join(root, "core.log");
+  fs.writeFileSync(file, "failed to parse config: old attempt without newline");
+  const before = fs.statSync(file);
+  assert.equal(manager.startupFailureReason(file, before), null);
+  fs.appendFileSync(file, "listen: address already in use\n");
+  assert.equal(manager.startupFailureReason(file, before), "listen: address already in use");
+  fs.writeFileSync(file, "short new failure\n");
+  assert.equal(manager.startupFailureReason(file, before), "short new failure");
+  fs.renameSync(file, file + ".old");
+  const fresh = "failed to load config: current attempt after rotation with a different file identity";
+  fs.writeFileSync(file, fresh);
+  assert.equal(manager.startupFailureReason(file, before), fresh);
+});
+
+test("a new process exit cannot pick up the previous attempt's config error", { skip: process.platform === "win32" }, async (t) => {
+  const { root } = fixture(t), previous = paths.coreLogPath;
+  paths.binPath = path.join(root, "fake-core.cjs");
+  paths.coreLogPath = path.join(root, "core.log");
+  t.after(() => { paths.coreLogPath = previous; });
+  fs.writeFileSync(paths.coreLogPath, "failed to load config: stale\n");
+  fs.writeFileSync(paths.binPath, "#!/usr/bin/env node\nconsole.error('listen: address already in use');\nprocess.exit(1);\n", { mode: 0o755 });
+  management.ping.mock.mockImplementation(async () => ({ reachable: false }));
+  await assert.rejects(manager.start(), error => /address already in use/.test(error.message) && !/stale/.test(error.message));
+});
+
 test("core startup exit surfaces the core config reason and does not launch optional integrations", { skip: process.platform === "win32" }, async (t) => {
   const { root, warnings } = fixture(t), previous = paths.coreLogPath;
   paths.binPath = path.join(root, "fake-core.cjs");

@@ -270,6 +270,14 @@ function lookupContainedExactCaseInsensitive(table, model) {
   return null;
 }
 
+function curatedPriceAt(entry, atMs) {
+  const expired = entry.valid_until && atMs > Date.parse(entry.valid_until);
+  // Expiry without a successor is date-specific. getModelPricing must not
+  // cache it as a permanent miss for the same model on earlier dates.
+  if (expired && !entry.after_valid_until) return { hit: false, source: "expired", value: null };
+  return { hit: true, source: "curated:exact", value: expired ? entry.after_valid_until : entry };
+}
+
 function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = {}) {
   if (!model || typeof model !== "string") {
     return { hit: false, source: "empty", value: null };
@@ -278,22 +286,17 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
   if (sourceKey === "ollama" || sourceKey === "mlx") {
     return { hit: true, source: "curated:local-runtime", value: { input: 0, output: 0, cache_read: 0, cache_write: 0 } };
   }
+  // Resolve the gateway before any normalizer removes its path prefix.
+  // computeRowCost already honors positive costs reported by Cline.
+  if (/(?:^|\/)cline-(?:free|pass)\//i.test(model.trim())) {
+    return { hit: true, source: "curated:cline-gateway", value: curated.exact?.["cline-gateway-models"]
+      ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 } };
+  }
   const normalize =
     typeof source === "string" ? SOURCE_MODEL_NORMALIZERS[source.toLowerCase()] : null;
   const lookupModel = normalize ? normalize(model) : model;
   const lower = lookupModel.toLowerCase();
-  // Reasoning suffixes and dash-normalized spellings (gemini-3-8-flash) name
-  // the same dated entry as the dotted id.
   const dotForm = buildDotRestoredModel(lookupModel);
-  const flashId = stripReasoningSuffix((dotForm || lower).split("/").pop());
-  const flashEntry = /^gemini-3\.[876]-flash$/.test(flashId) ? curated.exact?.[flashId] : null;
-  if (flashEntry?.valid_until && atMs > Date.parse(flashEntry.valid_until)) {
-    return flashEntry.after_valid_until
-      ? { hit: true, source: "curated:exact", value: flashEntry.after_valid_until }
-      : { hit: false, source: "expired", value: null };
-  }
-  // -free continues to the shared free-suffix rule so it keeps that status.
-  if (/^gemini-3\.[5-8]-flash-/.test(flashId) && !flashId.endsWith("-free") && !curated.exact?.[flashId] && !litellm?.[flashId]) return { hit: false, source: "miss", value: null };
 
   // 0. CURATED source exact. Source-specific prices apply only to their source,
   // preventing collisions with public prices for same-named models from other CLIs.
@@ -322,20 +325,24 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
   // Literal prices outrank display/effort/role aliases. Apply event-date
   // validity to literal curated rates as well as their known aliases.
   const rawCurated = lookupExactCaseInsensitive(curated.exact, model);
-  if (rawCurated) {
-    const expired = rawCurated.valid_until && atMs > Date.parse(rawCurated.valid_until);
-    if (expired && !rawCurated.after_valid_until) return { hit: false, source: "expired", value: null };
-    return { hit: true, source: "curated:exact", value: expired ? rawCurated.after_valid_until : rawCurated };
-  }
+  if (rawCurated) return curatedPriceAt(rawCurated, atMs);
   const rawLive = lookupExactCaseInsensitive(litellm, model);
   if (rawLive) return { hit: true, source: "litellm:exact", value: rawLive };
+  // Resolve the same SKU on both sides of the date boundary. A source
+  // normalizer can flatten slashes, so use the original provider path.
+  const { pricingIdentity, knownPricingAliases, blocksFamilyFallback } = require("./lookup-aliases");
+  const flash = pricingIdentity(model).match(/^gemini-3[.-]([5-8])-flash(.*)$/);
+  if (flash && !flash[2].endsWith("-free")) {
+    if (!/^(?:-(?:thinking|xhigh|high|medium|low|fast))*$/.test(flash[2])) return { hit: false, source: "miss", value: null };
+    const entry = curated.exact?.[`gemini-3.${flash[1]}-flash`];
+    if (entry) return curatedPriceAt(entry, atMs);
+  }
   // Official API id qwen4-max only. The optional dated suffix is for
   // provider-qualified snapshots of that exact SKU; -preview, -plus,
   // -flash and any other qwen4-* suffix must not inherit the Max API rate.
   if (/(?:^|\/)qwen4-max(?:-\d{4}-\d{2}-\d{2})?$/.test(lower.trim()) && curated.exact?.["qwen4-max"]) {
     return { hit: true, source: "curated:exact", value: curated.exact["qwen4-max"] };
   }
-  const { knownPricingAliases, blocksFamilyFallback } = require("./lookup-aliases");
   if (blocksFamilyFallback(model)) return { hit: false, source: "miss", value: null };
   for (const alias of knownPricingAliases(model)) {
     const value = lookupExactCaseInsensitive(curated.exact, alias) || lookupExactCaseInsensitive(litellm, alias);
@@ -345,19 +352,13 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
     .match(/^gemini-4[.-](argon|carbon)(?:-(?:b|trial))?$/);
   if (gemini4) {
     const entry = curated.exact?.[`gemini-4-${gemini4[1]}`];
-    if (entry) {
-      const expired = entry.valid_until && atMs > Date.parse(entry.valid_until);
-      if (expired && !entry.after_valid_until) return { hit: false, source: "expired", value: null };
-      return { hit: true, source: "curated:exact", value: expired ? entry.after_valid_until : entry };
-    }
+    if (entry) return curatedPriceAt(entry, atMs);
   }
   // Gemini 4 Neon and Gemini Helium Standard rates are flat across the
   // published thinking levels and provider-qualified ids. Any other suffix
   // (-preview, -lite, -batch, a dated snapshot) names another SKU: stop here
-  // so contained/fuzzy matching cannot hand it the Standard rate. Cline's
-  // gateway namespaces fall through to their zero-rate fuzzy rules.
-  const clineGateway = /(?:^|\/)cline-(?:free|pass)\//.test(model.toLowerCase()) || /cline-(?:free|pass)[/-]/.test(lower);
-  const geminiStandard = !clineGateway && lower.trim().match(/(?:^|[^a-z0-9])(gemini-4[.-]neon|gemini-helium)(.*)$/);
+  // so contained/fuzzy matching cannot hand it the Standard rate.
+  const geminiStandard = lower.trim().match(/(?:^|[^a-z0-9])(gemini-4[.-]neon|gemini-helium)(.*)$/);
   if (geminiStandard) {
     // -free continues to the shared free-suffix rule so it keeps that status.
     if (geminiStandard[2] !== "-free") {
@@ -370,7 +371,7 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
   // 1. CURATED exact (before family regex aliases so a distinct dated exact
   // entry cannot be overridden by the shared-SKU regex).
   if (curated.exact && curated.exact[lookupModel]) {
-    return { hit: true, source: "curated:exact", value: curated.exact[lookupModel] };
+    return curatedPriceAt(curated.exact[lookupModel], atMs);
   }
   const curatedDotExact = lookupExactCaseInsensitive(curated.exact, dotForm);
   if (curatedDotExact) {

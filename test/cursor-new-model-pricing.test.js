@@ -15,6 +15,9 @@ const curated = require("../src/lib/pricing/curated-overrides.json");
 // Gemini 4 Argon also matches Google's introductory list rate through 2026-11-30:
 // https://ai.google.dev/gemini-api/docs/pricing
 const argon = { input: 2, output: 10, cache_read: 0.1, cache_write: 0 };
+const argonStandard = { input: 4, output: 20, cache_read: 0.2, cache_write: 0 };
+const introEnd = "2026-11-30T23:59:59.999Z";
+const standardStart = "2026-12-01T00:00:00.000Z";
 const grok47 = { input: 2, output: 6, cache_read: 0.5, cache_write: 0 };
 const grok47Fast = { input: 4, output: 12, cache_read: 1, cache_write: 0 };
 const grok46 = { input: 2, output: 6, cache_read: 0.5, cache_write: 0 };
@@ -42,8 +45,12 @@ test("normalizeCursorModel maps Cursor screenshot ids to curated keys", () => {
 
 test("Cursor screenshot models resolve offline at published rates", () => {
   assert.deepEqual(
-    rates(pricing.getModelPricing("gemini-4-argon-high", { source: "cursor" })),
+    rates(pricing.getModelPricing("gemini-4-argon-high", { source: "cursor", at: introEnd })),
     argon,
+  );
+  assert.deepEqual(
+    rates(pricing.getModelPricing("gemini-4-argon-high", { source: "cursor", at: standardStart })),
+    argonStandard,
   );
   assert.deepEqual(
     rates(pricing.getModelPricing("grok-4.7-high-fast", { source: "cursor" })),
@@ -100,25 +107,28 @@ test("curated exact wins over LiteLLM / fuzzy for these Cursor SKUs", () => {
     "xai/grok-4.7": { input: 99, output: 99, cache_read: 99 },
     "composer-1": { input: 1.25, output: 10, cache_read: 0.125 },
   };
-  for (const [model, expected] of [
+  for (const [model, expected, at = introEnd] of [
     ["gemini-4-argon", argon],
+    ["gemini-4-argon", argonStandard, standardStart],
     ["cursor-grok-4.7-fast", grok47Fast],
     ["composer-2.5-fast", composer25Fast],
   ]) {
-    const hit = lookupPricing(model, { curated, litellm, source: "cursor" });
+    const hit = lookupPricing(model, { curated, litellm, source: "cursor", atMs: Date.parse(at) });
     assert.equal(hit.source, "curated:exact", model);
     assert.equal(hit.value.input, expected.input, model);
   }
 });
 
 test("1MTok row costs match published Cursor rates", () => {
-  assert.ok(Math.abs(pricing.computeRowCost({
+  const argonRow = {
     source: "cursor",
     model: "gemini-4-argon-high",
     input_tokens: 1_000_000,
     cached_input_tokens: 1_000_000,
     output_tokens: 1_000_000,
-  }) - 12.1) < 1e-9);
+  };
+  assert.ok(Math.abs(pricing.computeRowCost({ ...argonRow, hour_start: introEnd }) - 12.1) < 1e-9);
+  assert.ok(Math.abs(pricing.computeRowCost({ ...argonRow, hour_start: standardStart }) - 24.2) < 1e-9);
   assert.ok(Math.abs(pricing.computeRowCost({
     source: "cursor",
     model: "grok-4.7-high-fast",
@@ -155,14 +165,15 @@ for (const slug of [
 
     const cases = [
       ["gemini-4-argon-high", argon],
+      ["gemini-4-argon-high", argonStandard, standardStart],
       ["grok-4.7-high-fast", grok47Fast],
       ["grok-4.7", grok47],
       ["grok-4.6-fast", grok46Fast],
       ["composer-2.5-fast", composer25Fast],
       ["composer-2.5", composer25],
     ];
-    for (const [model, expected] of cases) {
-      const actual = context.getModelPricing(model);
+    for (const [model, expected, at = introEnd] of cases) {
+      const actual = context.getModelPricing(model, "cursor", Date.parse(at));
       for (const [key, value] of Object.entries(expected)) {
         assert.equal(actual[key], value, `${slug} ${model}: ${key}`);
       }

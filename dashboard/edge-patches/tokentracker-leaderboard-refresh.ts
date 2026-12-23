@@ -524,21 +524,12 @@ function cacheWriteTokenCost(model: string, row: { cache_creation_input_tokens?:
 }
 
 function getModelPricing(model: string, source = "", atMs = Date.now()) {
+  if (!model) return ZERO_PRICING;
+  // Cline's free and flat-rate namespaces take precedence over all public
+  // SKUs, including dated ones. A positive reported cost wins in the caller.
+  if (/(?:^|\/)cline-(?:free|pass)\//i.test(model.trim())) return ZERO_PRICING;
   const rawExact = MODEL_PRICING[model];
   if (rawExact && !/^(?:gemini-4-(?:argon|carbon)|gemini-3\.[876]-flash)$/i.test(model)) return rawExact;
-  const gemini4 = model.toLowerCase().split("/").pop()?.replace(/(?:-(?:thinking|xhigh|high|medium|low|minimal|fast))+$/, "")
-    .match(/^gemini-4[.-](argon|carbon)(?:-(?:b|trial))?$/);
-  if (gemini4) return atMs > Date.parse("2026-11-30T23:59:59.999Z")
-    ? { input: 4, output: 20, cache_read: 0.2, cache_write: 0 }
-    : { input: 2, output: 10, cache_read: 0.1, cache_write: 0 };
-  // Gemini 3.8/3.7/3.6 Flash: the table holds the introductory list rate
-  // through 2026-12-31; from 2027-01-01 the published standard list applies
-  // ($1.50/$7.50/$0.15, cloud.google.com/model-garden/pricing). Gateway,
-  // -free and AStudio rows still resolve below, so only the rate is dated.
-  const flashStandard = atMs > Date.parse("2026-12-31T23:59:59.999Z")
-    ? { input: 1.5, output: 7.5, cache_read: 0.15 }
-    : null;
-  if (!model) return ZERO_PRICING;
   if (source.toLowerCase() === "acode") {
     const normalized = normalizeIFlytekMaasModel(model);
     // Undisclosed routing must not inherit generic aliases or fuzzy prices.
@@ -546,23 +537,27 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
     const iFlytekMaasPricing = IFLYTEK_MAAS_MODEL_PRICING[normalized];
     if (iFlytekMaasPricing) return iFlytekMaasPricing;
   }
-  const exact = MODEL_PRICING[model];
-  // Only the dated Flash ids get past the rawExact guard above.
-  if (exact) return flashStandard || exact;
-  const lower = model.toLowerCase();
+  // Restore the minor separator only on known GLM versions, leaving the
+  // routing identity and the rest of each SKU unchanged.
+  const lower = model.trim().toLowerCase().replace(/(^|\/)glm-5-([1-4])(?=-|$)/, "$1glm-5.$2");
   if (source === "cline" && lower.endsWith(":free")) return ZERO_PRICING;
-  // Free gateway SKUs append `-free` to the paid id (deepseek-v4.1-flash-free,
-  // minimax-m2.5-free, Muse *-contributor-free). Exact MODEL_PRICING hits above
-  // still win; this only blocks fuzzy/base-name inheritance (issue #744).
   if (lower.endsWith("-free")) return ZERO_PRICING;
-  // Cline's own gateway namespaces (`cline-free/*` free tier, `cline-pass/*`
-  // flat-rate Cline Pass) bill nothing per token, and the model id after the
-  // slash must not inherit a public rate — cline-pass/glm-5.3 is not GLM-5.3
-  // list price. Matched before every model-name matcher, mirroring the
-  // curated-overrides.json `cline-gateway-models` fuzzy entries; a turn that
-  // reports its own positive cost still wins earlier via
-  // SOURCES_WITH_AUTHORITATIVE_COST.
-  if (lower.includes("cline-free/") || lower.includes("cline-pass/")) return ZERO_PRICING;
+  const gemini4 = lower.split("/").pop()?.replace(/(?:-(?:thinking|xhigh|high|medium|low|minimal|fast))+$/, "")
+    .match(/^gemini-4[.-](argon|carbon)(?:-(?:b|trial))?$/);
+  if (gemini4) return atMs > Date.parse("2026-11-30T23:59:59.999Z")
+    ? { input: 4, output: 20, cache_read: 0.2, cache_write: 0 }
+    : { input: 2, output: 10, cache_read: 0.1, cache_write: 0 };
+  // Provider-qualified and dash-normalized Flash IDs follow the same event
+  // date as the canonical ID. Unknown alternate SKUs cannot fall through to
+  // the generic Gemini 3 preview price.
+  const flash = pricingIdentity(model).match(/^gemini-3[.-]([5-8])-flash(.*)$/);
+  if (flash) {
+    if (!/^(?:-(?:thinking|xhigh|high|medium|low|fast))*$/.test(flash[2])) return ZERO_PRICING;
+    if (flash[1] !== "5" && atMs > Date.parse("2026-12-31T23:59:59.999Z")) {
+      return { input: 1.5, output: 7.5, cache_read: 0.15 };
+    }
+    return MODEL_PRICING["gemini-3." + flash[1] + "-flash"];
+  }
   // Official API id qwen4-max only: provider-qualified and dated snapshots of
   // that SKU share its rate; -preview and any other qwen4-* suffix stays
   // unpriced (blocksFamilyFallback below).
@@ -624,18 +619,6 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
   if (/(?:^|[^a-z0-9])gemini-4[.-]neon(?:-(?:minimal|low|medium|high|xhigh))?$/.test(lower.trim())) return MODEL_PRICING["gemini-4-neon"];
   if (/(?:^|[^a-z0-9])gemini-helium(?:-(?:minimal|low|medium|high|xhigh))?$/.test(lower.trim())) return MODEL_PRICING["gemini-helium"];
   if (lower.includes("gemini-4-argon") || lower.includes("gemini-4.argon")) return MODEL_PRICING["gemini-4-argon"];
-  // Gemini 3.8/3.7/3.6 Flash introductory Standard rates must precede the
-  // gemini-3 catch-all (which bills at gemini-3-flash-preview). Alternate
-  // SKUs (cyber, tts, lite, image, live) have different published rates.
-  // Unknown suffixes such as -n have no published independent SKU — return
-  // zero rather than inventing a rate or inheriting preview (#1063).
-  // Reasoning-effort suffixes (high/medium/low/...) match the local
-  // normalizeAntigravityModel strip and keep the published Flash rate.
-  if (/gemini-3\.[876]-flash-(?!cyber|tts|lite|image|live|thinking|xhigh|high|medium|low|fast)[a-z0-9]/.test(lower)) return ZERO_PRICING;
-  if (/gemini-3\.8-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return flashStandard || MODEL_PRICING["gemini-3.8-flash"];
-  if (/gemini-3\.7-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return flashStandard || MODEL_PRICING["gemini-3.7-flash"];
-  if (/gemini-3\.6-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return flashStandard || MODEL_PRICING["gemini-3.6-flash"];
-  if (/gemini-3\.5-flash(?!-(?:cyber|tts|lite|image|live))/.test(lower)) return MODEL_PRICING["gemini-3.5-flash"];
   // gemini-3 pro tiers (gemini-3-pro, gemini-3.1-pro, -high, -customtools…)
   // must not fall through to the flash rate (4x undercount).
   if (lower.includes("gemini-3") && lower.includes("pro")) return MODEL_PRICING["gemini-3-pro-preview"];

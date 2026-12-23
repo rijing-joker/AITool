@@ -65,7 +65,14 @@ async function probe(request, { signal } = {}) {
     // Probes reach the provider directly, so the core's session rule cannot
     // cover Command Code; a fresh conversation id is sent unless one is set.
     let header = { ...(request?.header || {}) };
-    if (session.isCommandCodeUrl(parsed) && session.headerValue(header) == null) header = session.withSessionHeader(header);
+    if (session.isCommandCodeUrl(parsed)) {
+      const configured = session.headerValue(header);
+      // The dashboard passes saved headers through. Only the core expands
+      // its placeholder, so resolve it here for this direct request.
+      if (configured == null || configured.trim().toUpperCase() === session.CORE_RULE) {
+        header = session.withSessionHeader(header);
+      }
+    }
     try {
       response = await doFetch(parsed, {
         method: "POST", headers: header, body: data,

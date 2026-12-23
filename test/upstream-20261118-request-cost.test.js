@@ -119,6 +119,15 @@ test("Codex GPT-6 long context above 272K bills input and cache 2x and output 1.
   assert.equal(exact.costUsd, (271000 * 2 + 1000 * 0.1 + 100 * 10) / 1e6);
   // Effort and snapshot suffixes normalize like cc-switch's codex_pricing_model.
   assert.equal(at("gpt-6.1-sol-high", 273000).costUsd, long.costUsd);
+  for (const id of ["gpt-6.2-sol-extra-high", "gpt-6.2-sol-extra-low", "openai/gpt-6.2-sol-extra-high-2026-10-01"]) {
+    assert.equal(at(id, 273000).costUsd, long.costUsd, id);
+    assert.equal(at(id, 273000).contextThreshold, 272000);
+    assert.equal(at(id, 272000).costUsd, exact.costUsd);
+  }
+  gpt6["gpt-6.2-sol"].contextTiers = [{ inputThreshold: 260000, input: 3, output: 12, cacheRead: 0.15 }];
+  const tiered = at("gpt-6.2-sol-extra-high", 273000);
+  assert.equal(tiered.contextThreshold, 260000);
+  assert.equal(tiered.costUsd, (272000 * 3 + 1000 * 0.15 + 100 * 12) / 1e6);
   assert.equal(at("gpt-6.2-astra-2026-07-01", 273000).contextThreshold, 272000);
   // Models outside the eight long-context families keep the standard price.
   const other = at("gpt-6.2-orchid", 273000);

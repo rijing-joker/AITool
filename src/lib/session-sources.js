@@ -292,9 +292,9 @@ function fold(app, values) {
       if (state.output != null || state.error) { message.toolResults ||= []; message.toolResults.push({ callId: part.callID || part.id || null, output: text(state.output) || String(state.error || ""), isError: state.status === "error", status: state.status === "error" ? "failed" : state.status === "completed" ? "success" : state.status }); }
     }
     const tokens = row.usage || row.tokens || (app === "agy" ? row : null);
-    if (app === "agy" && ["USER_INPUT", "USER_SETTINGS_CHANGE"].includes(value.type)) {
-      const change = String(value.content || "").match(/Model Selection[^\n]*? to ([^\n`<]+)/);
-      if (change) selectedModel = change[1].split(". ")[0].replace(/\.+$/, "").trim() || null;
+    if (app === "agy") {
+      const change = agyNative.modelSelectionLabel(value);
+      if (change !== undefined) selectedModel = change;
     }
     let model = typeof row.model === "string" ? row.model : row.model?.id || row.modelID || (app === "agy" ? selectedModel : null);
     if (app === "agy" && model?.includes(" ")) model = model.toLowerCase().replace(/ \(/g,"-").replace(/[()]/g,"").trim().split(/\s+/).join("-");
@@ -386,11 +386,16 @@ async function readFile(app, file, validate) {
       try { await fs.lstat(db); await validate(db); generations = await agyNative.readGenerations(db, (target, sql, options) => query(target, sql, validate, options), path.basename(db, ".db")); }
       catch (error) { if (error.code !== "ENOENT") throw error; }
     }
+    let selected = null;
     rows = rows.map(row => {
-      const generation = row.type === "PLANNER_RESPONSE" && row.status === "DONE" ? generations.get(row.step_index) : null;
-      if (!generation) return row;
+      const change = agyNative.modelSelection(row);
+      if (change !== undefined) selected = change;
+      if (row.type !== "PLANNER_RESPONSE" || row.status !== "DONE") return row;
+      const generation = generations.get(row.step_index);
+      const model = agyNative.stepModel(generation, row.model, selected);
+      if (!generation) return model ? { ...row, model } : row;
       const usage = generation.borrowed ? {} : generation.stepUsage || agyNative.reportedUsage({ ...row, reasoning_tokens: row.reasoning_tokens ?? generation.reasoningOutput }) || agyNative.nativeUsage(generation);
-      return { ...row, ...(generation.model ? { model: /\s/.test(generation.model) ? agyNative.modelIdOf(generation.model) : generation.model } : {}), ...(usage ? { usage } : {}) };
+      return { ...row, ...(model ? { model } : {}), ...(usage ? { usage } : {}) };
     });
     const root = agyDiscovery.transcriptRoot(file), nativeId = path.basename(path.dirname(path.dirname(path.dirname(file))));
     if (root && /^[\w-]+$/.test(nativeId)) {

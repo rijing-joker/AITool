@@ -22,9 +22,9 @@
 
 官方 Provider API 从 2026-12-23 00:00 UTC 起要求 GOAT/Pro/Max 的 `/v1/chat/completions`、`/v1/responses`、`/v1/messages` 请求携带 `CommandCode-Session-Id`，缺失返回 `400 session_id_required`（不计费）。`src/lib/commandcode-session.js` 统一处理三条路径：
 
-- **经核心转发**：核心默认丢弃客户端自定义头，但 8.1.8 起支持凭据 `headers` 中的 `$CPA-SESSION-ID` 动态值。启动对账（`manager.startImpl`）与仪表盘保存（`/api/proxy/management-request` 写 `config/api-keys/<family>`）在应答核心报告 `X-CPA-VERSION` ≥ 8.1.8 时，给 `api.commandcode.ai` 上游写入 `CommandCode-Session-Id: $CPA-SESSION-ID`（`openai-compatibility` 写组级，`claude`/`codex` 写每个 key，已有操作者值不覆盖）。旧核心不写规则，避免把字面量发给所有会话。
-- **固定任务隔离核心**：每次任务生成一个静态 UUID，写入隔离配置（替换动态规则），任务内所有调用共用。
-- **直连健康探测**：`provider-health.probe` 对 Command Code 目标发送新的 UUID（已有操作者头则保留），并把 400 `session_id_required` 识别为明确错误。
+- **经核心转发**时，启动对账读取当前响应的 `X-CPA-VERSION`，仪表盘在需要补规则的写入前重新探测。仅当应答核心版本 ≥ 8.1.8 时才给 `api.commandcode.ai` 补充 `CommandCode-Session-Id: $CPA-SESSION-ID`。OpenAI 兼容组使用组级请求头。Claude 和 Codex 的 key 省略 `headers` 或设为 `null` 时继续继承组配置，显式提供映射的 key 在自己的映射里补规则。保留用户填写的会话 ID。
+- **固定任务**在隔离配置中保留目标 key 实际生效的其他请求头，同一任务的所有调用共用一个静态 UUID。
+- **直连健康探测**会把核心占位符换成本次探测的新 UUID，保留用户填写的固定 ID，并识别 400 `session_id_required`。
 
 失败原因展示：固定任务调用错误 `FIXED_TASK_SESSION_ID_REQUIRED` 在面板显示为专属文案；Requests 详情在失败信息含 `session_id_required` 时附加升级提示。新增文案已同步 `copy.csv`、`zh`、`zh-TW`。
 
@@ -37,6 +37,7 @@
 
 ## 定价与 matcher
 
+- 本地和五份云端匹配器先识别 `cline-free/`、`cline-pass/`，保留 Cline 上报的正数费用。带提供商前缀或连字符版本号的 Flash 按事件日期换价，GLM 5.4 与 5.3 FlashX 的连字符写法使用相应型号的费率。
 - Gemini 3.6/3.7/3.8 Flash 的 `valid_until`（2026-12-31T23:59:59.999Z）之后通过 `after_valid_until` 切到官方标准价 $1.50/$7.50/$0.15（AI Studio 与 Google Cloud Model Garden 页面核实）；其余三个 dated 条目（Carbon、Argon）原本已有后继价。
 - 移植 TokenTracker 的 matcher 规则：Mythos 族点号归一化、`-fast` 作为独立 SKU、`qwen4-max` 正向约束、`-latest`/`-preview` 不套价、`mythos-5` 紧边界模糊匹配；另补 Flash 点号形式与 Neon/Helium 解析。
 - 新增 16 个 exact（Mythos 5/5.1/5.2 及 fast、Gemini 4 Neon、Gemini Helium、MiniMax M4/M4-Highspeed/M3.1-Flash、GLM 5.4、GLM 5.3 FlashX/flashx-legal、grok-4.7-latest）与 14 条 fuzzy；curated `exact` 149→165、`fuzzy` 61→75。五份 edge 块保持逐字节一致。
@@ -47,18 +48,18 @@
 ## provider-config 修复（7 项）
 
 - `codex-config.js`：扫描多行 TOML `notify` 数组时把 `#` 视为行注释，注释中的撇号不再使读取返回 null。
-- `provider-switch/mcp.js`：OpenCode `mcp.servers` / `mcp.timeout` 仅在值不是 `local`/`remote` 服务器条目时视为保留设置；读写删三条路径一致。
+- `provider-switch/mcp.js` 保留 OpenCode 的 `mcp.timeout` 设置。同名服务写入 `mcp.servers.timeout`，必要时创建服务映射。若旧版服务已占用 `mcp.servers`，预览和提交均报告冲突。
 - `provider-switch/plan-quota.js`：火山引擎按 base URL 路径决定套餐动作（`/api/plan` → `GetAFPUsage`，`/api/coding` → `GetCodingPlanUsage`），其他路径保留两步探测。
 - `sessions.js`：Codex 状态库候选目录加入 `<codex home>/sqlite`，仍受根路径钳制。
 - `model-discovery.js` + `provider-switch/api.js`：`supported_endpoint_types` 主类型为图片/视频/嵌入/重排时过滤该模型；字段缺失保持原行为。
-- `claude-env-retraction.js`：空环境变量清理失败后按 2s/10s/60s/300s 重试，仍受恢复与代次检查保护。
+- `claude-env-retraction.js` 在清理失败后按 2s/10s/60s/300s 重试。重试沿用首次提交时的文件版本、提供商和写入回执，外部保存即使字节相同也会取消清理。
 - `command-adapters.js`：仅 Claude 目标拒绝保留命令名 `ship`/`ship-local`/`steward`/`computer-use`，历史已写文件仍可删除。
 - 验收：新增回归 `test/upstream-fixes-20261219-provider-config.test.js` 3 项通过；相关测试文件共 202 项中 60 项失败全部为既有环境失败（`NODE_TLS_REJECT_UNAUTHORIZED=0`、符号链接 TMPDIR、`ps`/沙箱 EPERM），与基线一致。新增的 OpenCode 保留键测试用 `fs.realpathSync` 规避 macOS 符号链接 TMPDIR 误报。
 
 ## dashboard 与本地 API 修复（3 项）
 
 - `privacy-mask.ts`：所有身份变体合并为一次最长优先匹配，短身份不再破坏长身份，使用 replacer 保留字面 `$`。
-- `antigravity-session.js`：内部 `MODEL_*` 枚举不再成为模型桶；枚举步骤归属到当时用户选择的模型（解析 `Model Selection` 用户行），计时跟随归属模型，缓存修订号升级触发旧会话重扫。
+- `antigravity-native.js` 为会话、计时和同步队列提供统一的模型归属规则。当数据库或 JSONL 只有内部 `MODEL_*` 枚举时，取该步骤之前最近一次选择的模型。选择已清空时归入 `antigravity-unknown`。解析器修订号 5 通过已有逐文件用量记录修正旧模型桶。
 - `local-api.js`：默认回环绑定下要求 Host 头为回环名（`localhost`、`127.0.0.0/8`、`::1`）；非回环 `AITOOL_BIND_HOST` 或缺少 Host 的非浏览器调用放行。
 - 验收：`local-api-security` 与 `session-analytics-antigravity` 共 44 项通过；全部 13 个 `local-api-*.test.js` 141 项通过；仪表盘 `privacy-mask.test.ts` + `proxy-privacy.test.jsx` 20 项通过；`tsc` 0 错误。
 

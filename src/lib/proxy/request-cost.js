@@ -20,10 +20,7 @@ function exactFastSku(model) {
 // (cache included) at long-context rates — input and cache 2x, output 1.5x.
 const GPT6_LONG_CONTEXT = /^gpt-6(?:\.3-astra|\.2-astra|\.2-sol|\.1-sol|\.1-terra|-astra|-sol|-luna)$/;
 function gpt6LongContext(model) {
-  const base = pricing.normalizeModelId(model)
-    .replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "")
-    .replace(/-(?:minimal|low|medium|high|xhigh)$/, "");
-  return GPT6_LONG_CONTEXT.test(base);
+  return pricing.pricingLookupCandidates(model).some(id => GPT6_LONG_CONTEXT.test(id));
 }
 function scaledRate(value, factor) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value * factor : value;

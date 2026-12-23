@@ -184,18 +184,22 @@ function redactStartupDetail(text) {
     .replace(/\b(?:sk|ak|pk|rk|AIza|xai|ghp|gho)[-_A-Za-z0-9]{12,}\b/g, "[redacted]")
     .replace(/\b[A-Za-z0-9+=_-]{32,}\b/g, "[redacted]");
 }
-function startupFailureReason(logPath = paths.coreLogPath) {
+function startupFailureReason(logPath = paths.coreLogPath, before = null) {
   let fd;
   try {
-    const stat = fs.statSync(logPath);
-    if (!stat.isFile() || stat.size === 0) return null;
-    const length = Math.min(stat.size, STARTUP_LOG_TAIL_BYTES);
-    const buffer = Buffer.alloc(length);
     fd = fs.openSync(logPath, "r");
-    fs.readSync(fd, buffer, 0, length, stat.size - length);
-    const lines = buffer.toString("utf8").split(/\r?\n/);
-    // A tail that starts mid-file may begin mid-line; ignore that fragment.
-    if (stat.size > length) lines.shift();
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size === 0) return null;
+    // The daemon appends to a shared file. Ignore older launches, but
+    // restart at byte zero if the log was truncated or rotated.
+    const start = before && before.dev === stat.dev && before.ino === stat.ino && before.size <= stat.size
+      ? before.size : 0;
+    const length = Math.min(stat.size - start, STARTUP_LOG_TAIL_BYTES);
+    if (!length) return null;
+    const buffer = Buffer.alloc(length);
+    const bytes = fs.readSync(fd, buffer, 0, length, stat.size - length);
+    const lines = buffer.toString("utf8", 0, bytes).split(/\r?\n/);
+    if (stat.size - length > start) lines.shift();
     let index = -1;
     for (let i = lines.length - 1; i >= 0; i--) {
       if (lines[i].includes("failed to load config:") || lines[i].includes("failed to parse config:")) { index = i; break; }
@@ -264,13 +268,18 @@ async function startCore() {
 
   fs.mkdirSync(paths.logsDir, { recursive: true });
   const logFd = fs.openSync(paths.coreLogPath, "a");
-  const child = spawn(paths.binPath, ["-config", paths.configPath], {
-    detached: true,
-    stdio: ["ignore", logFd, logFd],
-    env: { ...process.env, AITOOL_MANAGED: "1" },
-  });
+  let child, logStart;
+  try {
+    logStart = fs.fstatSync(logFd);
+    child = spawn(paths.binPath, ["-config", paths.configPath], {
+      detached: true,
+      stdio: ["ignore", logFd, logFd],
+      env: { ...process.env, AITOOL_MANAGED: "1" },
+    });
+  } finally {
+    fs.closeSync(logFd);
+  }
   child.unref();
-  fs.closeSync(logFd);
   writePid(child.pid);
 
   // Wait for the Management API to come up before declaring success.
@@ -279,7 +288,7 @@ async function startCore() {
   while (Date.now() < deadline) {
     if (!pidAlive(child.pid)) {
       clearPid();
-      const reason = startupFailureReason(paths.coreLogPath);
+      const reason = startupFailureReason(paths.coreLogPath, logStart);
       throw new Error(reason ? `Core exited during startup — see ${paths.coreLogPath}: ${reason}` : `Core exited during startup — see ${paths.coreLogPath}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 500));

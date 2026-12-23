@@ -5,18 +5,15 @@ const paths = require("./paths");
 // the built-in /v0/management namespace retires on 2027-01-01).
 // Uses undici (already a runtime dependency of the CLI).
 
-// Every management response carries the running core's version
-// (X-CPA-VERSION). Feature gating reads it from the core that actually
-// answers, which may differ from the binary AiTool installed.
+// Last observed version is diagnostic only. A core can be replaced on the
+// same port without restarting the dashboard or changing the config ETag.
 let serverVersion = null;
 function runningServerVersion() {
   return serverVersion;
 }
 
-// The version of the core answering right now; asks it when this process has
-// not recorded one yet. Unknown stays null, never a guess.
+// Feature gating needs a fresh observation for each affected write.
 async function probeServerVersion() {
-  if (serverVersion) return serverVersion;
   const result = await request("GET", "/v8/management/server/server-id", { timeoutMs: 3_000 });
   return result.serverVersion || null;
 }
@@ -61,10 +58,10 @@ async function request(method, route, { query, body, ifMatch, contentType = "app
       }
     }
     const version = response.headers["x-cpa-version"];
-    if (typeof version === "string" && version.trim()) serverVersion = version.trim();
+    serverVersion = typeof version === "string" && version.trim() ? version.trim() : null;
     return { ok: response.statusCode >= 200 && response.statusCode < 300, status: response.statusCode, data: parsed,
       etag: typeof response.headers.etag === "string" ? response.headers.etag : null,
-      ...(typeof version === "string" && version.trim() ? { serverVersion: version.trim() } : {}) };
+      ...(serverVersion ? { serverVersion } : {}) };
   } catch (error) {
     return { ok: false, status: 0, error: error?.code || error?.message || String(error) };
   } finally {

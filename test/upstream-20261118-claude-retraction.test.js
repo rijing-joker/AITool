@@ -287,6 +287,43 @@ test("a pending retry yields to a later live write", { timeout: 30000 }, async t
   assert.equal((await f.read()).env.ANTHROPIC_AUTH_TOKEN, "fixture-A"); assert.equal(await env.status(), null);
 });
 
+for (const changed of ["file", "receipt", "provider"]) {
+  test(`a failed cleanup retry keeps the original ${changed} revision after an outside save`, async t => {
+    const f = await fixture(t); await f.switchTo(f.a); await f.switchTo(f.b);
+    const { ctx, entry } = await f.intent();
+    env.__test.stopTimer(ctx);
+    const busy = busyWriteStep(1);
+    try { await assert.rejects(env.__test.cleanup(ctx, entry.generation, entry.writtenAt + 10001), /busy/); }
+    finally { busy.restore(); }
+    env.__test.stopTimer(ctx);
+    const raw = await fs.readFile(f.file, "utf8");
+    const receipts = path.join(ctx.root, "projection-receipts.json");
+    if (changed === "file") {
+      // Replacing a file with identical bytes still revokes our ownership.
+      await fs.writeFile(f.file + ".outside", raw);
+      await fs.rename(f.file + ".outside", f.file);
+    } else if (changed === "receipt") {
+      const doc = JSON.parse(await fs.readFile(receipts, "utf8"));
+      doc.claude.appliedAt = "outside";
+      await fs.writeFile(receipts, JSON.stringify(doc));
+    } else {
+      await store.updateProvider("claude", f.b.id, { notes: "outside" });
+    }
+    const before = await fs.readFile(receipts, "utf8");
+    await env.resume({ generation: entry.generation });
+    await env.__test.cleanup(ctx, entry.generation, entry.writtenAt + 10001);
+    const latest = (await f.intent()).entry;
+    assert.equal(latest.phase, "canceled");
+    assert.equal(latest.reason, changed + "-changed");
+    for (const field of ["revision", "receiptHash", "providerHash"]) assert.equal(latest[field], entry[field]);
+    assert.equal(await fs.readFile(f.file, "utf8"), raw);
+    assert.equal(await fs.readFile(receipts, "utf8"), before);
+    assert.equal((await env.status()).state, "needsReview");
+    await env.resume();
+    assert.equal((await f.intent()).entry.phase, "canceled");
+  });
+}
+
 test("restoring a native backup revokes a pending cleanup", async t => {
   const f = await fixture(t); await f.switchTo(f.a); const original = await fs.readFile(f.file, "utf8");
   const backup = await require("../src/lib/provider-switch/backup").createBackup("claude", f.file, { force: true });

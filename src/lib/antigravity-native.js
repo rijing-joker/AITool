@@ -7,11 +7,60 @@ const ROLE_MODELS = new Map([["gemini-pro-orchestrator", "gemini-4-carbon"], ["g
 function modelIdOf(value) {
   return typeof value === "string" ? value.trim().toLowerCase().replace(/[()]/g, " ").replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "") : "";
 }
+// MODEL_* names describe internal routing when generation metadata lacks an ID.
+const internalModelEnum = value => typeof value === "string" && /^MODEL_(?=[A-Z0-9_]*[A-Z])[A-Z0-9_]+$/.test(value.trim());
+const SETTINGS_CHANGE = "<USER_SETTINGS_CHANGE>";
+function modelName(value) {
+  if (typeof value !== "string" || !value.trim() || internalModelEnum(value)) return null;
+  return /[\s|]/.test(value.trim()) ? modelIdOf(value) || null : value.trim();
+}
+// The transcript displays the original label. Analytics keeps only its ID.
+// An explicit clear is null and an unrelated row returns undefined.
+function modelSelectionLabel(row) {
+  if ((!["USER_INPUT", "USER_SETTINGS_CHANGE"].includes(row.type) && row.source !== "USER_EXPLICIT") || typeof row.content !== "string") return undefined;
+  const opened = row.content.lastIndexOf(SETTINGS_CHANGE);
+  const scope = opened >= 0 ? row.content.slice(opened + SETTINGS_CHANGE.length).split("</USER_SETTINGS_CHANGE>")[0] : row.content.includes("<USER_REQUEST>") ? "" : row.content;
+  let change;
+  // Modern settings events and legacy "Model Selection changed to ..." rows.
+  for (const match of scope.matchAll(/(?:^|\n)[ \t]*(?:The user )?(?:changed setting `Model Selection` (?:from [^\n]*? to|to)|Model Selection changed to)\b([^\n]*)/gi)) {
+    change = match[1];
+  }
+  if (change === undefined) return undefined;
+  const label = change.split(". ")[0].trim().replace(/\.+$/, "").trim();
+  if (label.length > 256 || /[<>\x00-\x1f]/.test(label)) return undefined;
+  if (!label || /^(none|unknown|unknown model)$/i.test(label) || internalModelEnum(label)) return null;
+  return label;
+}
+function modelSelection(row) {
+  const label = modelSelectionLabel(row);
+  return label === undefined ? undefined : modelName(label);
+}
+// Database-only steps are visited separately from the ordered transcript.
+// Find the most recent selection at or before the step, including clears.
+function selectionAt(changes, step) {
+  let lo = 0, hi = changes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (changes[mid].step_index <= step) lo = mid + 1;
+    else hi = mid;
+  }
+  return changes[lo - 1]?.selection ?? null;
+}
+function stepModel(info, transcriptModel, selected) {
+  const actual = modelName(info?.model) || modelName(transcriptModel);
+  if (actual) return actual;
+  if (internalModelEnum(info?.nativeModelId) || internalModelEnum(info?.baseModel) || internalModelEnum(transcriptModel)) {
+    return selected || "antigravity-unknown";
+  }
+  return null;
+}
 function protoString(value) {
   if (!Buffer.isBuffer(value)) return null;
   try { return new TextDecoder("utf-8", { fatal: true }).decode(value).trim() || null; } catch { return null; }
 }
 function resolveNativeModel(base, tiered) {
+  if (internalModelEnum(base)) base = null;
+  if (internalModelEnum(tiered)) tiered = null;
   const role = ROLE_MODELS.get(base);
   if (tiered && tiered.toLowerCase() !== "unknown" && !(role && GENERIC_MODES.has(modelIdOf(tiered)))) return tiered;
   return role || (base?.toLowerCase() !== "unknown" ? base : null);
@@ -303,4 +352,5 @@ function latestSteps(rows) {
   }
   return [...latest].sort((a, b) => a[0] - b[0]).map(([, row]) => row);
 }
-module.exports = { resolveDatabasePath, nativeUsage, reportedUsage, stepTimestamp, hasStepMetadata, generationQuery, modelIdOf, protoString, resolveNativeModel, decodeAntigravityVarint, findAntigravityProtoFields, extractAntigravityGenInfo, generationsFromRows, readGenerationsSync, readGenerations, latestSteps };
+module.exports = { resolveDatabasePath, nativeUsage, reportedUsage, stepTimestamp, hasStepMetadata, generationQuery, modelIdOf, protoString, resolveNativeModel,
+  modelSelectionLabel, modelSelection, selectionAt, stepModel, decodeAntigravityVarint, findAntigravityProtoFields, extractAntigravityGenInfo, generationsFromRows, readGenerationsSync, readGenerations, latestSteps };

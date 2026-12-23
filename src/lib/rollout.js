@@ -21578,7 +21578,8 @@ const ANTIGRAVITY_CURSOR_VERSION = 2;
 // Bump when extractAntigravityGenInfo starts reading records it used to
 // discard. Kept apart from the cursor version: a cursor-version mismatch routes
 // to the legacy migration, which treats the cursor as having no per-file ledger.
-const ANTIGRAVITY_EXTRACTOR_REVISION = 4;
+// v5 reattributes native MODEL_* placeholders using each step's selection.
+const ANTIGRAVITY_EXTRACTOR_REVISION = 5;
 const antigravityHasReportedUsage = bytes => bytes?.includes('"input_tokens"') ||
   bytes?.includes('"output_tokens"') || bytes?.includes('"cache_read_tokens"') || bytes?.includes('"cache_write_tokens"');
 const ANTIGRAVITY_MAX_CONTRIBUTIONS = 4096;
@@ -22049,6 +22050,7 @@ async function parseAntigravityIncremental({
         contextTokens: Number(prev.contextTokens || 0),
         previousContextTokens: Number(prev.previousContextTokens || 0),
         currentModel: prev.currentModel,
+        selectedModel: prev.selectedModel,
         lastPlannerModel: prev.lastPlannerModel,
         usageSource: prev.usageSource || (dbIdentity ? "sqlite" : "estimated"),
         dbReadOk: prev.dbReadOk !== false,
@@ -22220,6 +22222,7 @@ async function parseAntigravityIncremental({
         initialContextTokens,
         initialPrevContext,
         initialModel,
+        initialSelectedModel: canResume ? prev?.selectedModel : null,
         initialLastPlannerModel,
         initialUsageSource,
         hourlyState,
@@ -22311,6 +22314,7 @@ async function parseAntigravityIncremental({
       contextTokens: result.contextTokens,
       previousContextTokens: result.previousContextTokens,
       currentModel: result.currentModel,
+      selectedModel: result.selectedModel,
       lastPlannerModel: result.lastPlannerModel,
       usageSource: result.usageSource,
       dbReadOk: result.dbReadOk !== false,
@@ -22409,6 +22413,7 @@ async function parseAntigravityFile({
   initialContextTokens,
   initialPrevContext,
   initialModel,
+  initialSelectedModel,
   initialLastPlannerModel,
   initialUsageSource,
   hourlyState,
@@ -22520,6 +22525,10 @@ async function parseAntigravityFile({
     (cachedTokens > 0 || cachedModel !== null) &&
     (!hasSqliteMetadata || sqliteCursor);
   const scanStart = resumed ? lastLine : 0;
+  // A concrete generation can temporarily override the requested model.
+  // Retain the selection separately for an enum-only step on a later append.
+  let selectedModel = resumed && typeof initialSelectedModel === "string" ? initialSelectedModel : null;
+  const selections = [];
   let currentModel = resumed ? cachedModel : typeof initialModel === "string" ? initialModel : null;
   if (!currentModel) {
     currentModel = await readAntigravityDefaultModel(filePath);
@@ -22551,10 +22560,13 @@ async function parseAntigravityFile({
     const isNewEvent = i >= lastLine;
     if (fullSnapshot && parsed.type === "PLANNER_RESPONSE" && parsed.status !== "DONE") continue;
 
-    if (parsed.type === "USER_INPUT" || parsed.type === "USER_SETTINGS_CHANGE") {
-      const content = typeof parsed.content === "string" ? parsed.content : "";
-      const model = parseAntigravityModelSelection(content);
-      if (model) currentModel = model;
+    const selection = antigravityNative.modelSelection(parsed);
+    if (selection !== undefined) {
+      selectedModel = selection;
+      currentModel = normalizeAntigravityTranscriptModel(selection);
+      if (nativeRecorded && Number.isSafeInteger(parsed.step_index)) {
+        selections.push({ step_index: parsed.step_index, selection });
+      }
     }
 
     const eventContextTokens = antigravityContextTokens(parsed);
@@ -22573,11 +22585,8 @@ async function parseAntigravityFile({
       if (dbTurn?.stepUsage) matchedSteps.add(parsed.step_index);
     }
     const dbContextTokens = dbTurn && dbTurn.contextTokens > 0 ? dbTurn.contextTokens : 0;
-    if (dbTurn && dbTurn.model) {
-      const norm = /\s/.test(dbTurn.model) ? require("./antigravity-native").modelIdOf(dbTurn.model) : dbTurn.model.trim();
-      if (norm) currentModel = norm;
-    } else if (exact && typeof parsed.model === "string" && parsed.model.trim()) {
-      currentModel = normalizeAntigravityTranscriptModel(parsed.model) || currentModel;
+    if (parsed.type === "PLANNER_RESPONSE") {
+      currentModel = antigravityNative.stepModel(dbTurn, parsed.model, selectedModel) || currentModel;
     }
 
     // Exclude only generations proven to belong to this exact ACP execution.
@@ -22707,6 +22716,7 @@ async function parseAntigravityFile({
 
   // Only a full parse that owns the ledger may account for database-only steps.
   if (lastLine === 0 && baselineLine === 0 && maxLine === null) {
+    selections.sort((a, b) => a.step_index - b.step_index);
     for (const [index, info] of stepMap ?? []) {
       if (!info.stepUsage || !info.stepTimeMs || matchedSteps.has(index) || coveredByProxy(info)) continue;
       // A marker with unknown generation bounds cannot prove this is a later,
@@ -22714,7 +22724,7 @@ async function parseAntigravityFile({
       if (acpAccounting && !Number.isSafeInteger(info.generationIndex)) continue;
       const bucketStart = toUtcHalfHourStart(info.stepTimeMs);
       if (!bucketStart) continue;
-      const model = antigravityNative.modelIdOf(info.model) || "antigravity-unknown";
+      const model = antigravityNative.stepModel(info, null, antigravityNative.selectionAt(selections, index)) || "antigravity-unknown";
       addContribution(model, bucketStart, antigravityExactTotals(info.stepUsage));
       if (watermarkLine === 0) eventsAggregated++;
     }
@@ -22726,6 +22736,7 @@ async function parseAntigravityFile({
     contextTokens,
     previousContextTokens,
     currentModel,
+    selectedModel,
     lastPlannerModel,
     usageSource: hasSqliteMetadata ? "sqlite" : "estimated",
     dbReadOk: !dbPath || stepMap !== null,
@@ -22761,15 +22772,6 @@ async function readAntigravityDefaultModel(filePath) {
   } catch (_) {
   }
   return null;
-}
-
-function parseAntigravityModelSelection(content) {
-  if (typeof content !== "string" || !content) return null;
-  const match = content.match(
-    /changed setting `Model Selection` from .*? to ([^`\n]+?)(?:\s*\([^)]*\))?\.(?:\s+|$)/i,
-  );
-  if (!match) return null;
-  return normalizeAntigravityTranscriptModel(match[1]);
 }
 
 function normalizeAntigravityTranscriptModel(modelName) {

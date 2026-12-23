@@ -73,10 +73,23 @@ function commandReferences(spec, resolveHome = false, env = process.env) {
   if (Array.isArray(out.args)) out.args = out.args.map(convert);
   return out;
 }
+// A stdio server can read its own environment in argument templates
+// (e.g. mcp-remote). Replacing those names from the host changes their
+// meaning. Its env values can still refer to host variables independently.
+function serverArgument(spec, key, name) {
+  if (key !== "args" || !spec.command || !spec.env || typeof spec.env !== "object") return false;
+  return Object.hasOwn(spec.env, name) || (process.platform === "win32"
+    && Object.keys(spec.env).some(key => key.toLowerCase() === name.toLowerCase()));
+}
+function mapClientRefs(spec, replace) {
+  return Object.fromEntries(Object.entries(spec).map(([key, value]) => [key, mapStrings(value,
+    text => text.replace(REF, (raw, name) => serverArgument(spec, key, name) ? raw : replace(raw, name)))]));
+}
+
 function referenceNames(spec) {
   spec = commandReferences(spec);
   const names = new Set();
-  mapStrings(spec, value => { for (const match of value.matchAll(REF)) names.add(match[1]); return value; });
+  mapClientRefs(spec, (raw, name) => { names.add(name); return raw; });
   // Imported native Codex references can also be checked without expansion on disk.
   const validName = value => typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value);
   for (const name of Array.isArray(spec?.env_vars) ? spec.env_vars : []) if (validName(name)) names.add(name);
@@ -87,10 +100,10 @@ function referenceNames(spec) {
 
 function resolveReferences(spec, env = process.env) {
   spec = commandReferences(spec, true, env);
-  const result = mapStrings(spec, value => value.replace(REF, (_, name) => {
+  const result = mapClientRefs(spec, (_, name) => {
     if (env[name] === undefined || env[name] === "") throw Object.assign(new Error("MCP environment variable is missing"), { reason: "environment" });
     return env[name];
-  }));
+  });
   for (const name of result.env_vars || []) {
     if (!env[name]) throw Object.assign(new Error("MCP environment variable is missing"), { reason: "environment" });
     result.env = { ...result.env, [name]: env[name] };
@@ -111,14 +124,17 @@ function projectReferences(app, spec) {
   const has = referenceNames(spec).length > 0;
   if (!has) return structuredClone(spec);
   if (["agy", "mcode"].includes(app)) throw new Error(`${app} cannot safely read MCP environment references`);
-  if (app === "opencode") return mapStrings(spec, value => value.replace(REF, "{env:$1}"));
+  if (app === "opencode") return mapClientRefs(spec, (_, name) => "{env:" + name + "}");
   if (app !== "codex") return structuredClone(spec);
   const out = structuredClone(spec);
   // Codex only supports variable names in dedicated fields, never interpolation.
   for (const [key, value] of Object.entries(out)) {
     if (["env", "headers", "env_vars", "env_http_headers", "bearer_token_env_var"].includes(key)) continue;
     let found = false;
-    mapStrings(value, text => { found ||= hasRef(text); return text; });
+    mapStrings(value, text => {
+      found ||= [...text.matchAll(REF)].some(match => !serverArgument(out, key, match[1]));
+      return text;
+    });
     if (found) throw new Error(`Codex cannot interpolate MCP ${key}`);
   }
   for (const [key, value] of Object.entries(out.env || {})) {

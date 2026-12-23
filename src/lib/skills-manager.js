@@ -459,6 +459,7 @@ function listInventorySkills() {
   return Array.from(byId.values());
 }
 
+const skillDependencies = require("./skill-dependencies");
 const HASH_IGNORE = new Set([".git", ".DS_Store", "Thumbs.db", ".gitignore"]);
 
 // Stable content fingerprint of a skill directory: walk files in sorted order,
@@ -477,7 +478,7 @@ function hashDirectory(dir) {
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (HASH_IGNORE.has(entry.name) || /\.py[co]$/i.test(entry.name) || (entry.isDirectory() && require("./skill-dependencies").RUNTIME.has(entry.name))) continue;
+      if (HASH_IGNORE.has(entry.name) || (entry.isFile() && skillDependencies.bytecode(entry.name)) || (entry.isDirectory() && skillDependencies.RUNTIME.has(entry.name))) continue;
       const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         walk(rel);
@@ -537,7 +538,7 @@ async function getRepoTree(repo) {
 // of every file under `sourceDir`. Git blob SHAs change iff content changes, so
 // comparing a stored signature against a freshly fetched tree detects an
 // "update available" using a SINGLE tree API call per repo — no per-file fetch.
-function sourceSignatureFromTree(tree, sourceDir, { legacy = false } = {}) {
+function sourceSignatureFromTree(tree, sourceDir, { legacy = false, previous = false } = {}) {
   if (!Array.isArray(tree) || !sourceDir) return null;
   const prefix = `${sourceDir}/`;
   const rels = tree
@@ -545,7 +546,8 @@ function sourceSignatureFromTree(tree, sourceDir, { legacy = false } = {}) {
       (entry) =>
         entry?.type === "blob" &&
         entry.sha &&
-        (legacy || !/(?:^|\/)__pycache__(?:\/|$)|\.py[co]$/i.test(String(entry.path))) &&
+        (legacy || (previous ? !/(?:^|\/)__pycache__(?:\/|$)|\.py[co]$/i.test(String(entry.path))
+          : !skillDependencies.isPythonArtifact(String(entry.path)))) &&
         (sourceDir === "." || entry.path === sourceDir || String(entry.path || "").startsWith(prefix)),
     )
     .map((entry) => `${entry.path}:${entry.sha}`)
@@ -707,12 +709,12 @@ function copyDir(source, dest) {
   assertNotNested(source, dest);
   removePath(dest);
   // Node22's native recursive copy can terminate the process on Windows
-  // Unicode paths (nodejs/node#59636). A filter preserves every entry while
-  // selecting Node's JS directory walker; keep the synchronous safety guards.
+  // Unicode paths (nodejs/node#59636). Filtering Python artifacts also
+  // selects the JS directory walker without weakening the synchronous guards.
   fs.cpSync(source, dest, {
     recursive: true,
     force: true,
-    ...(process.platform === "win32" ? { filter: () => true } : {}),
+    filter: file => file === source || skillDependencies.copySourceEntry(file),
   });
 }
 
@@ -925,7 +927,7 @@ async function installSkill(
   if (repositories.identity(fixedSource) !== repositories.identity(source)) throw new Error("Repository snapshot source mismatch");
   const operation = snapshot.operation || repositories.createOperation();
   const files = tree.filter(
-    (entry) => entry?.type === "blob" && (sourceDir === "." || entry.path === sourceDir || String(entry.path || "").startsWith(`${sourceDir}/`)),
+    (entry) => entry?.type === "blob" && !skillDependencies.isPythonArtifact(String(entry.path)) && (sourceDir === "." || entry.path === sourceDir || String(entry.path || "").startsWith(`${sourceDir}/`)),
   );
   if (files.length > 2000) throw new Error("Skill exceeds the file limit");
   if (!files.some(entry => entry.path.toLowerCase() === (sourceDir === "." ? "SKILL.md" : `${sourceDir}/SKILL.md`).toLowerCase())) throw new Error("SKILL.md not found in selected directory");
@@ -1439,7 +1441,8 @@ async function checkUpdates({ force = false } = {}) {
       const signature = sourceSignatureFromTree(tree, skill.sourceDirectory || skill.directory);
       if (signature) {
         const legacy = sourceSignatureFromTree(tree, skill.sourceDirectory || skill.directory, { legacy: true });
-        if (signature !== skill.sourceSignature && legacy === skill.sourceSignature) {
+        const previous = signature !== skill.sourceSignature && sourceSignatureFromTree(tree, skill.sourceDirectory || skill.directory, { previous: true });
+        if (signature !== skill.sourceSignature && (legacy === skill.sourceSignature || previous === skill.sourceSignature)) {
           const fresh = readRegistry(), row = fresh.skills.find(row => row.id === skill.id);
           if (row?.sourceSignature === skill.sourceSignature && row.sourceDirectory === skill.sourceDirectory && row.repoBranch === skill.repoBranch) {
             row.sourceSignature = signature; saveRegistry(fresh);

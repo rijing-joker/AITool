@@ -982,3 +982,26 @@ test("MCP converts positive millisecond timeouts for Codex only, with native sec
     assert.equal(read(".grok").toolCallTimeoutMs, spec.toolCallTimeoutMs);
   }
 });
+
+test("Hub defaults are private metadata, clearable and excluded from native specs and redacted exchanges", async () => {
+  const mcp = require("../src/lib/provider-switch/mcp");
+  fs.mkdirSync(homePath(".codex"), { recursive: true });
+  const row = { id: "search", server: { command: "fixture" }, apps: { codex: true } };
+  const toolDefaults = { find: { region: "test-private-value", max: 10 } };
+  await mcp.upsertServer({ ...row, toolDefaults });
+  assert.deepEqual((await mcp.listServers())[0].toolDefaults, toolDefaults);
+  assert.doesNotMatch(fs.readFileSync(homePath(".codex", "config.toml"), "utf8"), /toolDefaults|test-private-value/);
+  assert.doesNotMatch(JSON.stringify(await mcp.exportJson()), /toolDefaults|test-private-value/);
+  assert.deepEqual((await mcp.exportJson(true)).servers[0].toolDefaults, toolDefaults);
+  const req = makeReq({ method: "GET", url: "/api/provider-switch/mcp" }), res = makeRes();
+  await handler()(req, res, new URL("http://localhost/api/provider-switch/mcp"), { isAuthorizedLocalMutation: () => false });
+  assert.equal(res.statusCode, 200);
+  assert.doesNotMatch(res.body, /toolDefaults|test-private-value/);
+  for (const bad of [{ find: [] }, { find: { x: "a".repeat(65536) } }, JSON.parse('{"find":{"__proto__":1}}')]) {
+    await assert.rejects(mcp.upsertServer({ ...row, toolDefaults: bad }), /MCP tool default/);
+  }
+  await mcp.upsertServer(row);
+  assert.deepEqual((await mcp.listServers())[0].toolDefaults, toolDefaults);
+  await mcp.upsertServer({ ...row, toolDefaults: {} });
+  assert.deepEqual((await mcp.listServers())[0].toolDefaults, {});
+});

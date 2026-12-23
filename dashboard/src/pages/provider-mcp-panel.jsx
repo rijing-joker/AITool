@@ -490,13 +490,14 @@ function McpServerEditor({ editing, busy, existingIds, onClose, onSaved, onEdito
   const [configText, setConfigText] = useState(() => specJsonOf(editing));
   const [configError, setConfigError] = useState("");
   const [apps, setApps] = useState(editing?.apps || {});
+  const [defaultsText, setDefaultsText] = useState(() => editing?.toolDefaults ? JSON.stringify(editing.toolDefaults, null, 2) : "");
   const [hubMode, setHubMode] = useState(editing?.hubMode || "shared");
   const [description, setDescription] = useState(editing?.description || "");
   const [homepage, setHomepage] = useState(editing?.homepage || "");
   const [docs, setDocs] = useState(editing?.docs || "");
   const [tags, setTags] = useState(editing?.tags?.join(", ") || "");
   const editor = useProviderPanelEditor({
-    snapshot: JSON.stringify([id, name, configText, hubMode, Object.keys(apps).filter((app) => apps[app]).sort(), description, homepage, docs, tags]),
+    snapshot: JSON.stringify([id, name, configText, hubMode, defaultsText, Object.keys(apps).filter((app) => apps[app]).sort(), description, homepage, docs, tags]),
     busy, onClose, onEditorStateChange,
   });
 
@@ -519,6 +520,7 @@ function McpServerEditor({ editing, busy, existingIds, onClose, onSaved, onEdito
     setId(nextId);
     if (!name) setName(preset.name);
     setConfigText(JSON.stringify(preset.server, null, 2));
+    setDefaultsText("");
     setHomepage(preset.homepage || "");
     setConfigError("");
   };
@@ -526,7 +528,11 @@ function McpServerEditor({ editing, busy, existingIds, onClose, onSaved, onEdito
   const idTaken = !editing && existingIds.includes(id.trim());
   const idValid = /^[A-Za-z0-9_-]{1,64}$/.test(id.trim());
   const parsed = parseSpec();
-  const canSave = !editor.busy && id.trim() !== "" && idValid && !idTaken && !parsed.error && configError === "";
+  let defaults;
+  try { defaults = JSON.parse(defaultsText.trim() || "{}"); } catch { defaults = null; }
+  const isMap = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const validDefaults = isMap(defaults) && Object.values(defaults).every(isMap);
+  const canSave = !editor.busy && id.trim() !== "" && idValid && !idTaken && !parsed.error && validDefaults && configError === "";
 
   const save = async () => {
     if (!canSave || !editor.beginSave()) return;
@@ -535,6 +541,7 @@ function McpServerEditor({ editing, busy, existingIds, onClose, onSaved, onEdito
         id: id.trim(),
         name: name.trim() || id.trim(),
         server: parsed.spec,
+        ...(editing?.toolDefaults || defaultsText.trim() ? { toolDefaults: defaults } : {}),
         hubMode,
         apps,
         description,
@@ -650,6 +657,15 @@ function McpServerEditor({ editing, busy, existingIds, onClose, onSaved, onEdito
           </select>
           <p className="text-xs text-oai-gray-600 dark:text-oai-gray-400">{copy("pswitch.mcp.mode.hint")}</p>
         </label>
+        <details open={Boolean(editing?.toolDefaults && Object.keys(editing.toolDefaults).length)}>
+          <summary className="cursor-pointer text-sm font-medium">{copy("pswitch.mcp.defaults.title")}</summary>
+          <p className="mt-2 text-xs text-oai-gray-600 dark:text-oai-gray-400">{copy("pswitch.mcp.defaults.hint")}</p>
+          <textarea aria-label={copy("pswitch.mcp.defaults.title")} spellCheck={false} rows={4}
+            className={inputClass + " mt-2 font-mono"} value={defaultsText}
+            placeholder={copy("pswitch.mcp.defaults.example")}
+            onChange={event => setDefaultsText(event.target.value)} aria-invalid={!validDefaults} />
+          {!validDefaults ? <p role="alert" className="text-xs text-red-600">{copy("pswitch.mcp.defaults.invalid")}</p> : null}
+        </details>
         <details>
           <summary className="cursor-pointer text-xs font-medium text-oai-gray-500 dark:text-oai-gray-400">{copy("pswitch.mcp.metadata")}</summary>
           <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">

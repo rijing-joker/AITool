@@ -3,6 +3,19 @@
 // source remain part of the source fingerprint; no package scripts are run.
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
 const RUNTIME = new Set(["node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"]);
+// Treat these names as generated only in the right position. A folder
+// named samples.pyc can still contain source, as can a file named .mypy_cache.
+const pythonDirs = new Set(["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"]);
+const bytecode = name => name.length > 4 && /\.py[co]$/i.test(name);
+function isPythonArtifact(relative) {
+  const parts = relative.split("/");
+  return bytecode(parts.pop()) || parts.some(part => pythonDirs.has(part));
+}
+function copySourceEntry(file) {
+  const info = fs.lstatSync(file), name = path.basename(file);
+  if (info.isDirectory()) return !pythonDirs.has(name);
+  return !info.isFile() || !bytecode(name);
+}
 function inspect(directory) {
   const hash = crypto.createHash("sha256"), dependencies = []; let count = 0, bytes = 0;
   const walk = (dir, relative = "") => {
@@ -14,6 +27,7 @@ function inspect(directory) {
         dependencies.push({ path: key, identity: `${info.dev}:${info.ino}:${info.birthtimeMs}` }); continue;
       }
       if (info.isSymbolicLink() || !info.isDirectory() && !info.isFile()) throw new Error("Skill source contains unsupported links or special files");
+      if (info.isFile() && bytecode(name)) continue;
       hash.update(`${key}\0${info.isDirectory() ? "dir" : info.mode & 0o111}\0`);
       if (info.isDirectory()) walk(file, key);
       else { bytes += info.size; if (bytes > 64 * 1024 * 1024) throw new Error("Skill source exceeds 64 MiB"); hash.update(fs.readFileSync(file)); }
@@ -38,4 +52,4 @@ function preserve(previous, staged, expected) {
   return moved;
 }
 function restore(previous, staged, moved) { for (const relative of [...moved].reverse()) fs.renameSync(path.join(staged, relative), path.join(previous, relative)); }
-module.exports = { inspect, preserve, restore, RUNTIME };
+module.exports = { inspect, preserve, restore, RUNTIME, isPythonArtifact, copySourceEntry, bytecode };

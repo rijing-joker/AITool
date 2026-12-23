@@ -3333,5 +3333,9 @@
   "proxy.acp.test_usage_unknown": "本次文本检查的用量未知。",
   "pswitch.models.fetch_partial": "已获取 {{count}} 个模型，列表不完整。",
   "pswitch.quota.key_limit": "{{label}} 密钥额度剩余 {{value}} / {{total}} {{unit}}",
-  "pswitch.quota.key_usage": "{{label}} 密钥已用 {{used}} {{unit}}，未设密钥上限"
+  "pswitch.quota.key_usage": "{{label}} 密钥已用 {{used}} {{unit}}，未设密钥上限",
+  "pswitch.mcp.defaults.title": "工具默认参数（仅 Hub）",
+  "pswitch.mcp.defaults.hint": "按工具名填写 JSON。Hub 只补充符合当前工具定义的缺失参数，保留调用方提供的值。留空可清除默认值，请勿填写密钥。",
+  "pswitch.mcp.defaults.example": "示例 {\"search\": {\"limit\": 10}}",
+  "pswitch.mcp.defaults.invalid": "请输入 JSON 对象，每个工具名对应一个参数对象。"
 }

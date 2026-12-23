@@ -629,6 +629,8 @@ export interface McpServer {
   id: string;
   name: string;
   server: McpServerSpec;
+  hubMode?: "shared" | "direct";
+  toolDefaults?: Record<string, Record<string, unknown>>;
   apps: Record<McpAppId, boolean>;
   description?: string;
   homepage?: string;
@@ -653,6 +655,8 @@ export interface McpUpsertPayload {
   id: string;
   name?: string;
   server: McpServerSpec;
+  hubMode?: "shared" | "direct";
+  toolDefaults?: Record<string, Record<string, unknown>>;
   apps?: Partial<Record<McpAppId, boolean>>;
   description?: string;
   homepage?: string;
@@ -672,7 +676,7 @@ export const mcpApi = {
   setHub(enabled: boolean): Promise<{ ok: true; hub: McpHubStatus & { failures: string[] } }> { return mutate("/api/provider-switch/mcp/hub", "POST", { enabled }); },
   async hubConnection(app = "all"): Promise<{ ok: true; hub: McpHubStatus; connection: unknown }> { const response = await fetch(`/api/provider-switch/mcp/hub?app=${encodeURIComponent(app)}`, { headers: await getLocalApiAuthHeaders() }); return parseResponse(response); },
   list(): Promise<{ ok: true; servers: McpServer[]; apps: McpAppId[]; checks: Record<string, McpCheckResult | null>; toolFilterApps: McpAppId[]; hub?: McpHubStatus }> {
-    return get("/api/provider-switch/mcp");
+    return mutate("/api/provider-switch/mcp", "GET");
   },
 
   check(id: string, signal?: AbortSignal): Promise<{ ok: true; check: McpCheckResult }> {

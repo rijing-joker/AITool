@@ -311,3 +311,18 @@ test("Hermes projects a new tool exclusion and clears its final owned rule", asy
   assert.deepEqual((await mcp.syncServers()).failures, []);
   assert.equal(await readTools(), undefined);
 });
+
+test("MCP server-owned placeholders in arguments stay for the child, host env references remain distinct", () => {
+  const token = "${AUTH_HEADER}";
+  const spec = { command: "mcp-remote", args: ["--header", "Authorization:" + token, "--proxy=${PROXY_HOST}"],
+    env: { AUTH_HEADER: "Bearer ${HOST_KEY}" } };
+  assert.deepEqual(refs.referenceNames(spec), ["HOST_KEY", "PROXY_HOST"]);
+  const live = refs.projectReferences("opencode", spec);
+  assert.deepEqual(live.args, ["--header", "Authorization:" + token, "--proxy={env:PROXY_HOST}"]);
+  assert.equal(live.env.AUTH_HEADER, "Bearer {env:HOST_KEY}");
+  const resolved = refs.resolveReferences(spec, { AUTH_HEADER: "wrong-host-value", HOST_KEY: "fixture", PROXY_HOST: "proxy" });
+  assert.deepEqual(resolved.args, ["--header", "Authorization:" + token, "--proxy=proxy"]);
+  assert.equal(resolved.env.AUTH_HEADER, "Bearer fixture");
+  const local = { ...spec, args: spec.args.slice(0, 2), env: { AUTH_HEADER: "Bearer fixture" } };
+  assert.deepEqual(refs.projectReferences("codex", local), local);
+});

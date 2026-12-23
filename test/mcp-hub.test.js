@@ -147,3 +147,44 @@ test("Hub converts and restores DSH native YAML without changing provider or for
   assert.equal(await fs.readFile(file, "utf8"), before);
   assert.deepEqual(dsh.mcpEntries(before).map(row => row.config.serverName), ["echo"]);
 });
+
+test("Hub defaults fill only missing schema-compatible arguments and never appear in the catalog", async t => {
+  const calls = [], schema = {
+    type: "object", required: ["query", "limit", "region", "invalid"],
+    properties: {
+      query: { type: "string" }, limit: { type: "integer" }, region: { $ref: "#/$defs/region" },
+      invalid: { type: "integer" }, old: { type: "string", enum: ["current"] },
+      flags: { type: "object" }, enabled: { type: "boolean" }, blank: { type: "string" },
+      cursor: { anyOf: [{ type: "string" }, { type: "null" }] }, cyclic: { $ref: "#/properties/cyclic" },
+    }, $defs: { region: { type: "string" } },
+  };
+  const row = { id: "catalog", server: { command: "fixture" }, apps: { codex: true },
+    toolDefaults: { search: { limit: 10, region: "private-value", invalid: 1.2, old: "retired", unknown: true,
+      enabled: true, flags: { all: true }, blank: "nonempty", cursor: "default", cyclic: "skip" } } };
+  let changeDuringList = false;
+  const hub = createHub({ listServers: async () => [row], enabled: async () => true, connect: async () => ({
+    async send(message) {
+      if (!message.id) return;
+      if (message.method === "tools/call") calls.push(message.params.arguments);
+      if (message.method === "tools/list" && changeDuringList) row.toolDefaults.search.limit = 4;
+      const result = message.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} } }
+        : message.method === "tools/list" ? { tools: [{ name: "search", inputSchema: schema }] } : { content: [] };
+      return { id: message.id, jsonrpc: "2.0", result };
+    }, async close() {},
+  }) });
+  t.after(() => hub.close());
+  const list = await hub.request("codex", { method: "tools/list" });
+  assert.deepEqual(list.tools[0].inputSchema.required, ["query", "invalid"]);
+  assert.doesNotMatch(JSON.stringify(list), /private-value/);
+  assert.deepEqual(schema.required, ["query", "limit", "region", "invalid"]);
+  const send = args => hub.request("codex", { method: "tools/call", params: { name: "catalog__search", arguments: args } });
+  const supplied = { limit: 0, query: "term", flags: {}, enabled: false, blank: "", cursor: null };
+  await send(supplied);
+  assert.deepEqual(calls[0], { ...supplied, region: "private-value" });
+  assert.ok(!Object.hasOwn(supplied, "region"));
+  await send({ query: "two" });
+  assert.deepEqual(calls[1], { query: "two", limit: 10, region: "private-value", flags: { all: true }, enabled: true, blank: "nonempty", cursor: "default" });
+  changeDuringList = true;
+  await assert.rejects(send({}), /changed/);
+  assert.equal(calls.length, 2);
+});

@@ -3392,5 +3392,9 @@
   "proxy.acp.test_usage_unknown": "此次文字檢查的用量未知。",
   "pswitch.models.fetch_partial": "已取得 {{count}} 個模型，清單不完整。",
   "pswitch.quota.key_limit": "{{label}} 金鑰額度剩餘 {{value}} / {{total}} {{unit}}",
-  "pswitch.quota.key_usage": "{{label}} 金鑰已用 {{used}} {{unit}}，未設金鑰上限"
+  "pswitch.quota.key_usage": "{{label}} 金鑰已用 {{used}} {{unit}}，未設金鑰上限",
+  "pswitch.mcp.defaults.title": "工具預設參數（僅 Hub）",
+  "pswitch.mcp.defaults.hint": "按工具名稱填寫 JSON。Hub 僅補上符合目前工具定義的缺少參數，保留呼叫端提供的值。留空可清除預設值，請勿填入金鑰。",
+  "pswitch.mcp.defaults.example": "範例 {\"search\": {\"limit\": 10}}",
+  "pswitch.mcp.defaults.invalid": "請輸入 JSON 物件，每個工具名稱對應一個參數物件。"
 }

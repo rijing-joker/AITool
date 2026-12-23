@@ -4579,3 +4579,7 @@ proxy.acp.test_usage_unknown,ui,AntigravityAcpPanel,AntigravityAcpPanel,test_usa
 pswitch.models.fetch_partial,shared,*,UpstreamIntegration,fetch_partial,Loaded {{count}} models. The list is incomplete.,,active
 pswitch.quota.key_limit,shared,*,UpstreamIntegration,key_limit,{{label}} key limit · {{value}} of {{total}} {{unit}} left,,active
 pswitch.quota.key_usage,shared,*,UpstreamIntegration,key_usage,{{label}} key usage {{used}} {{unit}} · No key limit,,active
+pswitch.mcp.defaults.title,shared,*,UpstreamIntegration,title,Default tool arguments (Hub only),,active
+pswitch.mcp.defaults.hint,shared,*,UpstreamIntegration,hint,Use tool names as keys. The Hub fills missing arguments that match the current schema. Explicit values always win. Leave this empty to clear defaults. Keep secrets out.,,active
+pswitch.mcp.defaults.example,shared,*,UpstreamIntegration,example,"Example {""search"": {""limit"": 10}}",,active
+pswitch.mcp.defaults.invalid,shared,*,UpstreamIntegration,invalid,Enter a JSON object with an argument object for each tool.,,active

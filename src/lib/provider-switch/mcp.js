@@ -146,6 +146,7 @@ function sanitizeServerInput(input) {
     name,
     server: sanitizeSpec(input.server),
     hubMode: input.hubMode || "shared",
+    ...(input.toolDefaults !== undefined ? { toolDefaults: require("./mcp-tool-defaults").clean(input.toolDefaults) } : {}),
     apps: normalizeApps(input.apps),
     description: String(input.description || "").slice(0, 500),
     homepage: String(input.homepage || "").slice(0, 300),
@@ -1228,6 +1229,7 @@ async function exportJson(includeSecrets = false) {
   const servers = (await listServers()).map(row => sanitizeServerInput(row));
   if (!includeSecrets) for (const row of servers) {
     const spec = row.server;
+    delete row.toolDefaults;
     // Literal env/header/argv values may contain secrets. Env references retain their names.
     const safeReference = value => typeof value === "string" && /^(?:Bearer )?\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value);
     for (const key of ["env", "headers"]) if (spec[key]) spec[key] = Object.fromEntries(Object.entries(spec[key]).map(([name, value]) => [name, safeReference(value) ? value : "<redacted>"]));

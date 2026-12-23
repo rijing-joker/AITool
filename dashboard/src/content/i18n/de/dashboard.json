@@ -2053,5 +2053,9 @@
   "pswitch.roles.unsupported": "Fehlende oder nicht unterstützte Rollenmetadaten",
   "pswitch.models.fetch_partial": "{{count}} Modelle geladen. Die Liste ist unvollständig.",
   "pswitch.quota.key_limit": "{{label}} Schlüssellimit · {{value}} von {{total}} {{unit}} übrig",
-  "pswitch.quota.key_usage": "{{label}} Schlüsselverbrauch {{used}} {{unit}} · Kein Limit"
+  "pswitch.quota.key_usage": "{{label}} Schlüsselverbrauch {{used}} {{unit}} · Kein Limit",
+  "pswitch.mcp.defaults.title": "Standardargumente für Tools (nur Hub)",
+  "pswitch.mcp.defaults.example": "Beispiel {\"search\": {\"limit\": 10}}",
+  "pswitch.mcp.defaults.hint": "Toolnamen dienen als Schlüssel. Der Hub ergänzt nur fehlende, zum Schema passende Argumente. Zum Löschen das Feld leeren. Keine vertraulichen Daten eingeben.",
+  "pswitch.mcp.defaults.invalid": "Geben Sie ein JSON-Objekt mit einem Argumentobjekt pro Tool ein."
 }

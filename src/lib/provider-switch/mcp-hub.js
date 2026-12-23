@@ -4,6 +4,7 @@
 const crypto = require("node:crypto");
 const { resolveReferences } = require("./mcp-envrefs");
 const transport = require("./mcp-hub-transport");
+const defaults = require("./mcp-tool-defaults");
 const digest = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 function toolName(server, tool) {
   const name = `${server}__${tool}`;
@@ -82,6 +83,7 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
     const tools = [], routes = new Map();
     for (const row of await rowsFor(app, permissions)) await using(row, async entry => {
       if (!entry.hasTools) return;
+      const defaultsRevision = digest(row.toolDefaults || {});
       let cursor; const cursors = new Set(), seen = new Set();
       for (let page = 0; page < 50; page++) {
         const result = await ask(entry, "tools/list", cursor ? { cursor } : {});
@@ -91,7 +93,9 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
           seen.add(tool.name); if (!permitted(row, app, tool.name, permissions)) continue;
           const name = toolName(row.id, tool.name);
           if (routes.has(name) || tools.length >= 1000) throw new Error("MCP tool catalog is too large or has colliding names");
-          routes.set(name, { row, tool: tool.name }); tools.push({ ...tool, name });
+          const prepared = defaults.prepare(tool, row.toolDefaults?.[tool.name]);
+          routes.set(name, { row, tool: tool.name, values: prepared.values, defaultsRevision });
+          tools.push({ ...prepared.tool, name });
         }
         cursor = result.nextCursor;
         if (!cursor) { await metadata.remember(row, entry.info, tools.filter(tool => routes.get(tool.name)?.row.id === row.id)); return; }
@@ -119,8 +123,8 @@ function createHub({ listServers = () => require("./mcp").listServers(), enabled
         const route = (await enumerate(app, signal, permissions)).routes.get(message.params?.name);
         if (!route) throw Object.assign(new Error("MCP tool is unavailable or disabled"), { rpcCode: -32602 });
         const fresh = (await rowsFor(app, permissions)).find(row => row.id === route.row.id);
-        if (!fresh || fingerprint(fresh) !== fingerprint(route.row) || !permitted(fresh, app, route.tool, permissions)) throw new Error("MCP configuration changed before the tool call");
-        return await using(fresh, entry => ask(entry, "tools/call", { name: route.tool, arguments: message.params?.arguments || {} }), signal);
+        if (!fresh || fingerprint(fresh) !== fingerprint(route.row) || digest(fresh.toolDefaults || {}) !== route.defaultsRevision || !permitted(fresh, app, route.tool, permissions)) throw new Error("MCP configuration changed before the tool call");
+        return await using(fresh, entry => ask(entry, "tools/call", { name: route.tool, arguments: defaults.fill(route.values, message.params?.arguments) }), signal);
       }
       throw Object.assign(new Error("MCP method is not supported"), { rpcCode: -32601 });
     } finally { active--; }

@@ -1263,7 +1263,8 @@ async function handleScopedProviderSwitchApiRequest(req, res, url, ctx) {
       json(res, { ok: true, hub: await require("./mcp-hub-config").setEnabled(body.enabled, req.socket.localPort) }); return true;
     }
     if (p === `${prefix}/mcp` && method === "GET") {
-      const servers = await mcp.listServers();
+      const rows = await mcp.listServers();
+      const servers = ctx?.isAuthorizedLocalMutation?.(req) ? rows : rows.map(({ toolDefaults, ...row }) => row);
       json(res, { ok: true, servers, apps: mcp.MCP_APPS, toolFilterApps: require("./mcp-tool-rules").APPS,
         hub: await require("./mcp-hub-config").status(),
         checks: Object.fromEntries(servers.map(server => [server.id, mcpCheck.snapshot(server)])) });

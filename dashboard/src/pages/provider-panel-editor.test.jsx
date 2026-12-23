@@ -151,3 +151,20 @@ it("edits Pi files on a full page and retains revision-guarded drafts on conflic
   await screen.findByRole("tablist");
   expect(screen.getByRole("button", { name: "pswitch.tab.pi" })).toHaveAttribute("aria-pressed", "true");
 });
+
+it("keeps MCP Hub defaults separate from the server spec and blocks invalid JSON maps", async () => {
+  await openPanel("mcp");
+  fireEvent.click(screen.getByRole("button", { name: "pswitch.mcp.add" }));
+  fireEvent.change(screen.getByLabelText(/pswitch.mcp.field_id/), { target: { value: "fixture" } });
+  fireEvent.change(screen.getByLabelText("pswitch.mcp.field_spec"), { target: { value: '{"command":"fixture-server"}' } });
+  fireEvent.click(screen.getByText("pswitch.mcp.defaults.title"));
+  const input = screen.getByLabelText("pswitch.mcp.defaults.title");
+  fireEvent.change(input, { target: { value: '{"search":1}' } });
+  expect(screen.getByRole("button", { name: "pswitch.action.save" })).toBeDisabled();
+  fireEvent.change(input, { target: { value: '{"search":{"limit":5}}' } });
+  fireEvent.click(screen.getByRole("button", { name: "pswitch.action.save" }));
+  await waitFor(() => expect(mcpApi.upsert).toHaveBeenCalledWith(expect.objectContaining({
+    id: "fixture", toolDefaults: { search: { limit: 5 } }, server: { command: "fixture-server" },
+  })));
+  await screen.findByRole("tablist");
+});

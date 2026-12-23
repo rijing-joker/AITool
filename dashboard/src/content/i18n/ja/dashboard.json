@@ -2042,5 +2042,9 @@
   "pswitch.roles.unsupported": "ロール情報が不足または未対応",
   "pswitch.models.fetch_partial": "{{count}} 件のモデルを取得しました。一覧は不完全です。",
   "pswitch.quota.key_limit": "{{label}} キー残量 {{value}} / {{total}} {{unit}}",
-  "pswitch.quota.key_usage": "{{label}} キー使用量 {{used}} {{unit}} · 上限なし"
+  "pswitch.quota.key_usage": "{{label}} キー使用量 {{used}} {{unit}} · 上限なし",
+  "pswitch.mcp.defaults.title": "ツールの既定引数（Hub のみ）",
+  "pswitch.mcp.defaults.example": "例 {\"search\": {\"limit\": 10}}",
+  "pswitch.mcp.defaults.hint": "ツール名をキーにした JSON を入力してください。Hub は定義に合う未指定の引数だけを補います。空欄にすると削除できます。秘密情報を入力しないでください。",
+  "pswitch.mcp.defaults.invalid": "各ツール名に引数のオブジェクトを指定した JSON を入力してください。"
 }

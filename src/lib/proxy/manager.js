@@ -94,6 +94,31 @@ async function managedCoreAlive(pid, { platform = process.platform, execFileImpl
 
 let versionCache = null;
 
+// Use the binary's read-only validator, including for custom local builds.
+// Never bootstrap/reconcile the file being diagnosed or echo raw YAML errors.
+async function checkConfig() {
+  if (!binaryExists()) throw new Error("Proxy core not installed. Run aitool proxy install first.");
+  return new Promise((resolve, reject) => {
+    execFile(paths.binPath, ["-check-config", "-config", paths.configPath],
+      { timeout: 10_000, maxBuffer: 1024 * 1024, windowsHide: true }, (error, stdout) => {
+        if (error && (error.code !== 1 || error.killed)) {
+          return reject(new Error("Core config check failed. Requires CLIProxyAPI 8.1.34 or newer."));
+        }
+        let report;
+        try { report = JSON.parse(stdout); } catch {}
+        if (report?.valid !== !error || !Array.isArray(report.errors) || !Array.isArray(report.warnings)
+            || report.valid !== (report.errors.length === 0)) {
+          return reject(new Error("Invalid config check response. Requires CLIProxyAPI 8.1.34 or newer."));
+        }
+        // Core errors may quote arbitrary config values. Surface stable diagnostic
+        // identifiers only, omitting messages, source hashes, paths and key names.
+        const id = value => typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value) ? value : "unknown";
+        const describe = item => ({ stage: id(item?.stage), code: id(item?.code) });
+        resolve({ valid: report.valid, errors: report.errors.map(describe), warnings: report.warnings.map(describe) });
+      });
+  });
+}
+
 async function readBinaryVersion() {
   let stat;
   try {
@@ -461,6 +486,7 @@ function startRecoveryMonitor() {
 
 module.exports = {
   binaryExists,
+  checkConfig,
   installCore,
   installFromRepo,
   start,

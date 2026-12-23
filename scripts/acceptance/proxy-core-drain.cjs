@@ -11,10 +11,16 @@ const listen = server => new Promise(resolve => server.listen(0, "127.0.0.1", re
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "aitool-drain-"));
   let notify, child, bridge, api;
   const children = [], spawn = cp.spawn;
-  // Keep restarted fixture cores on local model metadata too, and track every
-  // spawned PID so assertion failures cannot leave a detached test core behind.
+  // Keep the exact managed command line. On macOS/Windows an extra flag
+  // correctly fails the manager's PID ownership check. Block background
+  // fetches with a loopback proxy instead and track every fixture child.
   cp.spawn = (file, args, options) => {
-    const child = spawn(file, file === binary ? [...args, "-local-model"] : args, options);
+    const offline = "http://127.0.0.1:1";
+    const child = spawn(file, args, file !== binary ? options : {
+      ...options,
+      env: { ...(options?.env || process.env), HTTP_PROXY: offline, HTTPS_PROXY: offline,
+        http_proxy: offline, https_proxy: offline, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" },
+    });
     if (file === binary) children.push(child);
     return child;
   };

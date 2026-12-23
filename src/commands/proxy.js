@@ -9,6 +9,7 @@ const bridge = require("../lib/proxy/usage-bridge");
 //   status    machine + human readable status
 //   repair-usage  remove historical control notifications and correct totals
 //   config    print effective proxy paths
+//   check-config  validate the existing config with the installed core
 
 async function cmdProxy(argv = []) {
   const sub = String(argv[0] || "status").toLowerCase();
@@ -69,6 +70,13 @@ async function cmdProxy(argv = []) {
     const result = await manager.stop();
     bridge.stopBridge();
     process.stdout.write(result.stopped ? "Proxy core stopped.\n" : "Proxy core was not running.\n");
+    return;
+  }
+
+  if (sub === "check-config") {
+    const report = await manager.checkConfig();
+    process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+    if (!report.valid) process.exitCode = 1;
     return;
   }
 

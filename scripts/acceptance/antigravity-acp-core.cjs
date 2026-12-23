@@ -17,8 +17,14 @@ function collector(port,key,records){
 (async()=>{
  const [, , core, mode, library] = process.argv;
  const relay = mode === "--responses-relay", native = relay ? null : mode;
- const version = relay ? "8.1.18" : "8.0.76";
- const sha = relay ? "7caaa1fba32059e9f892cedfb27e9a12ca911018be3ed2bdd1b25b03d86100f4" : "120fe02acee5e338b634057ea420088d17748b2461a23dd2ab77c7bc84ae17ea";
+ const version = relay ? "8.1.37" : "8.0.76";
+ const releases = {
+  "linux-x64": { arch: "amd64", suffix: "so", sha: "f0c217e75ac21ac3af9c2fe7273c5c8c9a4135f7b5dbc0bc9a1c93005b6c7e56" },
+  "darwin-arm64": { arch: "arm64", suffix: "dylib", sha: "3ec6bd97ed9a2b388ae7364dc214232b301426ab0f8d9fb06c7868a1142f5421" },
+ };
+ const release = releases[`${process.platform}-${process.arch}`];
+ if (relay) assert.ok(release, "Expected the official linux/amd64 or darwin/arm64 core");
+ const sha = relay ? release.sha : "120fe02acee5e338b634057ea420088d17748b2461a23dd2ab77c7bc84ae17ea";
  assert.ok(path.isAbsolute(core||""));assert.equal(crypto.createHash("sha256").update(await fs.readFile(core)).digest("hex"),sha);
  const root=await fs.mkdtemp(path.join(os.tmpdir(),"aitool-acp-core-")),clientKey=crypto.randomBytes(24).toString("hex"),managementKey=crypto.randomBytes(24).toString("hex"),records=[],clients=[],googleCalls=[];
  const protocol=require("../../src/lib/proxy/extensions/acp/protocol"),parse=protocol.parse;protocol.parse=(body,models)=>{try{return parse(body,models);}catch(error){require("node:fs").writeFileSync(path.join(root,"rejected-synthetic-request.json"),JSON.stringify(body,null,2));console.error("Rejected synthetic request evidence:",path.join(root,"rejected-synthetic-request.json"));throw error;}};
@@ -46,10 +52,10 @@ function collector(port,key,records){
   const config={"config-version":8,server:{host:"127.0.0.1",port},management:{"secret-key":managementKey,"allow-remote":false,"disable-control-panel":true},access:{"api-keys":[clientKey]},oauth:{"auth-dir":path.join(root,"auths")},observability:{logs:{"request-log":false,"error-logs-max-files":0},usage:{"usage-statistics-enabled":true,"redis-usage-queue-retention-seconds":3600}},routing:{retry:{"request-retry":0}},"api-keys":{"openai-compatibility":[]}};
   const otherKey=crypto.randomBytes(24).toString("hex");
   if (relay) {
-   assert.equal(process.platform, "linux");assert.equal(process.arch, "x64");assert.ok(path.isAbsolute(library||""));
-   const dir = path.join(root, "plugins"), bin = path.join(dir, "linux", "amd64");
+   assert.ok(path.isAbsolute(library||""));
+   const dir = path.join(root, "plugins"), bin = path.join(dir, process.platform, release.arch);
    await fs.mkdir(bin, { recursive: true });
-   await fs.copyFile(library, path.join(bin, "aitool-acp-responses.so"));
+   await fs.copyFile(library, path.join(bin, `aitool-acp-responses.${release.suffix}`));
    config.access["api-keys"].push(otherKey);
    config.plugins = { enabled: true, dir, configs: { "aitool-acp-responses": { enabled: true, bridge_profile: path.join(root, "acp") } } };
   }

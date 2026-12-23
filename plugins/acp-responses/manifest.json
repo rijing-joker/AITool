@@ -5,8 +5,8 @@
   "license": "MIT",
   "abi_version": 1,
   "schema_version": 10,
-  "minimum_kernel": "8.1.31",
-  "validated_kernel": "8.1.31",
+  "minimum_kernel": "8.1.37",
+  "validated_kernel": "8.1.37",
   "install_type": "local-native-library",
   "entrypoints": {
     "linux": "aitool-acp-responses.so",

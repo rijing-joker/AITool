@@ -97,7 +97,7 @@ function printHelp() {
       "  npx tokentracker [--debug] device-login [--json] [--base-url <url>]",
       "  npx tokentracker [--debug] wrapped [--year 2026] [--json]",
       "  npx tokentracker sessions [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--format json|csv] [--out file] [--refresh] [--no-git]",
-      "  aitool proxy [status|start|stop|install|config]",
+      "  aitool proxy [status|start|stop|install|config|check-config]",
       "  aitool ollama-proxy [enable|disable|status|run] [--port 11435] [--upstream http://127.0.0.1:11434]",
       "  aitool mlx-hook [install|remove|status] [site-packages]",
       "  aitool copilot [Copilot CLI arguments]                  Use the configured local AI proxy",

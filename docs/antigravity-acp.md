@@ -29,7 +29,7 @@ API 通过受随机 token 保护的独立 loopback listener 接入受管组 `ait
 
 ### 原生 HTTP Responses
 
-CLIProxyAPI 8.1.31 可加载[可选 ACP Responses 插件](../plugins/acp-responses/README.md)。安装并启用后，`POST /v1/responses` 上的 `acp/*` 走原生 Responses 契约，支持 JSON、SSE、声明的函数工具和 `previous_response_id` 文本或工具续接。发起和续接使用同一个 AiTool 客户端 Key。活跃上下文保留在进程内，受账号、模型、指令、工具和到期时间约束。Codex 客户端使用 `wire_api = "responses"` 和 `supports_websockets = false`。
+CLIProxyAPI 8.1.37 可加载[可选 ACP Responses 插件](../plugins/acp-responses/README.md)。安装并启用后，`POST /v1/responses` 上的 `acp/*` 走原生 Responses 契约，支持 JSON、SSE、声明的函数工具和 `previous_response_id` 文本或工具续接。发起和续接使用同一个 AiTool 客户端 Key。活跃上下文保留在进程内，受账号、模型、指令、工具和到期时间约束。Codex 客户端使用 `wire_api = "responses"` 和 `supports_websockets = false`。
 
 核心原生插件的 RESP 事件通过入站追踪 ID 关联私有 ACP 用量凭据。Chat 兼容路由沿用响应 ID。只汇总能匹配精确原生用量的成功事件，工具等待仍显示用量未知。
 
@@ -61,7 +61,7 @@ node scripts/acceptance/antigravity-acp-ui.mjs /absolute/path/to/cli-proxy-api
 
 核心验收脚本核对固定 8.0.76 SHA-256。浏览器脚本使用构建后的 Dashboard、实际鉴权 handlers、真实核心和真实 stdio 子进程，全部账号与响应为合成数据。逐阶段结果、最终界面矩阵、独立复核和待验收项见 [实施记录](upstream-integration-2026-11-18.md)。影像与指纹保留本地 `.impeccable/review/20261118/antigravity-acp/`，不进入代码提交。
 
-使用固定的 Linux x64 8.1.18 核心和已编译插件可单独复验原生 HTTP 路由。验收脚本使用合成 ACP 子进程，覆盖真实核心鉴权、文本和工具往返、SSE、不同 Key 的隔离与 RESP 用量入账。
+使用固定的 Linux x64 或 macOS arm64 8.1.37 核心和对应平台编译的插件（macOS 使用 .dylib）可单独复验原生 HTTP 路由。验收脚本使用合成 ACP 子进程，覆盖真实核心鉴权、文本和工具往返、SSE、不同 Key 的隔离与 RESP 用量入账。
 
 ```sh
 node scripts/acceptance/antigravity-acp-core.cjs /absolute/path/to/cli-proxy-api --responses-relay /absolute/path/to/aitool-acp-responses.so

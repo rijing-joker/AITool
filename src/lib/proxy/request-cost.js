@@ -14,11 +14,11 @@ function validPrice(value) {
   return value && [value.input, value.output].every(n => typeof n === "number" && Number.isFinite(n) && n >= 0);
 }
 function exactFastSku(model) {
-  return /^(?:claude-opus-5(?:-5)?|claude-fable-5-2|composer-2(?:\.5)?)-fast$/i.test(pricing.normalizeModelId(model));
+  return /^(?:claude-opus-5(?:[.-][56])?|claude-fable-5-2|composer-2(?:\.5)?)-fast$/i.test(pricing.normalizeModelId(model));
 }
 // cc-switch fe60b3a3: these Codex GPT-6 families bill above 272K request input
 // (cache included) at long-context rates — input and cache 2x, output 1.5x.
-const GPT6_LONG_CONTEXT = /^gpt-6(?:\.3-astra|\.2-astra|\.2-sol|\.1-sol|\.1-terra|-astra|-sol|-luna)$/;
+const GPT6_LONG_CONTEXT = /^gpt-6(?:\.3-astra(?:-healthcare|-law)?|\.2-astra(?:-healthcare|-law)?|\.2-sol(?:-healthcare)?|\.1-sol|\.1-terra(?:-healthcare)?|-astra|-sol|-luna(?:-healthcare)?|(?:\.2)?-cyber)$/;
 function gpt6LongContext(model) {
   return pricing.pricingLookupCandidates(model).some(id => GPT6_LONG_CONTEXT.test(id));
 }

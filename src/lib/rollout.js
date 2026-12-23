@@ -21579,7 +21579,8 @@ const ANTIGRAVITY_CURSOR_VERSION = 2;
 // discard. Kept apart from the cursor version: a cursor-version mismatch routes
 // to the legacy migration, which treats the cursor as having no per-file ledger.
 // v5 reattributes native MODEL_* placeholders using each step's selection.
-const ANTIGRAVITY_EXTRACTOR_REVISION = 5;
+// v6 ignores quoted settings events and retains Claude Fast SKU markers.
+const ANTIGRAVITY_EXTRACTOR_REVISION = 6;
 const antigravityHasReportedUsage = bytes => bytes?.includes('"input_tokens"') ||
   bytes?.includes('"output_tokens"') || bytes?.includes('"cache_read_tokens"') || bytes?.includes('"cache_write_tokens"');
 const ANTIGRAVITY_MAX_CONTRIBUTIONS = 4096;
@@ -22776,10 +22777,11 @@ async function readAntigravityDefaultModel(filePath) {
 
 function normalizeAntigravityTranscriptModel(modelName) {
   if (!modelName || typeof modelName !== "string") return null;
+  const keepDelivery = /(?:opus[\s._-]*5[.-][56]|sonnet[\s._-]*5[.-]6|5[.-]6[\s._-]*(?:opus|sonnet)|5[.-]5[\s._-]*opus|fable[\s._-]*5[.-]1)(?!\d)/i.test(modelName);
   let slug = modelName
     .trim()
-    .replace(/\([^)]*\)/g, " ")
-    .replace(/\b(thinking|xhigh|high|medium|low|fast)\b/gi, " ")
+    .replace(/\(([^)]*)\)/g, (_, label) => keepDelivery ? " " + (label.match(/\b(?:fast|batch|flex|latest|preview)\b/gi) || []).join(" ") + " " : " ")
+    .replace(/\b(thinking|xhigh|high|medium|low|fast)\b/gi, word => keepDelivery && /^fast$/i.test(word) ? word : " ")
     .toLowerCase()
     .replace(/[^a-z0-9.]+/g, "-")
     .replace(/^-+|-+$/g, "")

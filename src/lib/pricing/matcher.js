@@ -326,6 +326,15 @@ function lookupPricing(model, { curated, litellm, source, atMs = Date.now() } = 
   // validity to literal curated rates as well as their known aliases.
   const rawCurated = lookupExactCaseInsensitive(curated.exact, model);
   if (rawCurated) return curatedPriceAt(rawCurated, atMs);
+  const { reviewedPricingKey } = require("./lookup-aliases");
+  const sku = reviewedPricingKey(model);
+  if (sku === "free") return { hit: true, source: "curated:free-suffix", value: { input: 0, output: 0, cache_read: 0, cache_write: 0 } };
+  if (sku !== null) {
+    if (!sku || !curated.exact?.[sku] || lookupModel === "__tokentracker_unpriced_unsloth_model__") {
+      return { hit: false, source: "miss", value: null };
+    }
+    return curatedPriceAt(curated.exact[sku], atMs);
+  }
   const rawLive = lookupExactCaseInsensitive(litellm, model);
   if (rawLive) return { hit: true, source: "litellm:exact", value: rawLive };
   // Resolve the same SKU on both sides of the date boundary. A source

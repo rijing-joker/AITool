@@ -66,6 +66,7 @@ const state = {
   // negativeCache prevents re-walking the LiteLLM map for models we've already
   // determined are unknown. Cleared on every reload.
   negativeCache: new Set(),
+  positiveCache: new Map(),
 };
 
 function defaultCachePath() {
@@ -86,6 +87,7 @@ async function ensurePricingLoaded(opts = {}) {
       state.loaded = true;
       state.revision += 1;
       state.negativeCache.clear();
+      state.positiveCache.clear();
       return state;
     } finally {
       state.loadingPromise = null;
@@ -105,70 +107,65 @@ function resetPricingForTests() {
   state.source = Object.keys(seedRaw).length ? "seed-snapshot:sync" : null;
   state.revision += 1;
   state.negativeCache.clear();
+  state.positiveCache.clear();
 }
 
 function getPricingRevision() {
   return state.revision;
 }
 
+// Resolve the catalog only once per (source, model, price period). A cache
+// keyed by model alone would reuse the first observed historical rate.
+const priceBoundaries = [...new Set(Object.values(curatedOverrides.exact).flatMap(entry => [
+  Date.parse(entry.valid_until) + 1,
+  Date.parse(entry.ultrafast_promotion_ends_at),
+]).filter(Number.isFinite))].sort((a, b) => a - b);
+
+function lookupForEvent(model, opts) {
+  if (typeof model !== "string" || !model) return { hit: false, value: ZERO_PRICING };
+  const source = typeof opts === "string" ? opts : opts?.source;
+  const sourceKey = typeof source === "string" ? source.toLowerCase() : "";
+  const parsed = opts?.at == null ? NaN : Date.parse(opts.at);
+  const atMs = Number.isFinite(parsed) ? parsed : Date.now();
+  const period = priceBoundaries.find(boundary => atMs < boundary);
+  const id = sourceKey ? sourceKey + "\0" + model : model;
+  const cacheKey = period === undefined ? id : id + "\0" + period;
+  if (state.negativeCache.has(id)) return { hit: false, value: ZERO_PRICING };
+  const cached = state.positiveCache.get(cacheKey);
+  if (cached) return cached;
+
+  const result = lookupPricing(model, { curated: curatedOverrides, litellm: state.litellmPerMillionMap, source: sourceKey, atMs });
+  if (!result.hit) {
+    if (result.source !== "expired") {
+      if (state.negativeCache.size >= 4096) state.negativeCache.delete(state.negativeCache.values().next().value);
+      state.negativeCache.add(id);
+    }
+    return { hit: false, value: ZERO_PRICING };
+  }
+  if (atMs >= Date.parse(result.value.ultrafast_promotion_ends_at)) {
+    result.value = { ...result.value, ultrafast_multiplier: result.value.ultrafast_regular_multiplier };
+  }
+  if (state.positiveCache.size >= 4096) state.positiveCache.delete(state.positiveCache.keys().next().value);
+  state.positiveCache.set(cacheKey, result);
+  return result;
+}
+
 function getModelPricing(model, opts = {}) {
-  if (!model) return ZERO_PRICING;
-  let lookupSource = null;
-  if (typeof opts === "string") {
-    lookupSource = opts.toLowerCase();
-  } else if (typeof opts.source === "string") {
-    lookupSource = opts.source.toLowerCase();
-  }
-  const cacheKey = lookupSource ? `${lookupSource}\0${model}` : model;
-  if (state.negativeCache.has(cacheKey)) return ZERO_PRICING;
-
-  const result = lookupPricing(model, {
-    curated: curatedOverrides,
-    litellm: state.litellmPerMillionMap,
-    source: lookupSource,
-    atMs: typeof opts === "object" && Number.isFinite(Date.parse(opts.at || "")) ? Date.parse(opts.at) : Date.now(),
-  });
-  if (result.hit) return result.value;
-
-  if (result.source !== "expired") state.negativeCache.add(cacheKey);
-  return ZERO_PRICING;
+  const { value } = lookupForEvent(model, opts);
+  return value.after_valid_until
+    ? { ...value, after_valid_until: { ...value.after_valid_until } }
+    : { ...value };
 }
 
-// Callers hit this once per queue row, and a miss walks the whole LiteLLM map,
-// so results are memoized per pricing revision. Copies go out so a caller that
-// mutates its object cannot poison the cache.
-const pricingInfoCache = { revision: -1, entries: new Map() };
-
-// Preserve matcher provenance: a known zero rate is free, a missing model is
-// unpriced. Both return zero dollars, but they mean different things in the UI.
+// Preserve matcher provenance. Free and unknown both cost zero.
 function getModelPricingInfo(model, opts = {}) {
-  const source = typeof opts === "string" ? opts : opts.source;
-  const sourceKey = typeof source === "string" ? source.toLowerCase() : null;
-  if (pricingInfoCache.revision !== state.revision) {
-    pricingInfoCache.revision = state.revision;
-    pricingInfoCache.entries.clear();
-  }
-  const cacheKey = `${sourceKey || ""}\0${model || ""}\0${typeof opts === "object" ? opts.at || new Date().toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)}`;
-  let info = pricingInfoCache.entries.get(cacheKey);
-  if (!info) {
-    info = computeModelPricingInfo(model, opts, sourceKey);
-    while (pricingInfoCache.entries.size >= 4096) pricingInfoCache.entries.delete(pricingInfoCache.entries.keys().next().value);
-    pricingInfoCache.entries.set(cacheKey, info);
-  }
-  return { ...info };
-}
-
-function computeModelPricingInfo(model, opts, sourceKey) {
+  const source = typeof opts === "string" ? opts : opts?.source;
+  const sourceKey = typeof source === "string" ? source.toLowerCase() : "";
   if (LOCAL_INFERENCE_SOURCES.has(sourceKey) || PI_SUBSCRIPTION_SOURCES.has(sourceKey)) {
     return { status: "free", source: LOCAL_INFERENCE_SOURCES.has(sourceKey) ? "local_inference" : "subscription", ...ZERO_PRICING };
   }
-  const result = lookupPricing(model, {
-    curated: curatedOverrides,
-    litellm: state.litellmPerMillionMap,
-    source: sourceKey,
-    atMs: typeof opts === "object" && Number.isFinite(Date.parse(opts.at || "")) ? Date.parse(opts.at) : Date.now(),
-  });
-  const rates = getModelPricing(model, opts);
+  const result = lookupForEvent(model, opts);
+  const rates = result.value;
   return {
     status: !result.hit ? "unpriced" : [rates.input, rates.output, rates.cache_read, rates.cache_write]
       .some((value) => Number(value) > 0) ? "priced" : "free",
@@ -274,7 +271,8 @@ function computeRowCost(row) {
   const model = String(row?.model || "").toLowerCase();
   const usesOpenAILongContextTier =
     model === "gpt-5.6" || model.includes("gpt-5.6-sol") || model.includes("gpt-6-astra") ||
-    model.includes("gpt-6-sol") || model.includes("gpt-6.1-sol") || model.includes("gpt-6.1-terra");
+    model.includes("gpt-6-sol") || model.includes("gpt-6.1-sol") || model.includes("gpt-6.1-terra") ||
+    /(?:^|[^a-z0-9])gpt-6(?:[.-][23]-(?:astra|sol)(?:-law|-healthcare)?|(?:[.-]2)?-cyber|-luna-healthcare)(?:-?(?:low|medium|high|xhigh|max|thinking|minimal))?(?:-fast)?$/.test(model);
   // Only models whose curated entry carries an explicit Fast/priority rate get
   // the tier premium. The other OpenAI tiers have no published priority price,
   // and inventing one is worse than reporting Standard.

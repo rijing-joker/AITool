@@ -272,3 +272,16 @@ test("Antigravity selection parsing separates the requested label from usage IDs
   assert.equal(native.modelSelection(setModel(1, "")), null);
   assert.equal(native.modelSelection(setModel(2, enumModel)), null);
 });
+
+test("AGY model selection only reads top-level events and the first line of legacy records", () => {
+  const { modelSelection } = require("../src/lib/antigravity-native");
+  const genuine = setModel(1, "Claude Opus 5.6 (Fast)");
+  const quoted = setModel(2, "Gemini 4 Neon").content;
+  const row = content => modelSelection({ ...genuine, content });
+  assert.equal(row("<USER_REQUEST>" + quoted + "</USER_REQUEST>"), undefined);
+  assert.equal(row("Please explain\nModel Selection changed to Some Model."), undefined);
+  assert.equal(row(genuine.content + "\n<ADDITIONAL_METADATA>" + quoted + "</ADDITIONAL_METADATA>"), "claude-opus-5.6-fast");
+  assert.equal(row(genuine.content + "\n" + quoted), "gemini-4-neon");
+  assert.equal(row(genuine.content + "\n" + setModel(3, "None").content), null);
+  assert.equal(row("<USER_REQUEST>" + quoted), undefined);
+});

@@ -581,3 +581,70 @@ test("all cloud cost paths retain DeepSeek V4 peak/off-peak pricing tiers", () =
     "model breakdown must price each pricing-tier row before collapsing models",
   );
 });
+
+test("December catalog aliases and rejected delivery variants agree on the CLI and all five edge functions", () => {
+  const { getModelPricing, getModelPricingInfo } = require("../src/lib/pricing");
+  const edges = [CANONICAL, ...MIRRORS].map(name => {
+    const { code } = transformSync(extractBlock(name), { loader: "ts", target: "es2020" });
+    return vm.runInNewContext(code + "\ngetModelPricing;");
+  });
+  const matrix = [
+    ["bedrock/us.anthropic.claude-opus-5-6-v1:0", 4, 20, 0.2, 5],
+    ["Claude Opus 5.6 (fast, thinking)", 8, 40, 0.4, 10],
+    ["claude-5.5-opus-fast", 8, 40, 0.4, 10],
+    ["vertex_ai/claude-sonnet-5-6@default", 2, 10, 0.1, 2.5],
+    ["anthropic/claude-fable-5.1-high", 10, 50, 0.25, 12.5],
+    ["openai/gpt-6-3-astra-law-high-fast", 8, 40, 0.4, 10],
+    ["codex/gpt-6.2-sol-healthcare", 2, 10, 0.1, 2.5],
+    ["gpt-6-2-cyber-xhigh", 40, 200, 2, 50],
+    ["gpt-6-cyber", 20, 100, 2, 25],
+    ["gpt-5.6-cyber", 12.5, 75, 1.25, 15.625],
+    ["openrouter/moonshotai/kimi-k3.2-flash", 0.3, 1.2, 0.006, 0.3],
+    ["K3-2-Flash-high", 0.3, 1.2, 0.006, 0.3],
+    ["google/Gemini4Helium-control-xhigh", 1.5, 7.5, 0.075, 0],
+    ["stepfun/step-5-preview", 1, 2.7, 0.1, 1],
+    ["openrouter/xiaomi/mimo-v2.6-pro", 0.435, 0.87, 0.0036, 0],
+    ["mimo-v2.6-pro-ultraspeed", 4.35, 8.7, 0.036, 0],
+    ["mimo-v2.6-flash", 0.14, 0.28, 0.0028, 0],
+  ];
+  for (const [id, ...expected] of matrix) {
+    for (const price of [getModelPricing, ...edges]) {
+      const p = price(id, "cursor");
+      assert.deepEqual([p.input, p.output, p.cache_read, p.cache_write], expected, id);
+    }
+  }
+  for (const id of [
+    "claude-sonnet-5.6-fast", "claude-opus-5-6-faster", "claude-fable-5-1-preview", "batch/claude-opus-5.6",
+    "flex/gpt-6.2-cyber", "gpt-6.3-astra-law-20261222", "gpt-6-cyber-fast", "kimi-k3.2-flash-latest",
+    "local/k3.2-flash", "google/Gemini4Helium-control-lite", "step-50", "other-mimo-v2.6-pro",
+  ]) {
+    assert.equal(getModelPricingInfo(id).status, "unpriced", id);
+    for (const price of edges) assert.equal(price(id).input, 0, id);
+  }
+  for (const id of ["cline-pass/kimi-k3.2-flash", "gpt-5.6-cyber:free", "mimo-v2.6-flash-free"]) {
+    assert.equal(getModelPricingInfo(id).status, "free", id);
+    for (const price of edges) assert.equal(price(id).input, 0, id);
+  }
+});
+
+test("positive price cache isolates callers, periods and sources and uses observed long-context subsets only", () => {
+  const pricing = require("../src/lib/pricing");
+  pricing.resetPricingForTests();
+  const cost = (model, extra = {}) => pricing.computeRowCost({ source: "codex", model, input_tokens: 1e6, ...extra });
+  assert.equal(cost("gpt-6.2-cyber"), 40);
+  assert.equal(cost("gpt-6.2-cyber", { long_context_input_tokens: 300000 }), 52);
+  assert.equal(cost("gpt-5.6-cyber", { long_context_input_tokens: 300000 }), 12.5);
+  assert.equal(cost("gpt-6.3-astra-law", { long_context_input_tokens: 300000, priority_input_tokens: 1e6 }), 10.4);
+  const fast = hour_start => cost("gpt-6.2-astra", { hour_start, ultrafast_input_tokens: 1e6 });
+  assert.equal(fast("2027-03-01T08:00:00Z"), 48);
+  assert.equal(fast("2027-03-01T07:59:59.999Z"), 24);
+  assert.equal(fast("2027-03-01T08:00:00Z"), 48);
+  const price = pricing.getModelPricing("gemini-3.8-flash", { at: "2026-12-01" });
+  price.input = price.after_valid_until.input = 0;
+  assert.equal(pricing.getModelPricing("gemini-3.8-flash", { at: "2027-01-01" }).input, 1.5);
+  assert.equal(pricing.getModelPricing("gemini-3.8-flash", { at: "2026-12-01" }).input, 0.75);
+  assert.equal(pricing.getModelPricing("gemini-3.8-flash", "ollama").input, 0);
+  assert.ok(pricing.__getStateForTests().positiveCache.size);
+  pricing.resetPricingForTests();
+  assert.equal(pricing.__getStateForTests().positiveCache.size, 0);
+});

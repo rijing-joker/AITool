@@ -9,7 +9,7 @@ function modelIdOf(value) {
 }
 // MODEL_* names describe internal routing when generation metadata lacks an ID.
 const internalModelEnum = value => typeof value === "string" && /^MODEL_(?=[A-Z0-9_]*[A-Z])[A-Z0-9_]+$/.test(value.trim());
-const SETTINGS_CHANGE = "<USER_SETTINGS_CHANGE>";
+
 function modelName(value) {
   if (typeof value !== "string" || !value.trim() || internalModelEnum(value)) return null;
   return /[\s|]/.test(value.trim()) ? modelIdOf(value) || null : value.trim();
@@ -18,8 +18,26 @@ function modelName(value) {
 // An explicit clear is null and an unrelated row returns undefined.
 function modelSelectionLabel(row) {
   if ((!["USER_INPUT", "USER_SETTINGS_CHANGE"].includes(row.type) && row.source !== "USER_EXPLICIT") || typeof row.content !== "string") return undefined;
-  const opened = row.content.lastIndexOf(SETTINGS_CHANGE);
-  const scope = opened >= 0 ? row.content.slice(opened + SETTINGS_CHANGE.length).split("</USER_SETTINGS_CHANGE>")[0] : row.content.includes("<USER_REQUEST>") ? "" : row.content;
+  if (!/Model Selection/i.test(row.content)) return undefined;
+  // Legacy events start on the first line. Native exports concatenate tagged
+  // blocks. Treat prompts, context and attachments as opaque, even when the
+  // user quoted a complete settings event inside them.
+  let rest = row.content.trimStart();
+  const events = [];
+  if (rest.startsWith("<")) {
+    while (rest.startsWith("<")) {
+      const tag = /^<([A-Za-z0-9_:-]+)>/.exec(rest);
+      if (!tag) break;
+      const closing = "</" + tag[1] + ">";
+      const end = rest.indexOf(closing, tag[0].length);
+      if (end < 0) break;
+      if (tag[1] === "USER_SETTINGS_CHANGE") events.push(rest.slice(tag[0].length, end));
+      rest = rest.slice(end + closing.length).trimStart();
+    }
+  } else {
+    events.push(rest.split("\n", 1)[0]);
+  }
+  const scope = events.join("\n");
   let change;
   // Modern settings events and legacy "Model Selection changed to ..." rows.
   for (const match of scope.matchAll(/(?:^|\n)[ \t]*(?:The user )?(?:changed setting `Model Selection` (?:from [^\n]*? to|to)|Model Selection changed to)\b([^\n]*)/gi)) {

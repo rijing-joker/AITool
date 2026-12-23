@@ -140,6 +140,40 @@ async function verifiedUserIdFromJwt(authHeader: string | null): Promise<string 
 // 2026-05-28: includes mimo, gpt-5.5, glm, grok, deepseek-v4, kiro, hy3-preview (86 models).
 // Keep this block byte-identical with leaderboard-refresh.ts; see feedback_model_pricing_sync.
 const MODEL_PRICING: Record<string, { input: number; output: number; cache_read: number; cache_write?: number }> = {
+  "claude-opus-5-6": { input: 4, output: 20, cache_read: 0.2, cache_write: 5 },
+  "claude-opus-5.6": { input: 4, output: 20, cache_read: 0.2, cache_write: 5 },
+  "claude-opus-5-6-fast": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "claude-opus-5.6-fast": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
+  "claude-sonnet-5.6": { input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
+  "claude-opus-5-5-fast": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "claude-opus-5.5-fast": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "claude-fable-5-1": { input: 10, output: 50, cache_read: 0.25, cache_write: 12.5 },
+  "claude-fable-5.1": { input: 10, output: 50, cache_read: 0.25, cache_write: 12.5 },
+  "gpt-6.1-terra-healthcare": { input: 1, output: 5, cache_read: 0.05, cache_write: 1.25 },
+  "gpt-6-luna-healthcare": { input: 0.1, output: 0.5, cache_read: 0.01, cache_write: 0.125 },
+  "gpt-6.2-cyber": { input: 40, output: 200, cache_read: 2, cache_write: 50 },
+  "gpt-6-2-cyber": { input: 40, output: 200, cache_read: 2, cache_write: 50 },
+  "gpt-6-cyber": { input: 20, output: 100, cache_read: 2, cache_write: 25 },
+  "gpt-5.6-cyber": { input: 12.5, output: 75, cache_read: 1.25, cache_write: 15.625 },
+  "gpt-5-6-cyber": { input: 12.5, output: 75, cache_read: 1.25, cache_write: 15.625 },
+  "gpt-6.3-astra": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "gpt-6.3-astra-law": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "gpt-6.3-astra-healthcare": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "gpt-6.2-astra-law": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "gpt-6.2-astra-healthcare": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "gpt-6.2-sol-healthcare": { input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
+  "gpt-6.2-astra": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "gpt-6.2-sol": { input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
+  "kimi-k3.2-flash": { input: 0.3, output: 1.2, cache_read: 0.006, cache_write: 0.3 },
+  "kimi-k3-2-flash": { input: 0.3, output: 1.2, cache_read: 0.006, cache_write: 0.3 },
+  "k3.2-flash": { input: 0.3, output: 1.2, cache_read: 0.006, cache_write: 0.3 },
+  "k3-2-flash": { input: 0.3, output: 1.2, cache_read: 0.006, cache_write: 0.3 },
+  "step-5": { input: 1, output: 2.7, cache_read: 0.1, cache_write: 1 },
+  "step-5-preview": { input: 1, output: 2.7, cache_read: 0.1, cache_write: 1 },
+  "mimo-v2.6-pro": { input: 0.435, output: 0.87, cache_read: 0.0036, cache_write: 0 },
+  "mimo-v2.6-flash": { input: 0.14, output: 0.28, cache_read: 0.0028, cache_write: 0 },
+  "mimo-v2.6-pro-ultraspeed": { input: 4.35, output: 8.7, cache_read: 0.036, cache_write: 0 },
   "gemini-4-hydrogen": { input: 1.5, output: 7.5, cache_read: 0.075, cache_write: 0 },
   "muse-wonder-1.0": { input: 4, output: 20, cache_read: 0.2, cache_write: 0 },
   "qwen4-max": { input: 1.5, output: 4.5, cache_read: 0.075, cache_write: 1.875 },
@@ -513,6 +547,49 @@ function blocksFamilyFallback(model: string) {
   if (/^(?:gemini-4[.-]hydrogen|muse-wonder)(?:$|[-.])/.test(id)) return knownPricingAliases(model).length === 0;
   return /^qwen4-max-/.test(id);
 }
+// Match the published SKUs before source normalizers and family fallbacks
+// erase delivery, speed or version suffixes. null delegates to older rules,
+// "" means a related SKU with no published price.
+function reviewedPricingKey(model: string) {
+  const raw = model.trim().toLowerCase();
+  const id = raw.replace(/[^a-z0-9.]+/g, "-").replace(/-+$/, "");
+  let key;
+  if (/(?:^|\/)(?:step-5(?:-preview)?|mimo-v2\.6-(?:pro(?:-ultraspeed)?|flash))$/.test(raw)) {
+    key = raw.slice(raw.lastIndexOf("/") + 1);
+  } else if (/(?:step-5|mimo-v2[.-]6)/.test(raw)) {
+    key = "";
+  } else if (/(?:^|[^a-z0-9])(?:gemini-helium|gemini-?4-?helium)/.test(raw)) {
+    const helium = /(?:^|[^a-z0-9])(?:gemini-helium|gemini-?4-?helium)(.*)$/.exec(raw)!;
+    key = /^(?:-(?:control|tiered)(?:-(?:minimal|low|medium|high|xhigh))?|-(?:minimal|low|medium|high|xhigh)(?:-(?:control|tiered))?)?$/.test(helium[1])
+      ? "gemini-helium" : "";
+  } else {
+    const claude = /(?:^|[^a-z0-9])(?:(opus|sonnet)-5[.-]([56])|5[.-]([56])-(opus|sonnet)|(fable)-5[.-]1)(.*)$/.exec(id);
+    const kimi = /(?:^|[^a-z0-9])(?:kimi-)?k3[.-]2-flash(.*)$/.exec(id);
+    const cyber = /(?:^|[^a-z0-9])(gpt-6[.-]2-cyber|gpt-6-cyber|gpt-5[.-]6-cyber)(.*)$/.exec(id);
+    const gpt = /(?:^|[^a-z0-9])(gpt-6[.-][23]-(?:astra|sol)(?:-healthcare|-law)?|gpt-6[.-]1-terra-healthcare|gpt-6-luna-healthcare)(.*)$/.exec(id);
+    if (claude) {
+      const family = claude[1] || claude[4] || claude[5];
+      const minor = claude[2] || claude[3] || "1";
+      const suffix = claude[6];
+      if (minor === "5" && !suffix.includes("fast")) return null;
+      const fast = /(?:^|-)fast(?:-|$)/.test(suffix);
+      key = /^(?:-(?:thinking|minimal|low|medium|high|xhigh|max|fast|default|\d{8}|v\d+-\d+))*$/.test(suffix) && (!fast || family === "opus")
+        ? "claude-" + family + "-5-" + minor + (fast ? "-fast" : "") : "";
+    } else if (kimi || cyber) {
+      const suffix = kimi ? kimi[1] : cyber![2];
+      key = /^(?:-(?:thinking|minimal|low|medium|high|xhigh|max))*$/.test(suffix)
+        ? (kimi ? "kimi-k3.2-flash" : cyber![1].replace(/^gpt-(\d)-(\d)/, "gpt-$1.$2")) : "";
+    } else if (gpt) {
+      key = /^(?:-?(?:low|medium|high|xhigh|max)(?:-fast)?|-fast)?$/.test(gpt[2])
+        ? gpt[1].replace(/^gpt-6-(\d)/, "gpt-6.$1") : "";
+    } else {
+      return null;
+    }
+  }
+  if (/(?:^|[^a-z0-9])cline-(?:free|pass)[-/]|[-:]free$/.test(raw)) return "free";
+  if (/^(?:local|unpriced)\/|(?:^|[-/:_\s.(])(?:batch|flex)(?:$|[-/:_\s.)])/.test(raw)) return "";
+  return key;
+}
 function supportsOneHourCache(model: string) {
   return /claude|anthropic/i.test(String(model || "")) || pricingIdentity(model) === "qwen4-max";
 }
@@ -542,6 +619,8 @@ function getModelPricing(model: string, source = "", atMs = Date.now()) {
   const lower = model.trim().toLowerCase().replace(/(^|\/)glm-5-([1-4])(?=-|$)/, "$1glm-5.$2");
   if (source === "cline" && lower.endsWith(":free")) return ZERO_PRICING;
   if (lower.endsWith("-free")) return ZERO_PRICING;
+  const sku = reviewedPricingKey(model);
+  if (sku !== null) return MODEL_PRICING[sku] || ZERO_PRICING;
   const gemini4 = lower.split("/").pop()?.replace(/(?:-(?:thinking|xhigh|high|medium|low|minimal|fast))+$/, "")
     .match(/^gemini-4[.-](argon|carbon)(?:-(?:b|trial))?$/);
   if (gemini4) return atMs > Date.parse("2026-11-30T23:59:59.999Z")

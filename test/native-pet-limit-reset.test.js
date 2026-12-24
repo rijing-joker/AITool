@@ -86,6 +86,7 @@ if !failures.isEmpty {
         repoPath("TokenTrackerBar/Shared/WidgetSnapshot.swift"),
         repoPath("TokenTrackerBar/Shared/NativeLocalization.swift"),
         repoPath("TokenTrackerBar/TokenTrackerBar/Models/MenuBarDisplayPreferences.swift"),
+        repoPath("TokenTrackerBar/TokenTrackerBar/Models/LimitsSettingsStore.swift"),
         repoPath("TokenTrackerBar/TokenTrackerBar/Models/UsageLimits.swift"),
         repoPath("TokenTrackerBar/TokenTrackerBar/Utilities/Strings.swift"),
         harnessPath,

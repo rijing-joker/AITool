@@ -169,7 +169,7 @@ final class LimitsSettingsStore: ObservableObject {
         providerVisibility[id] ?? Self.defaultVisibility(forProvider: id)
     }
 
-    /// Devin is opt-in (see `optInProviders`); every other provider defaults on.
+    /// Devin and both WorkBuddy editions require explicit opt-in.
     static func defaultVisibility(forProvider id: String) -> Bool {
         !optInProviders.contains(id)
     }

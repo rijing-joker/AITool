@@ -171,17 +171,15 @@ final class LimitsSettingsStoreTests: XCTestCase {
 
     // MARK: - Devin opt-in selection
 
-    /// Devin's visibility switch doubles as the consent to read CLI
-    /// credentials: it must default OFF while every other provider stays on.
-    func testDevinDefaultsOffWhileOtherProvidersStayOn() {
+    /// These visibility switches double as consent to read local credentials.
+    func testCredentialReadersDefaultOffWhileOtherProvidersStayOn() {
         let (store, _) = makeStore()
-
-        XCTAssertFalse(store.isVisible("devin"))
-        XCTAssertEqual(store.providerVisibility["devin"], false)
-        for id in LimitsSettingsStore.allProviders where id != "devin" {
-            XCTAssertTrue(store.isVisible(id), "\(id) must stay on")
+        let optIn: Set<String> = ["devin", "workbuddy", "workbuddyAi"]
+        XCTAssertEqual(LimitsSettingsStore.optInProviders, optIn)
+        for id in LimitsSettingsStore.allProviders {
+            XCTAssertEqual(store.isVisible(id), !optIn.contains(id), id)
+            if optIn.contains(id) { XCTAssertEqual(store.providerVisibility[id], false, id) }
         }
-        XCTAssertTrue(LimitsSettingsStore.optInProviders.contains("devin"))
     }
 
     func testStoredDevinTrueSurvivesReloadAsTheExplicitSelection() {

@@ -171,6 +171,25 @@ test("OpenClaw session browser reads live SQLite windows, active branches and co
   const page = await sessions.readSessionContent({ ...opts, sourcePath, revision: longMessage ? preview.revision : null, ref: longMessage.contentRef.id });
   assert.equal(page.content, longText);
 
+  // Legacy schema without an event_zstd column still lists its SQLite windows.
+  const legacyDb = path.join(home, ".openclaw", "agents", "legacy", "agent", "openclaw-agent.sqlite");
+  fs.mkdirSync(path.dirname(legacyDb), { recursive: true });
+  const legacyDbHandle = new DatabaseSync(legacyDb);
+  legacyDbHandle.exec("CREATE TABLE session_windows(session_id TEXT PRIMARY KEY, session_key TEXT, created_at INTEGER, updated_at INTEGER); CREATE TABLE transcript_events(session_id TEXT, seq INTEGER, event_json TEXT);");
+  legacyDbHandle.prepare("INSERT INTO session_windows VALUES (?,?,?,?)").run("no-zstd", "agent:legacy:main", 1000, 2000);
+  legacyDbHandle.prepare("INSERT INTO transcript_events VALUES (?,?,?)").run("no-zstd", 0, JSON.stringify({ type: "session", id: "no-zstd", cwd: "/proj/no-zstd", timestamp: 1000 }));
+  legacyDbHandle.prepare("INSERT INTO transcript_events VALUES (?,?,?)").run("no-zstd", 1, JSON.stringify({ type: "message", id: "m-nz", message: { role: "user", content: "Stored without zstd column" } }));
+  legacyDbHandle.close();
+  const relisted = await sessions.listSessions(opts);
+  const noZstdRow = relisted.find((row) => row.sessionId === "no-zstd");
+  assert.ok(noZstdRow, "window in a store without event_zstd is listed");
+  assert.ok(noZstdRow.sourcePath.startsWith("sqlite:"));
+  assert.equal(noZstdRow.title, "Stored without zstd column");
+  assert.equal(noZstdRow.projectDir, "/proj/no-zstd");
+  assert.equal(relisted.filter((row) => row.sessionId === "s1").length, 1);
+  const noZstdRead = await sessions.readSession({ ...opts, sourcePath: noZstdRow.sourcePath });
+  assert.ok(noZstdRead.messages.some((m) => m.content === "Stored without zstd column"));
+
   const selected = await operations.selected({ ...opts, sessionId: "s1", sourcePath });
   assert.equal(selected.canDelete, false);
   assert.equal(selected.deleteReason, "native_openclaw");

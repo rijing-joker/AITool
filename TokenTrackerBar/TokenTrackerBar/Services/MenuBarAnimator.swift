@@ -305,7 +305,8 @@ final class MenuBarAnimator {
     }
 
     private func scheduleFrame(after index: Int) {
-        guard let loop else { return }
+        // Stop the chain once the island no longer needs timed frames.
+        guard let loop, needsFrames() else { return }
         let next = (index + 1) % loop.frames.count
         frameTimer = Timer.scheduledTimer(withTimeInterval: loop.durations[index], repeats: false) { [weak self] _ in
             // No actor hop: a restart between the fire and the frame would leave two chains running.

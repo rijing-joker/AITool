@@ -114,40 +114,78 @@ async function saveFields(request, snapshot, fields) {
   const current = snapshot.data;
   const next = applyPatch(current, fields);
   const before = readFields(current), after = readFields(next);
-  const patch = {}, undo = {}, removals = [];
+  const patch = {}, removals = [], patchKeys = [];
   for (const key of Object.keys(definitions)) {
     if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
     if (after[key] === undefined) removals.push(key);
-    else set(patch, key, after[key]);
+    else { set(patch, key, after[key]); patchKeys.push(key); }
   }
 
   const route = "/v8/management/config";
   const strong = etag => typeof etag === "string" && /^"[^"\r\n]+"$/.test(etag);
   let etag = snapshot.etag;
   const conflict = () => ({ ok: false, status: 412, error: "PROXY_CONFIG_CONFLICT" });
-  async function write(method, suffix, body) {
+  // Only confirmed server-side steps belong here. PATCH cannot delete newly
+  // added fields (null is retained), so restore prior values and DELETE new ones.
+  const touched = new Map();
+  function record(keys) {
+    for (const key of keys) {
+      if (!touched.has(key)) touched.set(key, { existed: before[key] !== undefined, value: before[key] });
+    }
+  }
+  async function freshEtag() {
+    if (strong(etag)) return true;
+    const latest = await request("GET", route, {});
+    if (!latest.ok || !strong(latest.etag)) return false;
+    etag = latest.etag;
+    return true;
+  }
+  async function restore() {
+    if (!touched.size) return true;
+    const undo = {}, added = [];
+    for (const [key, entry] of touched) {
+      if (entry.existed) set(undo, key, entry.value);
+      else added.push(key);
+    }
+    if (Object.keys(undo).length) {
+      if (!(await freshEtag())) return false;
+      const rollback = await request("PATCH", route, { body: undo, ifMatch: etag });
+      if (!rollback.ok) return false;
+      etag = rollback.etag;
+    }
+    for (const key of added) {
+      if (!(await freshEtag())) return false;
+      const rollback = await request("DELETE", route + "/" + key.replaceAll(".", "/"), { ifMatch: etag });
+      if (!rollback.ok) return false;
+      etag = rollback.etag;
+    }
+    return true;
+  }
+  async function write(method, suffix, body, keys) {
     if (!strong(etag)) return conflict();
     const result = await request(method, route + suffix, { ifMatch: etag, ...(body ? { body } : {}) });
     if (!result.ok) {
-      if (Object.keys(undo).length) {
-        const rollback = await request("PATCH", route, { body: undo, ifMatch: etag });
-        if (!rollback.ok) return conflict();
-        // A successful rollback can still change the file's byte revision.
-        return { ...result, etag: rollback.etag };
-      }
-      return result;
+      if (!(await restore())) return conflict();
+      // A successful rollback can still change the file's byte revision.
+      return { ...result, etag: strong(etag) ? etag : result.etag };
     }
     etag = result.etag;
-    if (!strong(etag)) return conflict();
-    return null;
+    if (strong(etag)) {
+      record(keys);
+      return null;
+    }
+    // Server confirmed the write, but without a strong revision we cannot chain
+    // further writes. Read a fresh revision and undo this step as well.
+    record(keys);
+    if (!(await restore())) return conflict();
+    return { ...conflict(), etag: strong(etag) ? etag : undefined };
   }
   for (const key of removals) {
-    const failed = await write("DELETE", "/" + key.replaceAll(".", "/"));
+    const failed = await write("DELETE", "/" + key.replaceAll(".", "/"), undefined, [key]);
     if (failed) return failed;
-    set(undo, key, before[key]);
   }
   if (Object.keys(patch).length) {
-    const failed = await write("PATCH", "", patch);
+    const failed = await write("PATCH", "", patch, patchKeys);
     if (failed) return failed;
   }
   return { ok: true, etag, fields: after };

@@ -1327,19 +1327,20 @@ async function listSessions({ app, home, env = process.env } = {}) {
   const resolvedHome = resolveHome({ home, env });
   if (!resolvedHome) return [];
 
-  if (sessionSources.APPS.includes(app)) {
-    const roots = rootsForApp(app, resolvedHome, env);
-    return sortByRecency(await sessionSources.list(app, resolvedHome, env,
-      file => resolveSessionPath(path.resolve(file), roots, { directory: true })));
-  }
-
   // Share only in-flight scans, scoped to the app and its home. Completed
   // lists are not cached: the next read must see file edits/removals and
   // revalidate roots, including a symlink swapped since the previous scan.
   const key = JSON.stringify([app, resolvedHome]);
   let pending = pendingSessionLists.get(key);
   if (!pending) {
-    pending = listNativeSessions(app, resolvedHome, env).finally(() => {
+    const load = sessionSources.APPS.includes(app)
+      ? async () => {
+          const roots = rootsForApp(app, resolvedHome, env);
+          return sortByRecency(await sessionSources.list(app, resolvedHome, env,
+            file => resolveSessionPath(path.resolve(file), roots, { directory: true })));
+        }
+      : () => listNativeSessions(app, resolvedHome, env);
+    pending = load().finally(() => {
       if (pendingSessionLists.get(key) === pending) pendingSessionLists.delete(key);
     });
     pendingSessionLists.set(key, pending);

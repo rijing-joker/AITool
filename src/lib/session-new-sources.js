@@ -93,6 +93,9 @@ async function queryStore(file, sql, validate) {
   return readSqliteJsonRowsAsync(file, sql, {
     readOnly: true,
     throwOnReadFailure: true,
+    // Session reads can move tens of MB; never retry them with sync node:sqlite
+    // on the HTTP server's event loop.
+    syncFallback: false,
     maxBuffer: 128 * 1024 * 1024,
     label: "OpenClaw",
   });
@@ -183,7 +186,7 @@ async function listOpenclawStore(db, validate) {
     const chunk = ids.slice(i, i + 200).map(literal).join(",");
     const rows = await queryStore(
       db,
-      `SELECT session_id, seq, event_json, ${schema.zstd} FROM (SELECT session_id, seq, event_json, event_zstd, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY seq) AS rn FROM transcript_events WHERE session_id IN (${chunk})) WHERE rn <= 10 ORDER BY session_id, seq`,
+      `SELECT session_id, seq, event_json, ${schema.zstd} FROM (SELECT session_id, seq, event_json, ${schema.hasZstd ? "event_zstd" : "NULL AS event_zstd"}, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY seq) AS rn FROM transcript_events WHERE session_id IN (${chunk})) WHERE rn <= 10 ORDER BY session_id, seq`,
       validate,
     );
     for (const row of rows) {
@@ -319,10 +322,10 @@ function foldOpenclaw(values) {
     }
   return folded;
 }
-async function read(app, source, validate) {
+async function read(app, source, validate, preloadedRows) {
   const ref = app === "openclaw" ? splitSqliteRef(source) : null;
   if (ref) return readOpenclawStore(ref.file, ref.id, validate);
-  const rows = await document(source, validate);
+  const rows = preloadedRows || (await document(source, validate));
   if (app === "openclaw") return foldOpenclaw(rows);
   const messages = [];
   let pending = null;
@@ -436,14 +439,19 @@ async function list(app, home, env, validate) {
           }
       }
     }
-  for (const sourcePath of files)
-    try {
-      const records = await document(sourcePath, validate),
-        extra = await companion(sourcePath, app, validate);
-      const header = records.find(
-        (row) => row.type === (app === "copilot" ? "session.start" : "session"),
-      );
-      const sessionId = String(
+  const companions = new Map();
+  const cachedCompanion = file => {
+    const dir = path.dirname(file);
+    if (!companions.has(dir)) companions.set(dir, companion(file, app, validate));
+    return companions.get(dir);
+  };
+  const sessionIdFrom = (sourcePath, extra, rows) => {
+    const header = rows.find(
+      (row) => row.type === (app === "copilot" ? "session.start" : "session"),
+    );
+    return {
+      header,
+      sessionId: String(
         extra.id ||
           header?.data?.sessionId ||
           header?.id ||
@@ -451,9 +459,33 @@ async function list(app, home, env, validate) {
             app === "copilot" ? path.dirname(sourcePath) : sourcePath,
             ".jsonl",
           ),
-      );
-      if (storeIds.get(fileAgent.get(sourcePath))?.has(sessionId)) continue;
-      const transcript = await read(app, sourcePath, validate);
+      ),
+    };
+  };
+  for (const sourcePath of files)
+    try {
+      const knownIds = storeIds.get(fileAgent.get(sourcePath));
+      const extra = await cachedCompanion(sourcePath);
+      if (knownIds) {
+        // Skip legacy JSONL already imported into the live store without
+        // reading up to 128 MiB of transcript bodies just to discard them.
+        await validate(sourcePath);
+        const handle = await fs.open(sourcePath, "r");
+        let head = "";
+        try {
+          const buffer = Buffer.alloc(64 * 1024);
+          const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+          head = buffer.subarray(0, bytesRead).toString("utf8");
+        } finally {
+          await handle.close();
+        }
+        const preview = sessionIdFrom(sourcePath, extra, head.split("\n").map(parse).filter(Boolean));
+        if (knownIds.has(preview.sessionId)) continue;
+      }
+      const records = await document(sourcePath, validate);
+      const { header, sessionId } = sessionIdFrom(sourcePath, extra, records);
+      if (knownIds?.has(sessionId)) continue;
+      const transcript = await read(app, sourcePath, validate, records);
       const first = transcript.messages.find(
         (row) => row.role === "user" && !row.injected && row.content?.trim(),
       );

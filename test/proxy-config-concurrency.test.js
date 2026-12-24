@@ -228,3 +228,54 @@ test("a failed mixed save restores only confirmed resets and never overwrites a 
     assert.deepEqual(calls[2], { method: "PATCH", url: "/v8/management/config", ifMatch: '"next"', body: { routing: { strategy: "fill-first" } } });
   }
 });
+
+test("a write whose ETag cannot chain rolls back all touched fields via a fresh revision", async () => {
+  const { saveFields } = require("../src/lib/proxy/config-fields");
+  const initial = {
+    server: { port: 8318 },
+    routing: { "session-affinity-ttl": "30m", "session-affinity": true },
+  };
+  for (const failOn of ["DELETE", "PATCH"]) {
+    let state = structuredClone(initial), version = 0, failedOnce = false;
+    const calls = [];
+    const request = async (method, url, options = {}) => {
+      calls.push({ method, url, ifMatch: options.ifMatch });
+      if (method === "GET") return { ok: true, etag: `"v${version}"` };
+      assert.equal(options.ifMatch, `"v${version}"`);
+      if (method === "DELETE") {
+        const parts = url.split("/").slice(4);
+        let node = state;
+        for (const part of parts.slice(0, -1)) node = node?.[part];
+        if (node) delete node[parts.at(-1)];
+      } else {
+        assert.equal(method, "PATCH");
+        const merge = (target, source) => {
+          for (const [key, value] of Object.entries(source)) {
+            if (value && typeof value === "object" && !Array.isArray(value)) {
+              target[key] ||= {};
+              merge(target[key], value);
+            } else target[key] = value;
+          }
+        };
+        merge(state, options.body);
+      }
+      version++;
+      const omit = !failedOnce && method === failOn;
+      if (omit) failedOnce = true;
+      return { ok: true, etag: omit ? undefined : `"v${version}"` };
+    };
+    const result = await saveFields(request, { data: initial, etag: `"v${version}"` }, {
+      "routing.session-affinity-ttl": null,
+      ...(failOn === "PATCH" ? { "server.port": 9010, "requests.proxy-url": "http://127.0.0.1:7890" } : { "routing.session-affinity": false }),
+    });
+    assert.equal(result.ok, false, failOn);
+    assert.equal(result.status, 412, failOn);
+    assert.equal(state.server.port, 8318, failOn);
+    assert.deepEqual(state.routing, initial.routing, failOn);
+    assert.equal(state.requests?.["proxy-url"], undefined, failOn);
+    if (failOn === "PATCH") {
+      assert.ok(calls.some(call => call.method === "GET"), "reads a fresh revision before undoing an unverifiable PATCH");
+      assert.ok(calls.some(call => call.method === "DELETE" && call.url.endsWith("/requests/proxy-url")));
+    }
+  }
+});

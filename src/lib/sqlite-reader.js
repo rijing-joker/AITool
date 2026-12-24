@@ -167,13 +167,15 @@ async function readSqliteJsonRowsAsync(dbPath, sql, options = {}) {
   }
 
   let nodeSqliteError = null;
-  try {
-    return readSqliteRowsWithNode(dbPath, sql, { requireFn });
-  } catch (err) {
-    nodeSqliteError = err;
+  if (options.syncFallback !== false) {
+    try {
+      return readSqliteRowsWithNode(dbPath, sql, { requireFn });
+    } catch (err) {
+      nodeSqliteError = err;
+    }
   }
 
-  if (isSqliteCliUnavailable(cliError) && isNodeSqliteUnavailable(nodeSqliteError)) {
+  if (options.syncFallback !== false && isSqliteCliUnavailable(cliError) && isNodeSqliteUnavailable(nodeSqliteError)) {
     warnSqliteUnavailable({
       dbPath,
       label,
@@ -185,7 +187,7 @@ async function readSqliteJsonRowsAsync(dbPath, sql, options = {}) {
   }
   if (options.throwOnReadFailure) {
     const err = new Error(
-      `Cannot read ${label} SQLite database at ${dbPath}: ${formatError(cliError)}; ${formatError(nodeSqliteError)}`,
+      `Cannot read ${label} SQLite database at ${dbPath}: ${formatError(cliError)}${nodeSqliteError ? `; ${formatError(nodeSqliteError)}` : ""}`,
     );
     err.cliError = cliError;
     err.nodeSqliteError = nodeSqliteError;

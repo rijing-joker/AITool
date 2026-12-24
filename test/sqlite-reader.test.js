@@ -52,6 +52,19 @@ test("readSqliteJsonRowsAsync hides the sqlite3 console window on Windows", asyn
   assert.deepEqual(rows, [{ n: 3 }]);
 });
 
+test("readSqliteJsonRowsAsync can skip the blocking node:sqlite fallback", async () => {
+  const dbPath = tempDbPath();
+  await assert.rejects(
+    readSqliteJsonRowsAsync(dbPath, "SELECT 1", {
+      syncFallback: false,
+      throwOnReadFailure: true,
+      async execFile() { throw new Error("cli failed"); },
+      requireFn() { throw new Error("node:sqlite fallback must not run"); },
+    }),
+    /Cannot read local SQLite database.*cli failed/,
+  );
+});
+
 test("readSqliteJsonRows falls back to node:sqlite when sqlite3 CLI fails", () => {
   const dbPath = tempDbPath();
   let closed = false;

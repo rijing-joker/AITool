@@ -767,7 +767,7 @@ export function LeaderboardPage({
   const handleEnableSync = async () => {
     setSyncing(true);
     try {
-      setCloudSyncEnabled(true);
+      if (setCloudSyncEnabled(true) === false) return;
       setCloudSyncOn(true);
       await runCloudUsageSyncNow(() => resolveAuthAccessTokenWithRetry(effectiveAuthToken));
     } catch (e) {

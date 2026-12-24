@@ -509,6 +509,9 @@ async function fetchAccountUsage({
         if ((error.status === 401 || error.status === 403) && sessionAtStart === sessionGeneration) {
           invalidateCloudAccountPayloadCache({ sessionChanged: true });
           error.invalidatedSessionGeneration = sessionGeneration;
+        } else if (error.status === 402 && generation === payloadGeneration) {
+          // A plan denial invalidates reports, while the login stays valid.
+          invalidateCloudAccountPayloadCache();
         }
         throw error;
       }

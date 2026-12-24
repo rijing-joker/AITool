@@ -885,3 +885,26 @@ test("a late response from a signed-out account returns neither data nor rotated
   release(jsonResponse({ owner: "a" }));
   await assert.rejects(old, { code: "auth_session_changed" });
 });
+
+test("a confirmed plan denial evicts older cloud payloads but does not drop the live login", async () => {
+  __resetCloudAccountCacheForTests();
+  let minted = 0, reads = 0;
+  const args = {
+    refreshToken: "plan-cache-owner",
+    baseUrl: "https://cloud.example",
+    fetchImpl: async (url) => {
+      if (url.includes("/api/auth/refresh")) {
+        minted++;
+        return jsonResponse({ accessToken: makeJwtFor("plan-owner", Date.now() / 1000 + 3600) });
+      }
+      reads++;
+      if (reads === 2) return jsonResponse({ code: "cloud_membership_required" }, false, 402);
+      return jsonResponse({ observed: reads });
+    },
+  };
+  const summary = () => fetchAccountUsage({ ...args, usageSlug: "tokentracker-usage-summary" });
+  assert.equal((await summary()).data.observed, 1);
+  await assert.rejects(fetchAccountUsage({ ...args, usageSlug: "tokentracker-usage-daily" }), { status: 402 });
+  assert.equal((await summary()).data.observed, 3);
+  assert.equal(minted, 1);
+});

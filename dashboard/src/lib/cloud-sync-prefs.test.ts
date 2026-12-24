@@ -5,6 +5,8 @@ import {
   getCloudUsageReady,
   setCloudSyncEnabled,
   setCloudUsageReady,
+  setLastCloudSyncTs,
+  getLastCloudSyncTs,
   syncCloudSyncPrefToLocalServer,
 } from "./cloud-sync-prefs";
 
@@ -72,6 +74,30 @@ describe("cloud usage readiness", () => {
     setCloudSyncEnabled(false);
     expect(getCloudUsageReady()).toBe(false);
   });
+
+  it("evicts disposable dashboard caches to persist cloud sync flags on quota error", () => {
+    localStorage.setItem("tokentracker.usage.local.1", "{}");
+    const originalSetItem = Storage.prototype.setItem;
+    let thrown = false;
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (!thrown && key === "tokentracker_cloud_usage_ready_v1") {
+        thrown = true;
+        const err = new Error("Quota exceeded");
+        err.name = "QuotaExceededError";
+        throw err;
+      }
+      return originalSetItem.call(this, key, value);
+    });
+    try {
+      setCloudUsageReady(true);
+      setLastCloudSyncTs(12345);
+      expect(getCloudUsageReady()).toBe(true);
+      expect(getLastCloudSyncTs()).toBe(12345);
+      expect(localStorage.getItem("tokentracker.usage.local.1")).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 it("keeps a delayed opt-in mirror ahead of a later opt-out", async () => {
@@ -120,6 +146,33 @@ it("a hung mirror times out so a later opt-out can be persisted", async () => {
     expect(mirrored).toEqual([true, false, false]);
   } finally {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not mirror opt-in or leave an enabled preference behind when storage cannot be reclaimed", async () => {
+  await syncCloudSyncPrefToLocalServer();
+  localStorage.clear();
+  localStorage.setItem(KEY_ENABLED, "1");
+  localStorage.setItem("layout", "keep");
+  const mirrored: Array<{ enabled: boolean; changedAtMs: number }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+    mirrored.push(JSON.parse(init.body));
+    return { ok: true };
+  }));
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  try {
+    expect(setCloudSyncEnabled(false)).toBe(false);
+    expect(getCloudSyncEnabled()).toBe(false);
+    expect(setCloudSyncEnabled(true)).toBe(false);
+    await vi.waitFor(() => expect(mirrored.length).toBe(2));
+    expect(mirrored.every(pref => !pref.enabled)).toBe(true);
+    expect(mirrored[1].changedAtMs).toBeGreaterThan(mirrored[0].changedAtMs);
+    expect(localStorage.getItem("layout")).toBe("keep");
+  } finally {
+    write.mockRestore();
     vi.unstubAllGlobals();
   }
 });

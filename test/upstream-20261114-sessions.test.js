@@ -14,7 +14,7 @@ const latest = async file => [...new Map((await fs.readFile(file, "utf8")).trim(
 
 test("Kimi Work discovery, alias resolution, fork dedup and incomplete records agree with analytics", async t => {
   const home = await fixture(t), work = require("../src/lib/kimi-work");
-  const root = work.homes({ home, env: {}, platform: "linux" })[0];
+  const root = work.homes({ home, env: {}, platform: process.platform })[0];
   const file = path.join(root, "sessions/project/session-a/agents/main/wire.jsonl"), fork = path.join(root, "sessions/project/session-b/agents/main/wire.jsonl");
   const usage = { inputOther: 100, inputCacheRead: 50, inputCacheCreation: 10, output: 20 };
   const record = { type: "usage.record", agentId: "main", model: "daimon-kimi-code", usage, usageScope: "turn", time: T };

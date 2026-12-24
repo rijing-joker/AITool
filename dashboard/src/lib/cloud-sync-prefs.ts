@@ -1,3 +1,5 @@
+import { safeGetItem, safeSetItem } from "./safe-browser";
+
 const KEY_ENABLED = "tokentracker_cloud_sync_enabled";
 const KEY_CHANGED_AT = "tokentracker_cloud_sync_changed_at_ms";
 const KEY_DEVICE = "tokentracker_cloud_device_session_v1";
@@ -48,12 +50,19 @@ export function getCloudSyncEnabled(): boolean {
   }
 }
 
-export function setCloudSyncEnabled(enabled: boolean): void {
-  try {
-    localStorage.setItem(KEY_CHANGED_AT, String(Math.max(Date.now(), Number(localStorage.getItem(KEY_CHANGED_AT) || 0) + 1)));
-    localStorage.setItem(KEY_ENABLED, enabled ? "1" : "0");
-  } catch {
-    /* ignore */
+let lastPreferenceChange = 0;
+export function setCloudSyncEnabled(enabled: boolean): boolean {
+  const stored = Number(safeGetItem(KEY_CHANGED_AT));
+  const previous = Number.isSafeInteger(stored) && stored > 0 && stored < Number.MAX_SAFE_INTEGER ? stored : 0;
+  const changedAtMs = Math.max(Date.now(), previous + 1, lastPreferenceChange + 1);
+  lastPreferenceChange = changedAtMs;
+  const timestampSaved = safeSetItem(KEY_CHANGED_AT, String(changedAtMs));
+  // Never opt in without a durable generation. An opt-out still reaches the
+  // CLI if storage is full, and removing the local flag defaults to disabled.
+  const saved = (!enabled || timestampSaved) && safeSetItem(KEY_ENABLED, enabled ? "1" : "0");
+  if (!saved) {
+    enabled = false;
+    try { localStorage.removeItem(KEY_ENABLED); } catch { /* inaccessible storage defaults off */ }
   }
   if (!enabled) {
     clearCloudDeviceSession();
@@ -63,7 +72,7 @@ export function setCloudSyncEnabled(enabled: boolean): void {
   // the auth-unaware native popover can gate its cross-device "account view" on
   // the same preference. The dashboard remains the source of truth; this is a
   // one-way push and never blocks the toggle.
-  mirrorCloudSyncPrefToLocalServer(enabled);
+  mirrorCloudSyncPrefToLocalServer(enabled, changedAtMs);
   // Notify the SAME tab. AccountViewContext listens for this event (and the
   // cross-tab `storage` event) to recompute accountView. Without it, toggling
   // cloud sync on localhost would not switch the dashboard to the cross-device
@@ -77,12 +86,11 @@ export function setCloudSyncEnabled(enabled: boolean): void {
   } catch {
     /* ignore */
   }
+  return saved;
 }
 
-function mirrorCloudSyncPrefToLocalServer(enabled: boolean): Promise<void> {
+function mirrorCloudSyncPrefToLocalServer(enabled: boolean, changedAtMs = Number(safeGetItem(KEY_CHANGED_AT) || 0)): Promise<void> {
   if (!isLocalDashboardHost()) return Promise.resolve();
-  let changedAtMs = 0;
-  try { changedAtMs = Number(localStorage.getItem(KEY_CHANGED_AT) || 0); } catch { /* unavailable */ }
   // Keep rapid toggles in order: a delayed opt-in must not overwrite opt-out.
   cloudSyncPrefMirror = cloudSyncPrefMirror.then(() => postCloudSyncPref(enabled, changedAtMs));
   return cloudSyncPrefMirror;
@@ -139,11 +147,7 @@ export function getCloudDeviceSessionGeneration(): number {
 export function setStoredDeviceSession(session: CloudDeviceSession, expectedGeneration = cloudDeviceSessionGeneration): boolean {
   if (expectedGeneration !== cloudDeviceSessionGeneration) return false;
   memoryDeviceSession = { ...session, generation: expectedGeneration };
-  try {
-    if (session.deviceId) localStorage.setItem(KEY_DEVICE_ID, session.deviceId);
-  } catch {
-    /* non-secret marker remains memory-only when storage is unavailable */
-  }
+  if (session.deviceId) safeSetItem(KEY_DEVICE_ID, session.deviceId);
   clearLegacyStoredDeviceSession();
   return true;
 }
@@ -190,9 +194,12 @@ export function getCloudUsageReady(): boolean {
 }
 
 export function setCloudUsageReady(ready: boolean): void {
+  if (ready) {
+    safeSetItem(KEY_USAGE_READY, "1");
+    return;
+  }
   try {
-    if (ready) localStorage.setItem(KEY_USAGE_READY, "1");
-    else localStorage.removeItem(KEY_USAGE_READY);
+    localStorage.removeItem(KEY_USAGE_READY);
   } catch {
     /* ignore */
   }
@@ -208,9 +215,5 @@ export function getLastCloudSyncTs(): number {
 }
 
 export function setLastCloudSyncTs(ts: number): void {
-  try {
-    localStorage.setItem(KEY_LAST_SYNC, String(ts));
-  } catch {
-    /* ignore */
-  }
+  safeSetItem(KEY_LAST_SYNC, String(ts));
 }

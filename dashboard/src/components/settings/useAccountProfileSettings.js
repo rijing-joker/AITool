@@ -21,7 +21,7 @@ function useCloudSyncControl(getAccessToken, enabled, signedIn) {
 
   const handleCloudSyncToggle = useCallback(async () => {
     const next = !cloudSyncOn;
-    setCloudSyncEnabled(next);
+    if (setCloudSyncEnabled(next) === false && next) return;
     setCloudSyncOn(next);
     if (!next) return;
     try {

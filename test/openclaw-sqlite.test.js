@@ -99,3 +99,89 @@ for (const agentId of ["main", "agents"]) test(`OpenClaw SQLite imports and auto
     restoreHome();
   }
 });
+
+test("OpenClaw session browser reads live SQLite windows, active branches and cold storage", { skip: !DatabaseSync }, async (t) => {
+  const { zstdCompressSync } = require("node:zlib");
+  const sessions = require("../src/lib/sessions");
+  const operations = require("../src/lib/session-operations");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tt-openclaw-live-"));
+  let db;
+  t.after(() => { db?.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const home = path.join(root, "home");
+  const agentDir = path.join(home, ".openclaw", "agents", "main");
+  fs.mkdirSync(path.join(agentDir, "agent"), { recursive: true });
+  fs.mkdirSync(path.join(agentDir, "sessions"), { recursive: true });
+  const dbPath = path.join(agentDir, "agent", "openclaw-agent.sqlite");
+  db = new DatabaseSync(dbPath);
+  db.exec(`PRAGMA journal_mode=WAL;
+    CREATE TABLE session_windows(session_id TEXT PRIMARY KEY, session_key TEXT, display_name TEXT, created_at INTEGER, updated_at INTEGER, reason TEXT);
+    CREATE TABLE session_nodes(session_key TEXT PRIMARY KEY, current_session_id TEXT, label TEXT, display_name TEXT, last_activity_at INTEGER);
+    CREATE TABLE transcript_events(session_id TEXT, seq INTEGER, event_json TEXT, event_zstd BLOB);
+    CREATE TABLE session_transcript_active_events(session_id TEXT, event_seq INTEGER, active_position INTEGER);`);
+  db.prepare("INSERT INTO session_nodes VALUES (?, ?, ?, NULL, ?)").run("agent:main:main", "s1", "Live label [message_id:truncated", 2000);
+  db.prepare("INSERT INTO session_windows VALUES (?, ?, NULL, ?, ?, 'initial')").run("s-old", "agent:main:main", 1000, 1100);
+  db.prepare("INSERT INTO session_windows VALUES (?, ?, NULL, ?, ?, 'reset')").run("s1", "agent:main:main", 2000, 2100);
+  const insert = db.prepare("INSERT INTO transcript_events VALUES (?, ?, ?, ?)");
+  const insertPlain = (sid, seq, value) => insert.run(sid, seq, JSON.stringify(value), null);
+  insertPlain("s-old", 0, { type: "session", id: "s-old", cwd: "/project/old", timestamp: 1000 });
+  insertPlain("s-old", 1, { type: "message", id: "m-old", timestamp: 1050, message: { role: "user", content: "Earlier window question\n[message_id:old-1]" } });
+  insertPlain("s1", 0, { type: "session", id: "s1", cwd: "/project/live", timestamp: "2026-12-20T01:00:00.000Z" });
+  insertPlain("s1", 1, { type: "message", id: "rewound", timestamp: 2010, message: { role: "user", content: "Question in rewound branch" } });
+  const compressed = JSON.stringify({ type: "message", id: "live-q", timestamp: 2020, message: { role: "user", content: "Live question\n[message_id:m-1]" } });
+  insert.run("s1", 2, null, zstdCompressSync(Buffer.from(compressed)));
+  insertPlain("s1", 3, { type: "message", id: "a1", timestamp: 2030, message: { role: "assistant", model: "gpt-5.4", content: [{ type: "text", text: "Answer text" }] } });
+  const longText = "long tool output ".repeat(400);
+  insertPlain("s1", 4, { type: "message", id: "a2", timestamp: 2040, message: { role: "assistant", content: [{ type: "text", text: longText }] } });
+  insert.run("s1", 5, null, null);
+  insert.run("s1", 6, null, null);
+  const active = db.prepare("INSERT INTO session_transcript_active_events VALUES ('s1', ?, ?)");
+  for (const [pos, seq] of [0, 2, 3, 4, 5, 6].entries()) active.run(seq, pos);
+
+  const legacy = (id) => JSON.stringify({ type: "session", id, cwd: "/legacy", timestamp: "2026-12-19T00:00:00Z" }) + "\n" +
+    JSON.stringify({ type: "message", id: `${id}-m`, message: { role: "user", content: `JSONL ${id}` } }) + "\n";
+  fs.writeFileSync(path.join(agentDir, "sessions", "s1.jsonl"), legacy("s1"));
+  fs.writeFileSync(path.join(agentDir, "sessions", "legacy-1.jsonl"), legacy("legacy-1"));
+  fs.writeFileSync(path.join(agentDir, "sessions", "s1.jsonl.deleted.999"), legacy("deleted-copy"));
+
+  const opts = { app: "openclaw", home, env: {} };
+  const listed = await sessions.listSessions(opts);
+  const stored = listed.filter((row) => row.sessionId === "s1");
+  assert.equal(stored.length, 1);
+  assert.ok(stored[0].sourcePath.startsWith("sqlite:"));
+  assert.equal(stored[0].title, "Live label");
+  assert.equal(stored[0].projectDir, "/project/live");
+  assert.ok(!listed.some((row) => row.sessionId === "deleted-copy"));
+  assert.ok(listed.some((row) => row.sessionId === "legacy-1"));
+  const oldWindow = listed.find((row) => row.sessionId === "s-old");
+  assert.equal(oldWindow.title, "Earlier window question");
+
+  const sourcePath = stored[0].sourcePath;
+  const preview = await sessions.readSession({ ...opts, sourcePath, preview: true });
+  assert.equal(preview.messages.some((m) => String(m.content).includes("Question in rewound branch")), false);
+  const userMessage = preview.messages.find((m) => m.role === "user");
+  assert.equal(userMessage.content, "Live question");
+  const longMessage = preview.messages.find((m) => m.contentRef);
+  assert.ok(longMessage);
+  assert.ok(longMessage.content.length < longText.length);
+
+  const blocks = await sessions.readSession({ ...opts, sourcePath, format: "blocks" });
+  const coldEvents = blocks.messages.flatMap((m) => m.blocks || []).filter((b) => b.kind === "cold_storage");
+  assert.equal(coldEvents.length, 1);
+
+  const page = await sessions.readSessionContent({ ...opts, sourcePath, revision: longMessage ? preview.revision : null, ref: longMessage.contentRef.id });
+  assert.equal(page.content, longText);
+
+  const selected = await operations.selected({ ...opts, sessionId: "s1", sourcePath });
+  assert.equal(selected.canDelete, false);
+  assert.equal(selected.deleteReason, "native_openclaw");
+  await assert.rejects(operations.previewDelete({ ...opts, sessionId: "s1", sourcePath, revision: selected.revision }), /native openclaw|Delete this session/i);
+  const legacySelected = await operations.selected({ ...opts, sessionId: "legacy-1", sourcePath: path.join(agentDir, "sessions", "legacy-1.jsonl") });
+  assert.equal(legacySelected.canDelete, true);
+
+  const outsideDb = path.join(root, "outside.sqlite");
+  fs.copyFileSync(dbPath, outsideDb);
+  await assert.rejects(sessions.readSession({ ...opts, sourcePath: `sqlite:${outsideDb}#s1` }), /outside|root|Not a registered/i);
+
+  insertPlain("s1", 7, { type: "message", id: "after", timestamp: 2050, message: { role: "assistant", content: "New append" } });
+  await assert.rejects(sessions.readSessionContent({ ...opts, sourcePath, revision: preview.revision, ref: longMessage.contentRef.id }), /changed|reload/i);
+});

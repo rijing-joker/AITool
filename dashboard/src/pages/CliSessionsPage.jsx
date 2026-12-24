@@ -54,7 +54,8 @@ async function readApi(url, signal) {
 const canDelete = (session) =>
   session.canDelete ??
   (Boolean(session.sourcePath) &&
-    !["agy", "mcode", "dsh", "copilot"].includes(session.appId));
+    !["agy", "mcode", "dsh", "copilot"].includes(session.appId) &&
+    !(session.appId === "openclaw" && session.sourcePath.startsWith("sqlite:")));
 const identity = (session) => ({
   app: session.appId,
   sessionId: session.sessionId,

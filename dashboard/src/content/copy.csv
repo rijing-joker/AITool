@@ -3963,6 +3963,7 @@ clisessions.delete_reason.agy,clisessions,CliSessionsPage,CliSessionsPage,agy,De
 clisessions.delete_reason.mcode,clisessions,CliSessionsPage,CliSessionsPage,mcode,Delete this session in MiniMax Code.,,active
 clisessions.delete_reason.dsh,clisessions,CliSessionsPage,CliSessionsPage,dsh,Delete this session in DeepSeek Harness.,,active
 clisessions.delete_reason.copilot,clisessions,CliSessionsPage,CliSessionsPage,copilot,Delete this session in Copilot CLI.,,active
+clisessions.delete_reason.openclaw,clisessions,CliSessionsPage,CliSessionsPage,openclaw,Delete this session in OpenClaw.,,active
 clisessions.resume,clisessions,CliSessionsPage,CliSessionsPage,resume,Resume,,active
 clisessions.launched,clisessions,CliSessionsPage,CliSessionsPage,launched,Session opened in the terminal,,active
 clisessions.previous_session,clisessions,CliSessionsPage,CliSessionsPage,previous_session,Previous session,,active
@@ -3980,6 +3981,7 @@ clisessions.event.aborted,clisessions,CliSessionsPage,CliSessionsPage,aborted,In
 clisessions.event.compaction,clisessions,CliSessionsPage,CliSessionsPage,compaction,Context compacted,,active
 clisessions.event.model_switch,clisessions,CliSessionsPage,CliSessionsPage,model_switch,Model changed,,active
 clisessions.event.goal,clisessions,CliSessionsPage,SessionReader,goal,Goal,,active
+clisessions.event.cold_storage,clisessions,CliSessionsPage,SessionReader,cold_storage,Archived to cold storage,,active
 clisessions.archive.label,clisessions,CliSessionsPage,CliSessionsPage,archive_label,Archive status,,active
 clisessions.archive.all,clisessions,CliSessionsPage,CliSessionsPage,archive_all,All statuses,,active
 clisessions.archive.active,clisessions,CliSessionsPage,CliSessionsPage,archive_active,Active sessions,,active

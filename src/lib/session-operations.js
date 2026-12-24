@@ -11,14 +11,18 @@ function capabilities(session) {
   const agy = session.appId === "agy" && process.platform === "linux" &&
     ["native-cli", "managed-cli"].includes(session.nativeRootKind) &&
     /[/\\]antigravity-cli[/\\]brain[/\\][a-f0-9-]{36}[/\\]\.system_generated[/\\]logs[/\\]transcript(?:_full)?\.jsonl$/i.test(session.sourcePath || "");
+  const openclawStore = session.appId === "openclaw" &&
+    typeof session.sourcePath === "string" && session.sourcePath.startsWith("sqlite:");
   return {
     canDelete:
-      Boolean(session.sourcePath) && (agy || !BLOCKED_DELETE.has(session.appId)),
-    deleteReason: !agy && BLOCKED_DELETE.has(session.appId)
-      ? `native_${session.appId}`
-      : session.sourcePath
-        ? null
-        : "unavailable",
+      Boolean(session.sourcePath) && (agy || (!BLOCKED_DELETE.has(session.appId) && !openclawStore)),
+    deleteReason: openclawStore
+      ? "native_openclaw"
+      : !agy && BLOCKED_DELETE.has(session.appId)
+        ? `native_${session.appId}`
+        : session.sourcePath
+          ? null
+          : "unavailable",
     canResume: Boolean(session.resumeCommand),
     resumeReason: session.resumeCommand ? null : "no_resume",
     archived: session.archived ?? /(?:^|[\\/])archived_sessions(?:[\\/]|$)/.test(

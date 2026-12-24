@@ -1,10 +1,16 @@
 "use strict";
-// OpenClaw / Copilot transcript mapping follows cc-switch bd487e8 (MIT).
+// OpenClaw / Copilot transcript mapping follows cc-switch bd487e8 (MIT), with
+// OpenClaw live SQLite stores from cc-switch 411687c (#10866).
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { zstdDecompressSync } = require("node:zlib");
 const { nativeBlocks, legacyBlocks } = require("./session-blocks");
 const { normalizeShellOutput } = require("./session-tool-results");
+const { readSqliteJsonRowsAsync } = require("./sqlite-reader");
 const APPS = ["openclaw", "copilot"];
+const OPENCLAW_STORE_FILE = "openclaw-agent.sqlite";
+const MAX_STORE_EVENT_BYTES = 16 * 1024 * 1024;
+const MAX_STORE_EVENTS = 200000;
 const parse = (value) => {
   try {
     return JSON.parse(value);
@@ -59,7 +65,200 @@ async function companion(file, app, validate) {
     throw error;
   }
 }
+const sqliteRef = (file, id) => `sqlite:${file}#${encodeURIComponent(id)}`;
+function splitSqliteRef(source) {
+  if (typeof source !== "string" || !source.startsWith("sqlite:")) return null;
+  const pos = source.lastIndexOf("#");
+  if (pos < 7) throw new Error("Invalid database session reference");
+  const file = source.slice(7, pos);
+  const id = decodeURIComponent(source.slice(pos + 1));
+  if (!id || id.length > 512 || /[\0\r\n]/.test(id) || !path.isAbsolute(file))
+    throw new Error("Invalid database session reference");
+  return { file, id };
+}
+const literal = (value) => `'${String(value).replaceAll("'", "''")}'`;
+const trimmed = (value) =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
+
+async function queryStore(file, sql, validate) {
+  await validate(file);
+  for (const suffix of ["-wal", "-shm"]) {
+    try {
+      await fs.lstat(file + suffix);
+      await validate(file + suffix);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  return readSqliteJsonRowsAsync(file, sql, {
+    readOnly: true,
+    throwOnReadFailure: true,
+    maxBuffer: 128 * 1024 * 1024,
+    label: "OpenClaw",
+  });
+}
+async function storeSchema(file, validate) {
+  const tables = new Set(
+    (await queryStore(file, "SELECT name FROM sqlite_master WHERE type='table'", validate))
+      .map((row) => row.name),
+  );
+  const columns = tables.has("transcript_events")
+    ? new Set((await queryStore(file, "SELECT name FROM pragma_table_info('transcript_events')", validate)).map((row) => row.name))
+    : new Set();
+  const hasZstd = columns.has("event_zstd");
+  const zstd = hasZstd ? "hex(event_zstd) AS event_zstd_hex" : "NULL AS event_zstd_hex";
+  const zstdQualified = hasZstd ? "hex(e.event_zstd) AS event_zstd_hex" : "NULL AS event_zstd_hex";
+  return { tables, zstd, zstdQualified, hasZstd, usable: tables.has("session_windows") && columns.has("event_json") };
+}
+function decodeStoreEvent(row, zstdEnabled) {
+  const json = typeof row.event_json === "string" && row.event_json ? row.event_json : null;
+  if (json == null && (!zstdEnabled || row.event_zstd_hex == null || row.event_zstd_hex === ""))
+    return { archived: true };
+  let text = json;
+  if (text == null) {
+    if (typeof zstdDecompressSync !== "function") return null;
+    const hex = String(row.event_zstd_hex || "");
+    if (!/^[0-9A-Fa-f]*$/.test(hex) || hex.length > MAX_STORE_EVENT_BYTES * 2) return null;
+    try {
+      text = zstdDecompressSync(Buffer.from(hex, "hex"), { maxOutputLength: MAX_STORE_EVENT_BYTES }).toString("utf8");
+    } catch {
+      return null;
+    }
+  }
+  if (text.length > MAX_STORE_EVENT_BYTES) return null;
+  const value = parse(text);
+  return value && typeof value === "object" ? { value } : null;
+}
+function contentText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((part) => part && typeof part === "object" && !part.thought && !["tool", "thinking", "reasoning", "toolCall", "tool_use"].includes(part.type))
+    .map((part) => (typeof part.text === "string" ? part.text : typeof part.content === "string" ? part.content : ""))
+    .filter(Boolean)
+    .join("\n");
+}
+function stripMessageId(text) {
+  return text.replace(/\n\[message_id:[^\n]*\]\s*$/, "");
+}
+function headMetadata(values, name, fallbackName) {
+  let cwd = null, createdAt = null, firstUser = null, firstText = null;
+  for (const value of values) {
+    if (createdAt == null) createdAt = time(value.timestamp);
+    if (value.type === "session") {
+      cwd ||= typeof value.cwd === "string" && value.cwd ? value.cwd : null;
+    } else if (value.type === "message" && value.message && typeof value.message === "object") {
+      const cleaned = stripMessageId(contentText(value.message.content)).trim();
+      if (!cleaned) continue;
+      if (!firstUser && value.message.role === "user") firstUser = cleaned;
+      if (!firstText) firstText = cleaned;
+    }
+  }
+  const cut = typeof name === "string" ? name.lastIndexOf(" [message_id:") : -1;
+  const trimmedName = typeof name === "string" ? (cut >= 0 ? name.slice(0, cut) : name).trim() || null : null;
+  const label = trimmedName || trimmed(fallbackName);
+  return {
+    title: (label || firstUser || (cwd ? path.basename(cwd) : null) || null)?.slice(0, 80) || null,
+    summary: firstText ? firstText.slice(0, 160) : null,
+    cwd,
+    createdAt,
+  };
+}
+async function listOpenclawStore(db, validate) {
+  const schema = await storeSchema(db, validate);
+  if (!schema.usable) return [];
+  const windows = await queryStore(
+    db,
+    "SELECT * FROM session_windows w WHERE EXISTS (SELECT 1 FROM transcript_events e WHERE e.session_id = w.session_id) LIMIT 5000",
+    validate,
+  );
+  if (!windows.length) return [];
+  const nodes = schema.tables.has("session_nodes")
+    ? await queryStore(db, "SELECT * FROM session_nodes LIMIT 20000", validate)
+    : [];
+  const nodeByKey = new Map(nodes.filter((n) => n?.session_key != null).map((n) => [String(n.session_key), n]));
+  const ids = windows.map((w) => w.session_id).filter((id) => id != null && String(id) !== "").map(String);
+  const heads = new Map(ids.map((id) => [id, []]));
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200).map(literal).join(",");
+    const rows = await queryStore(
+      db,
+      `SELECT session_id, seq, event_json, ${schema.zstd} FROM (SELECT session_id, seq, event_json, event_zstd, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY seq) AS rn FROM transcript_events WHERE session_id IN (${chunk})) WHERE rn <= 10 ORDER BY session_id, seq`,
+      validate,
+    );
+    for (const row of rows) {
+      const decoded = decodeStoreEvent(row, schema.hasZstd);
+      const bucket = heads.get(String(row.session_id));
+      if (decoded?.value && bucket) bucket.push(decoded.value);
+    }
+  }
+  const result = [];
+  for (const w of windows) {
+    if (w.session_id == null) continue;
+    const id = String(w.session_id);
+    const node = nodeByKey.get(String(w.session_key));
+    const current = node && String(node.current_session_id) === id ? node : null;
+    const head = headMetadata(heads.get(id) || [], current ? trimmed(current.label) : null, current ? current.display_name : w.display_name);
+    result.push({
+      appId: "openclaw",
+      sessionId: id,
+      sourcePath: sqliteRef(db, id),
+      title: head.title,
+      summary: head.summary,
+      projectDir: head.cwd,
+      createdAt: head.createdAt ?? time(w.created_at),
+      lastActiveAt: time(current?.last_activity_at) ?? time(w.updated_at) ?? time(w.created_at) ?? head.createdAt,
+      resumeCommand: null,
+    });
+  }
+  return result;
+}
+async function readOpenclawStore(db, sessionId, validate) {
+  const schema = await storeSchema(db, validate);
+  if (!schema.usable) return { messages: [], usage: null };
+  let active = false;
+  if (schema.tables.has("session_transcript_active_events")) {
+    const rows = await queryStore(db, `SELECT EXISTS(SELECT 1 FROM session_transcript_active_events WHERE session_id = ${literal(sessionId)}) AS present`, validate);
+    active = Number(rows[0]?.present) > 0;
+  }
+  const rows = active
+    ? await queryStore(db, `SELECT e.seq, e.event_json, ${schema.zstdQualified} FROM session_transcript_active_events a JOIN transcript_events e ON e.session_id = a.session_id AND e.seq = a.event_seq WHERE a.session_id = ${literal(sessionId)} ORDER BY a.active_position LIMIT ${MAX_STORE_EVENTS}`, validate)
+    : await queryStore(db, `SELECT seq, event_json, ${schema.zstd} FROM transcript_events WHERE session_id = ${literal(sessionId)} ORDER BY seq LIMIT ${MAX_STORE_EVENTS}`, validate);
+  const values = [];
+  let archivedId = null;
+  for (const row of rows) {
+    const decoded = decodeStoreEvent(row, schema.hasZstd);
+    if (!decoded) continue;
+    if (decoded.archived) {
+      if (!archivedId) {
+        archivedId = `openclaw-cold-storage-${row.seq ?? values.length}`;
+        values.push({ type: "compaction", id: archivedId, summary: "" });
+      }
+      continue;
+    }
+    values.push(decoded.value);
+  }
+  const folded = foldOpenclaw(values);
+  if (archivedId) {
+    const notice = folded.messages.find((message) => message.id === archivedId);
+    if (notice) {
+      notice.blocks = [{ type: "event", kind: "cold_storage", text: "" }];
+      notice.injected = true;
+    }
+  }
+  return folded;
+}
 async function validateSource(app, source, home, env, validate) {
+  const ref = app === "openclaw" ? splitSqliteRef(source) : null;
+  if (ref) {
+    const valid = roots(app, home, env).some((root) => {
+      const parts = path.relative(root, ref.file).split(path.sep);
+      return parts.length === 3 && parts[1] === "agent" && parts[2] === OPENCLAW_STORE_FILE;
+    });
+    if (!valid) throw new Error("Not a registered session transcript");
+    await validate(ref.file);
+    return;
+  }
   if (!path.isAbsolute(source))
     throw new Error("Session path must be absolute");
   const valid = roots(app, home, env).some((root) => {
@@ -74,6 +273,19 @@ async function validateSource(app, source, home, env, validate) {
   await validate(source);
 }
 async function dependencies(app, source, validate) {
+  const ref = app === "openclaw" ? splitSqliteRef(source) : null;
+  if (ref) {
+    const files = [await validate(ref.file)];
+    for (const suffix of ["-wal", "-shm"]) {
+      try {
+        await fs.lstat(ref.file + suffix);
+        files.push(await validate(ref.file + suffix));
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+    return files.sort();
+  }
   const files = [await validate(source)];
   const sidecar = path.join(
     path.dirname(source),
@@ -87,28 +299,31 @@ async function dependencies(app, source, validate) {
   }
   return files.sort();
 }
+function foldOpenclaw(values) {
+  const folded = require("./session-sources").fold("pi", values);
+  for (const message of folded.messages)
+    if (message.role === "user") {
+      message.content = message.content.replace(
+        /\n\[message_id:[^\n]*\]\s*$/,
+        "",
+      );
+      message.blocks = (message.blocks || legacyBlocks(message)).map(
+        (block) =>
+          block.type === "text"
+            ? {
+                ...block,
+                text: block.text.replace(/\n\[message_id:[^\n]*\]\s*$/, ""),
+              }
+            : block,
+      );
+    }
+  return folded;
+}
 async function read(app, source, validate) {
+  const ref = app === "openclaw" ? splitSqliteRef(source) : null;
+  if (ref) return readOpenclawStore(ref.file, ref.id, validate);
   const rows = await document(source, validate);
-  if (app === "openclaw") {
-    const folded = require("./session-sources").fold("pi", rows);
-    for (const message of folded.messages)
-      if (message.role === "user") {
-        message.content = message.content.replace(
-          /\n\[message_id:[^\n]*\]\s*$/,
-          "",
-        );
-        message.blocks = (message.blocks || legacyBlocks(message)).map(
-          (block) =>
-            block.type === "text"
-              ? {
-                  ...block,
-                  text: block.text.replace(/\n\[message_id:[^\n]*\]\s*$/, ""),
-                }
-              : block,
-        );
-      }
-    return folded;
-  }
+  if (app === "openclaw") return foldOpenclaw(rows);
   const messages = [];
   let pending = null;
   for (const event of rows) {
@@ -183,6 +398,9 @@ async function read(app, source, validate) {
 }
 async function list(app, home, env, validate) {
   const files = [];
+  const fileAgent = new Map();
+  const storeIds = new Map();
+  const sessions = [];
   const entries = async (dir) => {
     try {
       await validate(dir);
@@ -197,14 +415,27 @@ async function list(app, home, env, validate) {
       if (!entry.isDirectory()) continue;
       if (app === "copilot")
         files.push(path.join(root, entry.name, "events.jsonl"));
-      else
-        for (const item of await entries(
-          path.join(root, entry.name, "sessions"),
-        ))
-          if (item.isFile() && item.name.endsWith(".jsonl"))
-            files.push(path.join(root, entry.name, "sessions", item.name));
+      else {
+        const agentDir = path.join(root, entry.name);
+        const db = path.join(agentDir, "agent", OPENCLAW_STORE_FILE);
+        try {
+          if ((await fs.lstat(db)).isFile()) {
+            await validate(db);
+            const stored = await listOpenclawStore(db, validate);
+            sessions.push(...stored);
+            storeIds.set(agentDir, new Set(stored.map((row) => row.sessionId)));
+          }
+        } catch {
+          // Unreadable or legacy stores still fall back to JSONL transcripts.
+        }
+        for (const item of await entries(path.join(agentDir, "sessions")))
+          if (item.isFile() && item.name.endsWith(".jsonl") && !item.name.includes(".jsonl.deleted.")) {
+            const sourcePath = path.join(agentDir, "sessions", item.name);
+            files.push(sourcePath);
+            fileAgent.set(sourcePath, agentDir);
+          }
+      }
     }
-  const sessions = [];
   for (const sourcePath of files)
     try {
       const records = await document(sourcePath, validate),
@@ -221,6 +452,7 @@ async function list(app, home, env, validate) {
             ".jsonl",
           ),
       );
+      if (storeIds.get(fileAgent.get(sourcePath))?.has(sessionId)) continue;
       const transcript = await read(app, sourcePath, validate);
       const first = transcript.messages.find(
         (row) => row.role === "user" && !row.injected && row.content?.trim(),

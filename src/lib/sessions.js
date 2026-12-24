@@ -83,8 +83,8 @@ async function transcriptRevision(app, files) {
   const stats = await Promise.all(files.map(async file => {
     const stat = await fsp.stat(file);
     // SQLite readers update SHM read marks themselves. Its identity and extent
-    // participate in AGY revisions; authoritative DB/WAL retain full stamps.
-    if (app === "agy" && file.endsWith("-shm")) return [file, stat.dev, stat.ino, stat.size];
+    // participate in revisions; authoritative DB/WAL retain full stamps.
+    if ((app === "agy" || app === "openclaw") && file.endsWith("-shm")) return [file, stat.dev, stat.ino, stat.size];
     return [file, stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs];
   }));
   return createHash("sha256").update(JSON.stringify([app, stats])).digest("hex");

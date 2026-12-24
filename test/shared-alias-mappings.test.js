@@ -5,7 +5,7 @@ const config = require("../src/lib/proxy/config");
 const undici = require("undici");
 const aliases = require("../src/lib/proxy/alias-config");
 
-function fixture(t, initial) {
+function fixture(t, initial, providers = ["codex", "claude"]) {
   let state = structuredClone(initial);
   const writes = [];
   let onWrite = null;
@@ -19,7 +19,7 @@ function fixture(t, initial) {
       if (onRead) onRead(state);
       return { ok: true, data: structuredClone(state), etag: '"fixture"' };
     }
-    if (route.endsWith("/credentials")) return { ok: true, data: { files: [{ provider: "codex" }, { provider: "claude" }] } };
+    if (route.endsWith("/credentials")) return { ok: true, data: { files: providers.map(provider => ({ provider })) } };
     if (route.includes("/model-definitions/")) return { ok: true, data: { models: ["model-a", "model-b"].map((id) => ({ id, reasoning_levels: ["low", "high"] })) } };
     if (method === "PUT") {
       assert.equal(options.ifMatch, '"fixture"');
@@ -195,4 +195,39 @@ test("Ultra Fast alias round-trips separately from Fast and Standard removes onl
   const state = await aliases.loadState();
   assert.equal(state.speedEntries.some(row => row.alias === "private"), false);
   assert.equal(state.thinkingEntries.find(row => row.alias === "private").effort, "high");
+});
+
+test("Codex OAuth speed tiers follow Responses compaction across edit, rename, shared ownership and deletion", async t => {
+  const f = fixture(t, base());
+  const tierRules = () => f.state.requests.payload.override?.filter(rule => rule.params.service_tier) || [];
+  const expected = (name, enabled = true) => [{ name, protocol: "codex" },
+    ...(enabled ? [{ name, protocol: "openai-response", "from-protocol": "responses" }] : [])];
+  const oauth = async alias => (await aliases.loadState()).speedEntries.find(row => row.kind === "codex-oauth" && row.alias === alias);
+  await aliases.createAlias({ alias: "rapid", sourceId: "codex-oauth:model-a", effort: "high", serviceTier: "priority" });
+  assert.deepEqual(tierRules(), [{ models: expected("rapid"), params: { service_tier: "priority" } }]);
+  assert.equal(f.state.requests.payload.override.find(rule => rule.params["reasoning.effort"]).models.length, 1);
+  const other = { models: [{ name: "unrelated", protocol: "codex" }], params: { service_tier: "priority", custom: true } };
+  f.state.requests.payload.override.push(other);
+  await aliases.createAlias(await editArgs(await oauth("rapid"), { alias: "fast-lane", serviceTier: "ultrafast" }));
+  assert.deepEqual(tierRules(), [other, { models: expected("fast-lane"), params: { service_tier: "ultrafast" } }]);
+  const relay = (await aliases.loadState()).baseSources.find(row => row.kind === "openai-compatible");
+  await aliases.createAlias({ alias: "fast-lane", sourceId: relay.id });
+  assert.deepEqual(tierRules()[1].models, expected("fast-lane", false));
+  const shared = (await aliases.loadState()).thinkingEntries.find(row => row.alias === "fast-lane" && row.kind === "openai-compatible");
+  await aliases.deleteAlias(shared);
+  assert.deepEqual(tierRules()[1].models, expected("fast-lane"));
+  await aliases.deleteAlias(await oauth("fast-lane"));
+  assert.deepEqual(tierRules(), [other]);
+});
+
+test("GitHub Copilot credentials offer plain OAuth aliases only", async t => {
+  const f = fixture(t, base(), ["github-copilot"]);
+  const state = await aliases.loadState();
+  const source = state.baseSources.find(row => row.id === "copilot-oauth:model-b");
+  assert.equal(source.provider, "GitHub Copilot OAuth");
+  for (const rows of [state.thinkingSources, state.speedSources]) assert.ok(!rows.some(row => row.id === source.id));
+  await assert.rejects(aliases.createAlias({ alias: "pilot-test", sourceId: source.id, effort: "high" }), /not supported/);
+  await aliases.createAlias({ alias: "pilot-test", sourceId: source.id });
+  assert.deepEqual(f.state.oauth["model-alias"].copilot, [{ name: "model-b", alias: "pilot-test", fork: true }]);
+  assert.equal(f.state.requests, undefined);
 });

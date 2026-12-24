@@ -158,7 +158,29 @@ function createMappingService(h) {
   function protocols(root, native, alias) {
     return new Set(inventory(root, native).filter((node) => lower(node.identity.client) === lower(alias)).map((node) => node.protocol));
   }
+  // EasyCLIProxyAPI ca7a97c. Responses compaction uses openai-response
+  // even for Codex OAuth. Only change a standalone tier rule that matches
+  // our generated shape. Never affect a same-name compatibility route.
+  function compactTier(root, native, alias, detach = false) {
+    const rules = root.payload?.override;
+    if (!Array.isArray(rules)) return;
+    const owners = inventory(root, native).filter(node => lower(node.identity.client) === lower(alias));
+    const oauth = owners.some(node => node.kind === "codex-oauth");
+    if (!oauth && !detach) return;
+    const enabled = !detach && !owners.some(node => node.location.section === "openai-compatibility");
+    for (const rule of rules) {
+      if (!rule || Object.keys(rule).length !== 2 || !Array.isArray(rule.models)
+          || Object.keys(rule.params || {}).length !== 1 || !["priority", "ultrafast"].includes(rule.params.service_tier)) continue;
+      const name = rule.models[0]?.name;
+      if (lower(name) !== lower(alias)) continue;
+      const normal = { name, protocol: "codex" };
+      const compact = { name, protocol: "openai-response", "from-protocol": "responses" };
+      if (enabled && equal(rule.models, [normal])) rule.models.push(compact);
+      if (!enabled && equal(rule.models, [normal, compact])) rule.models.pop();
+    }
+  }
   function clearOptions(root, native, alias, protocol) {
+    if (protocol === "codex") compactTier(root, native, alias, true);
     const active = protocols(root, native, alias);
     active.add(protocol);
     // A legacy unscoped rule can serve multiple protocols. Split that selector
@@ -191,9 +213,11 @@ function createMappingService(h) {
     const root = snapshot.legacy, native = snapshot.nativeApiKeys;
     const originalAlias = deleting ? payload.alias : payload.originalAlias;
     const original = originalAlias ? resolveMapping(root, native, payload, h.existingAliasModelId(originalAlias, "Alias model"), true, deleting) : null;
+    if (original?.kind === "codex-oauth") compactTier(root, native, original.identity.client, true);
     if (deleting) {
       original.owner.models.splice(original.modelIndex, 1);
       if (!protocols(root, native, original.identity.client).has(original.protocol)) clearOptions(root, native, original.identity.client, original.protocol);
+      compactTier(root, native, original.identity.client);
       return;
     }
     const alias = original && lower(payload.alias) === lower(originalAlias)
@@ -241,6 +265,8 @@ function createMappingService(h) {
       if (effort) h.appendAliasPayloadOverride(root, alias, source.protocol, h.insertThinkingEffortParams(source, effort));
       if (fast) h.appendAliasPayloadOverride(root, alias, source.protocol, { service_tier: serviceTier });
     }
+    if (original && lower(originalAlias) !== lower(alias)) compactTier(root, native, originalAlias);
+    compactTier(root, native, alias);
   }
 
   function sections(snapshot) {

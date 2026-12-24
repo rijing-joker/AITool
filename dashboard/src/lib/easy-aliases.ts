@@ -277,6 +277,7 @@ export const usableModelAlias = (value: string | undefined | null): string => {
 };
 
 export const thinkingAliasSourceKindLabel = (kind: string) => {
+  if (kind === "copilot-oauth") return "GitHub Copilot OAuth";
   if (kind === "codex-oauth") return "Codex OAuth";
   if (kind === "antigravity-oauth") return "Antigravity OAuth";
   if (kind === "claude-oauth") return "Claude OAuth";

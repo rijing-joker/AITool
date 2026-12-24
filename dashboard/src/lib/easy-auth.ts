@@ -93,6 +93,7 @@ export const normalizeAuthFilePriorityInput = (value: string): number | null => 
 
 const normalizeOAuthProvider = (value: string) => {
   const provider = value.trim().toLowerCase();
+  if (provider === "github-copilot" || provider === "github_copilot") return "copilot";
   if (provider === "cognition") return "devin";
   if (provider === "anthropic") return "claude";
   if (provider === "anti-gravity") return "antigravity";
@@ -109,6 +110,7 @@ export const oauthModelProvidersFromAuthFiles = (files: AuthFileRecord[]): strin
 
 export const providerKeyForFile = (file: AuthFileRecord) => {
   const value = readString(file, "provider", "type", "account_type").toLowerCase();
+  if (value === "github-copilot" || value === "github_copilot") return "copilot";
   if (value === "cognition") return "devin";
   if (value === "google_ultra" || value === "googleultra") return "google-ultra";
   return value === "anthropic" ? "claude" : value === "anti-gravity" ? "antigravity" : value;
@@ -120,6 +122,7 @@ export const providerLabelForFile = (file: AuthFileRecord) => {
   if (value === "anti-gravity") return "Antigravity";
   if (value === "google-ultra" || value === "google_ultra" || value === "googleultra") return "Google AI Ultra";
   if (value === "xai") return "xAI";
+  if (["copilot", "github-copilot", "github_copilot"].includes(value)) return "GitHub Copilot";
   if (value === "cognition") return "Devin";
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : text("proxy.creds.unknownProvider");
 };
@@ -564,6 +567,8 @@ export type AuthFileHealth = {
   message: string;
   status: string;
   disabled: boolean;
+  suspension?: "current" | "historical";
+  appealUrl?: string;
 };
 
 const reasonKeys: Record<string, string> = {
@@ -578,6 +583,7 @@ const reasonKeys: Record<string, string> = {
   transient_error: "proxy.creds.health.reason.upstream",
   token_expired: "proxy.creds.health.reason.tokenExpired",
   refresh_outcome_unknown: "proxy.creds.health.reason.refreshRecovery",
+  tos_violation: "proxy.creds.health.reason.tosViolation",
 };
 
 export function cooldownReasonKey(reason: string): string {
@@ -654,13 +660,33 @@ const messageReasons: Record<string, string> = {
   "transient upstream error": "transient_error",
 };
 
+function appealUrlFor(file: Record<string, unknown>) {
+  const raw = readString(file, "tos_appeal_url").trim();
+  if (!/^https:\/\//i.test(raw) || /[\\\x00-\x20]/.test(raw)) return;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "https:" && url.hostname && !url.username && !url.password) return url.href;
+  } catch { /* No link for malformed provider metadata. */ }
+}
+
 export function authFileHealth(file: Record<string, unknown>): AuthFileHealth {
   const status = readString(file, "status").toLowerCase();
   const rawMessage = readString(file, "status_message", "statusMessage");
   const message = healthyMessages.has(rawMessage.toLowerCase()) ? "" : rawMessage;
   const disabled = readBoolean(file, "disabled") || status === "disabled";
   const base = { status, message, disabled };
-  if (disabled) return { ...base, label: "proxy.creds.status.disabled", tone: "neutral" };
+  if (disabled) {
+    const appealUrl = appealUrlFor(file);
+    if (message.trim().toLowerCase() === "tos_violation") {
+      return { ...base, message: "", label: "proxy.creds.health.reason.tosViolation", tone: "warning", suspension: "current", appealUrl };
+    }
+    // The link persists after reload or manual disable. It cannot prove the
+    // current state without the live marker from the answering core.
+    if (!message && appealUrl) {
+      return { ...base, label: "proxy.creds.health.reason.tosHistorical", tone: "neutral", suspension: "historical" };
+    }
+    return { ...base, label: "proxy.creds.status.disabled", tone: "neutral" };
+  }
   if (readBoolean(file, "unavailable") || status === "error") {
     const marker = message.toLowerCase();
     const reason = Object.prototype.hasOwnProperty.call(messageReasons, marker) ? messageReasons[marker] : marker;

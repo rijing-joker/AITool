@@ -2046,5 +2046,8 @@
   "pswitch.mcp.defaults.title": "ツールの既定引数（Hub のみ）",
   "pswitch.mcp.defaults.example": "例 {\"search\": {\"limit\": 10}}",
   "pswitch.mcp.defaults.hint": "ツール名をキーにした JSON を入力してください。Hub は定義に合う未指定の引数だけを補います。空欄にすると削除できます。秘密情報を入力しないでください。",
-  "pswitch.mcp.defaults.invalid": "各ツール名に引数のオブジェクトを指定した JSON を入力してください。"
+  "pswitch.mcp.defaults.invalid": "各ツール名に引数のオブジェクトを指定した JSON を入力してください。",
+  "proxy.creds.health.reason.tosViolation": "利用規約違反によりプロバイダーが停止しました",
+  "proxy.creds.health.reason.tosHistorical": "無効 · 過去に停止履歴があります",
+  "proxy.creds.health.appeal": "申し立てページを開く"
 }

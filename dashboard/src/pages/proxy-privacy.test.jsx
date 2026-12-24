@@ -144,3 +144,16 @@ it("masks a newly imported project before the account list refreshes", async () 
   expect(showToast.mock.calls.at(-1)[0]).not.toContain(email);
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ content, name: file.name });
 });
+
+it("shows an active suspension with a safe appeal action, without exposing provider link text", async () => {
+  const file = { name: "google-alice.json", provider: "antigravity", source: "file", disabled: true,
+    status_message: "tos_violation", tos_appeal_url: "https://example.test/request", tos_appeal_url_text: "alice@example.com" };
+  vi.spyOn(managementApi, "get").mockImplementation(async route => route === "/auth-files" ? { files: [file] } : {});
+  setProxyPrivacy(true);
+  const { container } = render(<AuthFilesTab />);
+  const appeal = await screen.findByRole("link", { name: "proxy.creds.health.appeal" });
+  expect(appeal).toHaveAttribute("href", file.tos_appeal_url);
+  expect(appeal).toHaveAttribute("rel", "noopener noreferrer");
+  expect(container).toHaveTextContent("proxy.creds.health.reason.tosViolation");
+  expect(container.textContent).not.toContain("alice@example.com");
+});

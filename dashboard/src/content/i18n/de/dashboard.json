@@ -2057,5 +2057,8 @@
   "pswitch.mcp.defaults.title": "Standardargumente für Tools (nur Hub)",
   "pswitch.mcp.defaults.example": "Beispiel {\"search\": {\"limit\": 10}}",
   "pswitch.mcp.defaults.hint": "Toolnamen dienen als Schlüssel. Der Hub ergänzt nur fehlende, zum Schema passende Argumente. Zum Löschen das Feld leeren. Keine vertraulichen Daten eingeben.",
-  "pswitch.mcp.defaults.invalid": "Geben Sie ein JSON-Objekt mit einem Argumentobjekt pro Tool ein."
+  "pswitch.mcp.defaults.invalid": "Geben Sie ein JSON-Objekt mit einem Argumentobjekt pro Tool ein.",
+  "proxy.creds.health.reason.tosViolation": "Vom Anbieter wegen Verstoßes gegen die Nutzungsbedingungen gesperrt",
+  "proxy.creds.health.reason.tosHistorical": "Deaktiviert · Frühere Sperre vermerkt",
+  "proxy.creds.health.appeal": "Einspruchsseite öffnen"
 }

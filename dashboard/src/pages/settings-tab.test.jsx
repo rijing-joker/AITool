@@ -40,6 +40,7 @@ it("saving one section preserves another section's dirty values and can save the
   fireEvent.click(screen.getAllByRole("button", { name: "proxy.action.save_config" })[0]);
   await screen.findByText("proxy.settings.sectionSaved");
   expect(fields["server.port"]).toBe(8320);
+  expect(JSON.parse(fetch.mock.calls.find(([, opts]) => opts?.method === "PATCH")[1].body).fields).toEqual({ "server.port": 8320 });
   expect(retry).toHaveValue("5");
   expect(fields["routing.retry.request-retry"]).toBe(0);
   fireEvent.click(screen.getAllByRole("button", { name: "proxy.action.save_config" })[1]);

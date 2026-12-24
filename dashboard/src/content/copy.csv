@@ -4583,3 +4583,6 @@ pswitch.mcp.defaults.title,shared,*,UpstreamIntegration,title,Default tool argum
 pswitch.mcp.defaults.hint,shared,*,UpstreamIntegration,hint,Use tool names as keys. The Hub fills missing arguments that match the current schema. Explicit values always win. Leave this empty to clear defaults. Keep secrets out.,,active
 pswitch.mcp.defaults.example,shared,*,UpstreamIntegration,example,"Example {""search"": {""limit"": 10}}",,active
 pswitch.mcp.defaults.invalid,shared,*,UpstreamIntegration,invalid,Enter a JSON object with an argument object for each tool.,,active
+proxy.creds.health.reason.tosViolation,shared,*,UpstreamIntegration,tosViolation,Suspended by the provider for a terms violation,,active
+proxy.creds.health.reason.tosHistorical,shared,*,UpstreamIntegration,tosHistorical,Disabled · Previous suspension recorded,,active
+proxy.creds.health.appeal,shared,*,UpstreamIntegration,appeal,Open appeal page,,active

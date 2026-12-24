@@ -22,6 +22,7 @@ const OAUTH_ALIAS_CHANNELS = [
   { key: "antigravity", provider: "Antigravity OAuth", kind: "antigravity-oauth", protocol: "antigravity", supportsReasoning: true, supportsFast: false, forceMapping: true },
   { key: "claude", provider: "Claude OAuth", kind: "claude-oauth", protocol: "claude", supportsReasoning: true, supportsFast: false, forceMapping: false },
   { key: "codex", provider: "Codex OAuth", kind: "codex-oauth", protocol: "codex", supportsReasoning: true, supportsFast: true, forceMapping: false },
+  { key: "copilot", provider: "GitHub Copilot OAuth", kind: "copilot-oauth", protocol: "openai", supportsReasoning: false, supportsFast: false, forceMapping: false },
   { key: "kimi", provider: "Kimi OAuth", kind: "kimi-oauth", protocol: "openai", supportsReasoning: true, supportsFast: false, forceMapping: false },
   { key: "devin", provider: "Devin OAuth", kind: "devin-oauth", protocol: "interactions", supportsReasoning: false, supportsFast: false, forceMapping: false },
   { key: "xai", provider: "xAI OAuth", kind: "xai-oauth", protocol: "codex", supportsReasoning: true, supportsFast: false, forceMapping: false },
@@ -269,7 +270,8 @@ async function fetchOauthDefinitions() {
   for (const channel of OAUTH_ALIAS_CHANNELS) {
     if (active && !active.has(channel.key)) continue;
     const models = await fetchChannelDefinitions(channel.key).catch(() => null);
-    if (models) definitions.push({ channel, models });
+    if (models) definitions.push({ channel, models: channel.supportsReasoning
+      ? models : models.map(model => ({ ...model, reasoningLevels: [] })) });
   }
   return definitions;
 }
@@ -297,6 +299,7 @@ function normalizeOauthAliasChannel(value) {
     case "antigravity": case "anti-gravity": return "antigravity";
     case "claude": case "anthropic": return "claude";
     case "codex": return "codex";
+    case "copilot": case "github-copilot": return "copilot";
     case "kimi": case "moonshot": return "kimi";
     case "devin": case "cognition": return "devin";
     case "xai": case "x-ai": case "grok": return "xai";

@@ -66,7 +66,8 @@ function readFields(doc) {
 }
 function invalid(path) { return Object.assign(new Error(`Invalid config field: ${path}`), { code: "PROXY_CONFIG_FIELD_INVALID", field: path, statusCode: 400 }); }
 function normalize(path, supplied) {
-  const spec = definitions[path]; if (!spec) throw invalid(path);
+  if (!Object.hasOwn(definitions, path)) throw invalid(path);
+  const spec = definitions[path];
   if (supplied === null) return null;
   let value = supplied;
   if (["string", "duration", "enum"].includes(spec.type)) {
@@ -92,7 +93,7 @@ function applyPatch(doc, fields) {
   if (!fields || typeof fields !== "object" || Array.isArray(fields) || Object.keys(fields).length > 128) throw invalid("fields");
   const values = new Map();
   for (const [key, supplied] of Object.entries(fields)) {
-    const path = aliases[key] || key, value = normalize(path, supplied);
+    const path = Object.hasOwn(aliases, key) ? aliases[key] : key, value = normalize(path, supplied);
     if (values.has(path) && JSON.stringify(values.get(path)) !== JSON.stringify(value)) throw invalid(path);
     values.set(path, value);
   }
@@ -104,4 +105,51 @@ function applyPatch(doc, fields) {
   }
   return next;
 }
-module.exports = { definitions, aliases, validDuration, readFields, applyPatch };
+
+// v8 PATCH recursively merges objects, retains null and replaces lists. A
+// reset therefore needs DELETE. Do those first and keep their old values
+// for a single conditional rollback if a later operation fails. No full
+// document is ever sent back or replayed against a newer external revision.
+async function saveFields(request, snapshot, fields) {
+  const current = snapshot.data;
+  const next = applyPatch(current, fields);
+  const before = readFields(current), after = readFields(next);
+  const patch = {}, undo = {}, removals = [];
+  for (const key of Object.keys(definitions)) {
+    if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
+    if (after[key] === undefined) removals.push(key);
+    else set(patch, key, after[key]);
+  }
+
+  const route = "/v8/management/config";
+  const strong = etag => typeof etag === "string" && /^"[^"\r\n]+"$/.test(etag);
+  let etag = snapshot.etag;
+  const conflict = () => ({ ok: false, status: 412, error: "PROXY_CONFIG_CONFLICT" });
+  async function write(method, suffix, body) {
+    if (!strong(etag)) return conflict();
+    const result = await request(method, route + suffix, { ifMatch: etag, ...(body ? { body } : {}) });
+    if (!result.ok) {
+      if (Object.keys(undo).length) {
+        const rollback = await request("PATCH", route, { body: undo, ifMatch: etag });
+        if (!rollback.ok) return conflict();
+        // A successful rollback can still change the file's byte revision.
+        return { ...result, etag: rollback.etag };
+      }
+      return result;
+    }
+    etag = result.etag;
+    if (!strong(etag)) return conflict();
+    return null;
+  }
+  for (const key of removals) {
+    const failed = await write("DELETE", "/" + key.replaceAll(".", "/"));
+    if (failed) return failed;
+    set(undo, key, before[key]);
+  }
+  if (Object.keys(patch).length) {
+    const failed = await write("PATCH", "", patch);
+    if (failed) return failed;
+  }
+  return { ok: true, etag, fields: after };
+}
+module.exports = { saveFields, definitions, aliases, validDuration, readFields, applyPatch };

@@ -29,6 +29,19 @@ async function fixture(t, initialDocument = 'server:\n  port: 8318\nrouting:\n  
         assert.equal(req.headers["content-type"], "application/yaml");
         assert.equal(typeof YAML.parse(body), "object");
         document = body;
+      } else if (req.method === "PATCH" && req.url === "/v8/management/config") {
+        const doc = YAML.parseDocument(document);
+        const merge = (parts, node) => {
+          if (node && typeof node === "object" && !Array.isArray(node)) {
+            for (const [key, value] of Object.entries(node)) merge([...parts, key], value);
+          } else doc.setIn(parts, node);
+        };
+        merge([], JSON.parse(body));
+        document = doc.toString();
+      } else if (req.method === "DELETE") {
+        const doc = YAML.parseDocument(document);
+        doc.deleteIn(req.url.split("/").slice(4));
+        document = doc.toString();
       } else {
         const doc = YAML.parse(document);
         doc.access = { ...doc.access, "api-keys": JSON.parse(body) };
@@ -92,6 +105,11 @@ test("structured saves use conditional core writes and retain unrelated configur
   assert.equal(saved.status, 200);
   assert.equal(f.document().routing.strategy, "round-robin");
   assert.equal(saved.data.fields["server.port"], 8330);
+  const change = f.calls.at(-1);
+  assert.equal(change.path, "/v8/management/config");
+  assert.equal(change.method, "PATCH");
+  assert.deepEqual(JSON.parse(change.body), { server: { port: 8330 } });
+  assert.doesNotMatch(change.body, /fixture-key/);
   assert.equal((await f.request("config-fields", "PATCH", { fields: { "server.port": 8340 }, etag: loaded.etag })).status, 412);
   assert.equal((await f.request("config-fields", "PATCH", { fields: { "constructor.prototype.polluted": true }, etag: saved.data.etag })).status, 400);
   f.race();
@@ -174,4 +192,39 @@ test("Copilot connects native v8 client keys and uses a server-fetched catalog",
   const result = await f.request("copilot/connect", "POST", { client: "vscode", apiKey: "client-fixture", model: "real-model", models: [{ id: "untrusted" }] });
   assert.equal(result.status, 200);
   assert.equal(result.data.configured, true);
+});
+
+test("setting resets delete only existing fields and carry each confirmed ETag into subsequent operations", async t => {
+  const f = await fixture(t);
+  const loaded = (await f.request("config-fields")).data;
+  const change = await f.request("config-fields", "PATCH", { etag: loaded.etag,
+    fields: { "routing.strategy": null, "requests.proxy-url": null, "server.port": 9010, debug: true } });
+  assert.equal(change.status, 200);
+  const writes = f.calls.filter(call => call.method !== "GET");
+  assert.deepEqual(writes.map(c => c.path), ["/v8/management/config/routing/strategy", "/v8/management/config"]);
+  assert.equal(writes[0].method, "DELETE");
+  assert.equal(writes[0].headers["if-match"], loaded.etag);
+  assert.notEqual(writes[1].headers["if-match"], loaded.etag);
+  assert.deepEqual(JSON.parse(writes[1].body), { server: { port: 9010 }, observability: { logs: { debug: true } } });
+  assert.equal(f.document().routing.strategy, undefined);
+  assert.equal(change.data.etag, f.etag());
+  assert.deepEqual(f.document().access["api-keys"], ["fixture-key"]);
+});
+
+test("a failed mixed save restores only confirmed resets and never overwrites a concurrent edit", async () => {
+  const { saveFields } = require("../src/lib/proxy/config-fields");
+  for (const conflict of [false, true]) {
+    const calls = [];
+    const request = async (method, url, options) => {
+      calls.push({ method, url, ...options });
+      if (calls.length === 1) return { ok: true, etag: '"next"' };
+      if (calls.length === 2) return { ok: false, status: 400, error: "rejected" };
+      return conflict ? { ok: false, status: 412 } : { ok: true, etag: '"restored"' };
+    };
+    const snapshot = { data: { routing: { strategy: "fill-first" }, unrelated: "untouched" }, etag: '"base"' };
+    const result = await saveFields(request, snapshot, { "routing.strategy": null, "server.port": 9010 });
+    assert.equal(result.status, conflict ? 412 : 400);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls[2], { method: "PATCH", url: "/v8/management/config", ifMatch: '"next"', body: { routing: { strategy: "fill-first" } } });
+  }
 });

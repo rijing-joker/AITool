@@ -1284,8 +1284,7 @@ async function handleProxyApiRequest(req, res, url, ctx) {
     // Apply settings through the core's conditional config writer. The core
     // checks If-Match under its config lock; no direct file write races reload.
     if (p === "/api/proxy/config-fields") {
-      const YAML = require("yaml");
-      const { readFields, applyPatch, definitions } = require("./config-fields");
+      const { readFields, saveFields, definitions } = require("./config-fields");
       if (method === "PUT" || method === "PATCH") {
         if (!requireMutation()) return true;
         const body = await readJsonBody(req);
@@ -1295,20 +1294,20 @@ async function handleProxyApiRequest(req, res, url, ctx) {
           return true;
         }
         if (!requireConfigRevision(res, body.etag)) return true;
-        const snapshot = await management.request("GET", "/v8/management/config.yaml");
+        const snapshot = await management.request("GET", "/v8/management/config");
         if (!snapshot.ok) { configResponse(res, snapshot); return true; }
         if (snapshot.etag !== body.etag) { configResponse(res, { ok: false, status: 412, etag: snapshot.etag }); return true; }
-        let doc;
-        try { doc = applyPatch(YAML.parse(snapshot.data) || {}, fields); }
-        catch (error) { json(res, { ok: false, error: error.code || error.message, field: error.field }, 400); return true; }
-        const result = await management.request("PUT", "/v8/management/config.yaml", {
-          body: YAML.stringify(doc), contentType: "application/yaml", ifMatch: body.etag,
-        });
-        configResponse(res, result, { fields: readFields(doc) });
+        try {
+          const result = await saveFields(management.request, snapshot, fields);
+          configResponse(res, result, { fields: result.fields });
+        } catch (error) {
+          if (error.code !== "PROXY_CONFIG_FIELD_INVALID") throw error;
+          json(res, { ok: false, error: error.code, field: error.field }, 400);
+        }
         return true;
       }
-      const result = await management.request("GET", "/v8/management/config.yaml");
-      configResponse(res, result, { fields: result.ok ? readFields(YAML.parse(result.data) || {}) : {}, definitions });
+      const result = await management.request("GET", "/v8/management/config");
+      configResponse(res, result, { fields: result.ok ? readFields(result.data) : {}, definitions });
       return true;
     }
 

@@ -72,6 +72,39 @@ const integerOrNull = (value) => {
   return Number.isSafeInteger(parsed) ? parsed : undefined;
 };
 
+// Serialize only changed controls. Unset fields must continue to inherit
+// the answering core's defaults, including when those differ by version.
+function changedFields(draft, saved) {
+  const options = {
+    host: ["server.host", value => value.trim()],
+    port: ["server.port", integerOrNull],
+    proxyUrl: ["requests.proxy-url", value => value.trim() || null],
+    strategy: ["routing.strategy", value => value === "round-robin" ? null : value],
+    nativeEntrypoints: ["upstream.claude.header-defaults.native-entrypoints",
+      value => [...new Set(value.split(",").map(item => item.trim().toLowerCase()).filter(Boolean))]],
+    sessionAffinity: ["routing.session-affinity"],
+    sessionTtl: ["routing.session-affinity-ttl", value => value.trim() || null],
+    sessionRebind: ["routing.session-affinity-rebind-on"],
+    disableCooling: ["routing.cooldown.disable-cooling"],
+    requestRetry: ["routing.retry.request-retry", value => integerOrNull(value) ?? 0],
+    maxRetryCredentials: ["routing.retry.max-retry-credentials", value => integerOrNull(value) ?? 0],
+    maxRetryInterval: ["routing.retry.max-retry-interval", value => integerOrNull(value) ?? 30],
+    streamingBootstrapRetries: ["requests.streaming.bootstrap-retries", value => integerOrNull(value) ?? 0],
+    debug: ["observability.logs.debug"],
+    loggingToFile: ["observability.logs.logging-to-file"],
+    usageStatistics: ["observability.usage.usage-statistics-enabled"],
+    redisRetention: ["observability.usage.redis-usage-queue-retention-seconds", value => integerOrNull(value) ?? 3600],
+    codexApplyPatch: ["client.codex.enable-apply-patch"],
+    codexOptimizeMultiAgent: ["client.codex.optimize-multi-agent-v2"],
+  };
+  return Object.fromEntries(Object.entries(draft)
+    .filter(([name, value]) => saved[name] !== value)
+    .map(([name, value]) => {
+      const [path, convert] = options[name];
+      return [path, convert ? convert(value) : value];
+    }));
+}
+
 function normalizedDrafts(next) {
   const read = (key, fallback) => next[key] ?? fallback;
   return {
@@ -81,8 +114,8 @@ function normalizedDrafts(next) {
       proxyUrl: String(read("requests.proxy-url", "")),
     },
     routing: {
-      strategy: String(read("routing.strategy", "round-robin")),
       nativeEntrypoints: (read("upstream.claude.header-defaults.native-entrypoints", []) || []).join(", "),
+      strategy: String(read("routing.strategy", "round-robin")),
       sessionAffinity: Boolean(read("routing.session-affinity", false)),
       sessionTtl: String(read("routing.session-affinity-ttl", "")),
       sessionRebind: String(read("routing.session-affinity-rebind-on", "any")),
@@ -262,10 +295,11 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
     finally { busyRef.current = false; setBusyField(""); }
   };
 
-  const patchFields = async (section, patch) => {
+  const patchFields = async (section) => {
     if (busyRef.current) return;
     busyRef.current = true;
     const submittedDraft = drafts[section];
+    const patch = changedFields(submittedDraft, savedDrafts[section]);
     setBusyField(section);
     setError(null);
     setNotice(null);
@@ -441,11 +475,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
             {dirtySections.includes("network") ? <Button variant="ghost" size="sm" onClick={() => revertSection("network")}>{copy("proxy.action.revert")}</Button> : null}
           <Button
             disabled={Boolean(portError || hostError) || busyField !== "" || fields === null || !dirtySections.includes("network")}
-            onClick={() => void patchFields("network", {
-              "server.host": host.trim(),
-              "server.port": portValue,
-              ...(proxyUrl.trim() ? { "requests.proxy-url": proxyUrl.trim() } : { "requests.proxy-url": null }),
-            })}
+            onClick={() => void patchFields("network")}
           >
             {busyField === "network" ? copy("proxy.settings.saving") : copy("proxy.action.save_config")}
           </Button>
@@ -490,18 +520,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
             {dirtySections.includes("routing") ? <Button variant="ghost" size="sm" onClick={() => revertSection("routing")}>{copy("proxy.action.revert")}</Button> : null}
           <Button
             disabled={Boolean(ttlError) || retryErrors.some(Boolean) || busyField !== "" || fields === null || !dirtySections.includes("routing")}
-            onClick={() => void patchFields("routing", {
-              ...(strategy === "round-robin" ? { "routing.strategy": null } : { "routing.strategy": strategy }),
-              "upstream.claude.header-defaults.native-entrypoints": [...new Set(nativeEntrypoints.split(",").map(value => value.trim().toLowerCase()).filter(Boolean))],
-              "routing.session-affinity": sessionAffinity,
-              ...(sessionTtl.trim() ? { "routing.session-affinity-ttl": sessionTtl.trim() } : { "routing.session-affinity-ttl": null }),
-              "routing.session-affinity-rebind-on": sessionRebind,
-              "routing.cooldown.disable-cooling": disableCooling,
-              "routing.retry.request-retry": integerOrNull(requestRetry) ?? 0,
-              "routing.retry.max-retry-credentials": integerOrNull(maxRetryCredentials) ?? 0,
-              "routing.retry.max-retry-interval": integerOrNull(maxRetryInterval) ?? 30,
-              "requests.streaming.bootstrap-retries": integerOrNull(streamingBootstrapRetries) ?? 0,
-            })}
+            onClick={() => void patchFields("routing")}
           >
             {busyField === "routing" ? copy("proxy.settings.saving") : copy("proxy.action.save_config")}
           </Button>
@@ -594,12 +613,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
             {dirtySections.includes("diagnostics") ? <Button variant="ghost" size="sm" onClick={() => revertSection("diagnostics")}>{copy("proxy.action.revert")}</Button> : null}
           <Button
             disabled={Boolean(redisError) || busyField !== "" || fields === null || !dirtySections.includes("diagnostics")}
-            onClick={() => void patchFields("diagnostics", {
-              debug,
-              "observability.logs.logging-to-file": loggingToFile,
-              "observability.usage.usage-statistics-enabled": usageStatistics,
-              "observability.usage.redis-usage-queue-retention-seconds": integerOrNull(redisRetention) ?? 3600,
-            })}
+            onClick={() => void patchFields("diagnostics")}
           >
             {busyField === "diagnostics" ? copy("proxy.settings.saving") : copy("proxy.action.save_config")}
           </Button>
@@ -639,10 +653,7 @@ export function SettingsTab({ status, onRefresh, onInstallCore }) {
             {dirtySections.includes("codex") ? <Button variant="ghost" size="sm" onClick={() => revertSection("codex")}>{copy("proxy.action.revert")}</Button> : null}
             <Button
               disabled={busyField !== "" || fields === null || !dirtySections.includes("codex")}
-              onClick={() => void patchFields("codex", {
-                "client.codex.enable-apply-patch": codexApplyPatch,
-                "client.codex.optimize-multi-agent-v2": codexOptimizeMultiAgent,
-              })}
+              onClick={() => void patchFields("codex")}
             >
               {busyField === "codex" ? copy("proxy.settings.saving") : copy("proxy.action.save_config")}
             </Button>

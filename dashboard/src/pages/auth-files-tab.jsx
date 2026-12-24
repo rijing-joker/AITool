@@ -226,7 +226,7 @@ function CredentialHealthStatus({ file, receivedAtMs, observedAt, onReset, reset
         : healthy
           ? copy("proxy.creds.health.unknownCooldown")
           : copy(health.label);
-  const tone = health.disabled || (healthy && !cooldown.rows.length)
+  const tone = health.suspension ? health.tone : health.disabled || (healthy && !cooldown.rows.length)
     ? "neutral"
     : cooldown.rows.length ? "warning" : health.tone;
   const separateState = cooldown.rows.length > 0 && !health.disabled && (
@@ -293,6 +293,18 @@ function CredentialHealthStatus({ file, receivedAtMs, observedAt, onReset, reset
         ? "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-300"
         : "border-oai-gray-200 bg-oai-gray-50 text-oai-gray-600 dark:border-oai-gray-800 dark:bg-oai-gray-800/60 dark:text-oai-gray-300";
 
+  if (health.suspension) {
+    return (
+      <div className={['rounded-lg border px-3 py-2 text-sm', toneClass].join(" ")}>
+        <div className="flex items-start gap-2"><ShieldAlert className="h-4 w-4 shrink-0" />{copy(health.label)}</div>
+        {health.appealUrl ? (
+          <a className="mt-2 inline-block underline" href={health.appealUrl} target="_blank" rel="noopener noreferrer">
+            {copy("proxy.creds.health.appeal")}
+          </a>
+        ) : null}
+      </div>
+    );
+  }
   if (!cooldown.rows.length && !health.message) {
     return <div className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${toneClass}`}>{summary}</div>;
   }

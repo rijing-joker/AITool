@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { oauthModelProvidersFromAuthFiles, providerKeyForFile, providerLabelForFile } from "./easy-auth";
+import { authFileHealth, oauthModelProvidersFromAuthFiles, providerKeyForFile, providerLabelForFile } from "./easy-auth";
 
 describe("auth file provider recognition", () => {
   it("recognises the google-ultra credential type", () => {
@@ -20,4 +20,20 @@ describe("auth file provider recognition", () => {
     expect(providerLabelForFile({ provider: "openai" })).toBe("Openai");
     expect(providerKeyForFile({ type: "anthropic" })).toBe("claude");
   });
+});
+
+it("normalizes GitHub Copilot and keeps historical appeals separate from current suspensions", () => {
+  const file = { name: "copilot.json", type: "github-copilot" };
+  expect(providerKeyForFile(file)).toBe("copilot");
+  expect(providerLabelForFile(file)).toBe("GitHub Copilot");
+  expect(oauthModelProvidersFromAuthFiles([file])).toContain("copilot");
+  const blocked = { disabled: true, status_message: "tos_violation", tos_appeal_url: "https://example.test/appeal" };
+  expect(authFileHealth(blocked)).toMatchObject({ suspension: "current", appealUrl: blocked.tos_appeal_url, message: "" });
+  for (const bad of ["javascript:alert(1)", "http://example.test", "https://", "https://user:pass@example.com"]) {
+    expect(authFileHealth({ ...blocked, tos_appeal_url: bad }).appealUrl).toBeUndefined();
+  }
+  const past = authFileHealth({ ...blocked, status_message: "" });
+  expect(past.suspension).toBe("historical");
+  expect(past.appealUrl).toBeUndefined();
+  expect(authFileHealth({ ...blocked, disabled: false }).suspension).toBeUndefined();
 });

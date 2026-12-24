@@ -2046,5 +2046,8 @@
   "pswitch.mcp.defaults.title": "도구 기본 인수(Hub 전용)",
   "pswitch.mcp.defaults.example": "예시 {\"search\": {\"limit\": 10}}",
   "pswitch.mcp.defaults.hint": "도구 이름을 키로 사용하세요. Hub는 스키마와 일치하는 누락된 인수만 채웁니다. 지우려면 비워 두세요. 비밀 값은 입력하지 마세요.",
-  "pswitch.mcp.defaults.invalid": "도구별 인수 객체가 포함된 JSON 객체를 입력하세요."
+  "pswitch.mcp.defaults.invalid": "도구별 인수 객체가 포함된 JSON 객체를 입력하세요.",
+  "proxy.creds.health.reason.tosViolation": "약관 위반으로 제공업체에서 정지함",
+  "proxy.creds.health.reason.tosHistorical": "비활성화됨 · 이전 정지 기록 있음",
+  "proxy.creds.health.appeal": "이의 신청 페이지 열기"
 }
